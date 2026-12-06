@@ -102,34 +102,3 @@ export function categoryName(code: string | null | undefined): string | null {
   if (!code) return null;
   return CATEGORY_OPTIONS.find((item) => item.code === code)?.name ?? null;
 }
-
-// ------------------------------------------------------------
-// 公司资质类型
-// ------------------------------------------------------------
-
-export const COMPANY_QUALIFICATION_TYPES: DictOption[] = [
-  { code: "BUSINESS_LICENSE", name: "营业执照", short: "营业执照" },
-  { code: "ISO9001", name: "质量管理体系认证（ISO9001）", short: "ISO9001" },
-  { code: "ISO14001", name: "环境管理体系认证（ISO14001）", short: "ISO14001" },
-  { code: "ISO45001", name: "职业健康安全体系认证（ISO45001）", short: "ISO45001" },
-  { code: "SAFETY_PRODUCTION", name: "安全生产许可证", short: "安全生产" },
-  { code: "CONSTRUCTION", name: "建筑业企业资质", short: "建筑业资质" },
-  { code: "OTHER", name: "其他资质", short: "其他" },
-];
-
-const companyQualificationTypeByCode = new Map(
-  COMPANY_QUALIFICATION_TYPES.map((item) => [item.code, item]),
-);
-
-export function companyQualificationTypeName(
-  code: string | null | undefined,
-): string {
-  if (!code) return "未分类";
-  return companyQualificationTypeByCode.get(code)?.name ?? code;
-}
-
-export function isCompanyQualificationType(value: unknown): value is string {
-  return (
-    typeof value === "string" && companyQualificationTypeByCode.has(value)
-  );
-}

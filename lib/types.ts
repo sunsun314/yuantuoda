@@ -1177,7 +1177,7 @@ export interface TransitionResult {
 }
 
 // ------------------------------------------------------------
-// 公司主体与公司资质（管理智能仓）
+// 公司主体（管理智能仓）
 // ------------------------------------------------------------
 
 export type CompanyStatus = "ACTIVE" | "INACTIVE";
@@ -1199,9 +1199,6 @@ export interface CompanyItem {
   sealUrl: string | null;
   sealName: string | null;
   sealSize: number | null;
-  qualificationCount: number;
-  expiringCount: number;
-  expiredCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -1238,79 +1235,4 @@ export interface UpdateCompanyInput extends CreateCompanyInput {
 export interface DeleteCompanyInput {
   actorId: IdInput;
   id: IdInput;
-}
-
-export type CompanyQualificationStatus = "ACTIVE" | "INACTIVE";
-
-export type CompanyQualificationValidity =
-  | "VALID"
-  | "EXPIRING"
-  | "EXPIRED"
-  | "PERMANENT";
-
-export interface CompanyQualificationItem {
-  id: string;
-  companyId: string | null;
-  companyName: string | null;
-  type: string;
-  typeName: string;
-  name: string;
-  number: string | null;
-  issuer: string | null;
-  issuedAt: string | null;
-  expiresAt: string | null;
-  status: CompanyQualificationStatus;
-  validity: CompanyQualificationValidity;
-  /** 距到期天数；长期有效或未设置时为空 */
-  daysLeft: number | null;
-  remark: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface CompanyQualificationSummary {
-  total: number;
-  active: number;
-  valid: number;
-  expiring: number;
-  expired: number;
-  permanent: number;
-}
-
-export interface ListCompanyQualificationsParams {
-  actorId: IdInput;
-  companyId?: IdInput | null;
-  keyword?: string | null;
-  type?: string | null;
-  status?: "ALL" | CompanyQualificationStatus | null;
-  page?: number | null;
-  pageSize?: number | null;
-}
-
-export interface CreateCompanyQualificationInput {
-  actorId: IdInput;
-  companyId: IdInput;
-  type: string;
-  name: string;
-  number?: string | null;
-  issuer?: string | null;
-  issuedAt?: string | null;
-  expiresAt?: string | null;
-  status?: CompanyQualificationStatus | null;
-  remark?: string | null;
-}
-
-export interface UpdateCompanyQualificationInput
-  extends CreateCompanyQualificationInput {
-  id: IdInput;
-}
-
-export interface DeleteCompanyQualificationInput {
-  actorId: IdInput;
-  id: IdInput;
-}
-
-export interface CompanyQualificationSummaryParams {
-  actorId: IdInput;
-  companyId?: IdInput | null;
 }

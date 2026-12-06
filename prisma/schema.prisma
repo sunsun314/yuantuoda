@@ -391,40 +391,8 @@ model Company {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at")
 
-  qualifications CompanyQualification[]
-
   @@index([status])
   @@map("company")
-}
-
-// ============================================================
-// 公司资质信息：营业执照、体系认证、行业许可等
-// ============================================================
-
-model CompanyQualification {
-  id        Int       @id @default(autoincrement())
-  /// 归属公司；历史数据允许为空，页面保存时必填
-  companyId Int?      @map("company_id")
-  /// BUSINESS_LICENSE / ISO9001 / ISO14001 / ISO45001 / SAFETY_PRODUCTION / CONSTRUCTION / OTHER
-  type      String
-  name      String    @db.Text
-  number    String?   @db.Text
-  issuer    String?   @db.Text
-  issuedAt  DateTime? @map("issued_at")
-  /// 为空表示长期有效
-  expiresAt DateTime? @map("expires_at")
-  /// ACTIVE / INACTIVE
-  status    String    @default("ACTIVE")
-  remark    String?   @db.Text
-  createdAt DateTime  @default(now()) @map("created_at")
-  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at")
-
-  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
-
-  @@index([companyId, status])
-  @@index([type, status])
-  @@index([expiresAt])
-  @@map("company_qualification")
 }
 
 // ============================================================

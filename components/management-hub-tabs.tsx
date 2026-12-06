@@ -27,7 +27,7 @@ const SECTIONS = [
     index: "03",
     shortLabel: "资质与证照",
     title: "公司资质",
-    description: "维护营业执照、体系认证与行业资质，跟踪有效期。",
+    description: "维护公司全称、联系方式、地址与公司公章。",
     match: (pathname: string) => pathname.startsWith("/company-qualifications"),
   },
 ] as const;

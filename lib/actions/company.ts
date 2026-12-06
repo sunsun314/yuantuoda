@@ -2,10 +2,9 @@
 
 /**
  * 公司主体管理（管理智能仓）：
- * - 一个投标方可以维护多家公司，每家分别持有资质；
- * - 列表返回每家公司的资质数量、30 天内到期数、已过期数；
- * - 仅负责人或管理员可维护；
- * - 公司下仍有资质时不允许删除，避免资质悬空。
+ * - 一个投标方可以维护多家公司；
+ * - 每家公司维护基础信息、联系方式、地址与公司公章；
+ * - 仅负责人或管理员可维护。
  */
 import type { Company, Prisma } from "@prisma/client";
 
@@ -29,39 +28,9 @@ import {
 } from "../storage";
 import { writeLog } from "./log";
 
-const DAY = 86_400_000;
-const EXPIRING_DAYS = 30;
 const STATUSES: CompanyStatus[] = ["ACTIVE", "INACTIVE"];
 
-interface QualificationAggregate {
-  total: number;
-  expiring: number;
-  expired: number;
-}
-
-function aggregateQualifications(
-  rows: Array<{ companyId: number | null; expiresAt: Date | null }>,
-  now: number,
-): Map<number, QualificationAggregate> {
-  const map = new Map<number, QualificationAggregate>();
-  for (const row of rows) {
-    if (row.companyId === null) continue;
-    const agg = map.get(row.companyId) ?? { total: 0, expiring: 0, expired: 0 };
-    agg.total += 1;
-    if (row.expiresAt) {
-      const daysLeft = Math.ceil((row.expiresAt.getTime() - now) / DAY);
-      if (daysLeft < 0) agg.expired += 1;
-      else if (daysLeft <= EXPIRING_DAYS) agg.expiring += 1;
-    }
-    map.set(row.companyId, agg);
-  }
-  return map;
-}
-
-function mapCompany(
-  row: Company,
-  agg: QualificationAggregate | undefined,
-): CompanyItem {
+function mapCompany(row: Company): CompanyItem {
   return {
     id: row.id.toString(),
     name: row.name,
@@ -77,9 +46,6 @@ function mapCompany(
     sealUrl: row.sealPath ? storageUrl(row.sealPath) : null,
     sealName: row.sealName,
     sealSize: row.sealSize,
-    qualificationCount: agg?.total ?? 0,
-    expiringCount: agg?.expiring ?? 0,
-    expiredCount: agg?.expired ?? 0,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -212,13 +178,14 @@ export async function listCompanies(
         { name: { contains: keyword } },
         { shortName: { contains: keyword } },
         { creditCode: { contains: keyword } },
+        { contactName: { contains: keyword } },
       ];
     }
     if (input.status === "ACTIVE" || input.status === "INACTIVE") {
       where.status = input.status;
     }
 
-    const [total, rows, qualificationRows] = await Promise.all([
+    const [total, rows] = await Promise.all([
       prisma.company.count({ where }),
       prisma.company.findMany({
         where,
@@ -226,20 +193,9 @@ export async function listCompanies(
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      prisma.companyQualification.findMany({
-        select: { companyId: true, expiresAt: true },
-      }),
     ]);
 
-    const aggregates = aggregateQualifications(qualificationRows, Date.now());
-
-    return {
-      ok: true,
-      data: {
-        items: rows.map((row) => mapCompany(row, aggregates.get(row.id))),
-        total,
-      },
-    };
+    return { ok: true, data: { items: rows.map(mapCompany), total } };
   } catch (error) {
     console.error("[listCompanies] 加载失败", error);
     return { ok: false, error: "公司列表加载失败，请稍后重试" };
@@ -274,7 +230,7 @@ export async function createCompany(
       after: snapshot(row),
     });
 
-    return { ok: true, data: mapCompany(row, undefined) };
+    return { ok: true, data: mapCompany(row) };
   } catch (error) {
     if ((error as { code?: string }).code === "P2002") {
       return { ok: false, code: "DUPLICATE", error: "统一社会信用代码已存在" };
@@ -331,13 +287,7 @@ export async function updateCompany(
       after: snapshot(row),
     });
 
-    const qualificationRows = await prisma.companyQualification.findMany({
-      where: { companyId: id },
-      select: { companyId: true, expiresAt: true },
-    });
-    const aggregates = aggregateQualifications(qualificationRows, Date.now());
-
-    return { ok: true, data: mapCompany(row, aggregates.get(row.id)) };
+    return { ok: true, data: mapCompany(row) };
   } catch (error) {
     if ((error as { code?: string }).code === "P2002") {
       return { ok: false, code: "DUPLICATE", error: "统一社会信用代码已存在" };
@@ -359,19 +309,9 @@ export async function deleteCompany(
   }
 
   try {
-    const before = await prisma.company.findUnique({
-      where: { id },
-      include: { _count: { select: { qualifications: true } } },
-    });
+    const before = await prisma.company.findUnique({ where: { id } });
     if (!before) {
       return { ok: false, code: "NOT_FOUND", error: "公司不存在或已被删除" };
-    }
-    if (before._count.qualifications > 0) {
-      return {
-        ok: false,
-        code: "HAS_QUALIFICATIONS",
-        error: `该公司下还有 ${before._count.qualifications} 条资质，请先删除或调整归属`,
-      };
     }
 
     await prisma.company.delete({ where: { id } });
