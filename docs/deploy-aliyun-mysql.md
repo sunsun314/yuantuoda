@@ -31,7 +31,7 @@ sudo \
 - 拉取 GitHub 仓库、安装依赖、`prisma db push`、`npm run build`；
 - 注册 `bidops` systemd 服务并启动；
 - 配置 Nginx 反向代理；
-- 可选安装 AI worker 和 Playwright 爬虫依赖。
+- 安装 AI worker 依赖，以及报价 PDF / 爬虫共用的 Chromium 与中文字体。
 
 如果 MySQL 已经装好、只想部署应用：
 
@@ -166,7 +166,23 @@ server {
 
 生产环境配置 HTTPS。
 
-## 7. 爬虫与 AI worker
+## 7. 报价 PDF、爬虫与 AI worker
+
+### 报价文件 PDF
+
+报价文件由 Playwright Chromium 渲染为 A4 PDF。部署脚本会自动安装 Chromium 与中文字体；手动部署时执行：
+
+```bash
+npx playwright install --with-deps chromium
+
+# Ubuntu
+apt-get install -y fonts-noto-cjk
+
+# Alibaba Cloud Linux / RHEL
+dnf install -y google-noto-sans-cjk-fonts || dnf install -y wqy-microhei-fonts
+```
+
+如果 PDF 中文显示为方块，优先检查服务器是否安装了中文字体。
 
 ### 爬虫
 

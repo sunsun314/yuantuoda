@@ -93,6 +93,7 @@ export interface DocumentsState {
   files: DemoFile[];
   compliance: ComplianceItem[];
   passed: boolean;
+  documentCompanyId: string | null;
 }
 
 /** 演示文件大小展示：B / KB / MB */

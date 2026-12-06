@@ -546,3 +546,14 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 文件页只保留报价文件列表、生成按钮、合规自检与投标递交；
 - `smoke-d3` 脚本同步调整为 1 个文件 / 6 项自检，本地执行通过；
 - `tsc`、`npm run build` 与页面验证通过，标书相关文案已清理。
+
+## 报价文件升级：投标公司 + 公章 + PDF（2026-12-07）
+
+- 生成报价文件前，业务员在文件页选择投标公司；选择结果保存到 `opportunity.document_company_id`，下次默认带出；
+- 公司选项通过 `listCompanyOptions` 提供，业务员可读、仅负责人/管理员可维护；
+- 报价文件改为 PDF：用 Playwright Chromium 渲染 A4，新增 `lib/pdf.ts` 复用浏览器实例；
+- PDF 内容包含项目信息、投标人信息、报价明细（按投标价等比例换算行金额）、合计、人民币大写、签字盖章区；
+- 公章从公司档案读取并内嵌到盖章区，无公章时页面提示；
+- 输出 `storage/generated/{id}-{caseNo}.pdf`，重新生成会清理旧报价文件；
+- `next.config.ts` 将 `playwright` 设为 server external，部署脚本安装 Chromium 与中文字体；
+- `smoke-d3` 通过（PDF 1 页、372KB），生产构建页面验证通过。

@@ -166,7 +166,17 @@ export function toDocumentsState(raw: unknown): DocumentsState {
       ? row.passed
       : compliance.length > 0 && compliance.every((item) => item.pass);
 
-  return { files, compliance, passed };
+  return {
+    files,
+    compliance,
+    passed,
+    documentCompanyId:
+      typeof row.documentCompanyId === "string"
+        ? row.documentCompanyId
+        : row.documentCompanyId === null
+          ? null
+          : null,
+  };
 }
 
 // ------------------------------------------------------------
@@ -263,9 +273,13 @@ export async function fetchDocuments(input: {
 
 export async function generateQuoteDocument(input: {
   opportunityId: string;
+  companyId: string;
 }): Promise<ActionResult<GenerateDocumentResult>> {
   try {
-    const result = await actionGenerateDocument({ opportunityId: input.opportunityId });
+    const result = await actionGenerateDocument({
+      opportunityId: input.opportunityId,
+      companyId: input.companyId,
+    });
     if (!result.ok) return result;
     const row = asRow(result.data);
     const fileUrl = text(row.fileUrl ?? row.url, "");

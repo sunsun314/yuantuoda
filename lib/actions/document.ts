@@ -3,7 +3,8 @@
 /**
  * 报价文件生成与合规自检。
  *
- * - 生成物写到共享存储 generated/{opportunityId}-{caseNo}.html，通过 /files 路由访问；
+ * - 生成物为 PDF，写到共享存储 generated/{opportunityId}-{caseNo}.pdf，通过 /files 路由访问；
+ * - 使用业务员选择的投标公司信息与公章；
  * - bidFiles 以 JSON 数组存于 opportunity.bid_files，重复生成覆盖同路径条目；
  * - 合规自检覆盖 6 项，全部通过才允许 DOC_READY → SUBMITTED。
  */
@@ -14,7 +15,15 @@ import { decimalToNumber, pickId } from "../convert";
 import { readCostJson } from "../cost";
 import { stringifyJson } from "../json";
 import { readParsed, readFiles, readQuoteItems, readSupplierQualifications } from "../mappers";
-import { safeFileName, writeStorageFile } from "../storage";
+import { htmlToPdf } from "../pdf";
+import {
+  contentTypeFor,
+  readStorageFile,
+  removeStorageFile,
+  safeFileName,
+  toStorageKey,
+  writeStorageFile,
+} from "../storage";
 import type {
   ActionResult,
   ComplianceItem,
@@ -75,81 +84,183 @@ function formatDate(value: Date | string | null): string {
   }).format(date);
 }
 
+function round2(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function chineseAmount(value: number): string {
+  const fraction = ["角", "分"];
+  const digit = ["零", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖"];
+  const unit: string[][] = [
+    ["元", "万", "亿", "兆"],
+    ["", "拾", "佰", "仟"],
+  ];
+  let num = Math.round(Math.max(0, value) * 100);
+  let str = "";
+  for (let i = 0; i < fraction.length; i += 1) {
+    str += (digit[Math.floor(num % 10)] + fraction[i]).replace(/零./, "");
+    num = Math.floor(num / 10);
+  }
+  str = str || "整";
+  for (let i = 0; i < unit[0].length && num > 0; i += 1) {
+    let part = "";
+    for (let j = 0; j < unit[1].length && num > 0; j += 1) {
+      part = digit[num % 10] + unit[1][j] + part;
+      num = Math.floor(num / 10);
+    }
+    str =
+      part.replace(/零(仟|佰|拾)/g, "$1").replace(/零+/g, "零").replace(/零$/, "") +
+      unit[0][i] +
+      str;
+  }
+  return `人民币${str.replace(/零元/, "元").replace(/^整$/, "零元整")}`;
+}
+
+interface QuoteLine {
+  no: number;
+  name: string;
+  spec: string;
+  unit: string;
+  qty: number | null;
+  unitPrice: number | null;
+  amount: number;
+  remark: string;
+}
+
 function buildHtml(params: {
   projectName: string;
   projectCode: string;
   purchaser: string;
-  supplierName: string;
-  goodsCost: number;
-  freightCost: number;
-  taxCost: number;
-  otherCost: number;
-  landedCost: number;
+  bidDeadline: string;
+  company: {
+    name: string;
+    creditCode: string | null;
+    legalPerson: string | null;
+    address: string | null;
+    contactName: string | null;
+    contactPhone: string | null;
+  };
+  sealDataUri: string | null;
+  lines: QuoteLine[];
   bidPrice: number;
-  signedBy: string | null;
-  signedAt: string | null;
   generatedAt: Date;
 }): string {
-  const rows: Array<[string, string]> = [
-    ["货值", money(params.goodsCost)],
-    ["运费", money(params.freightCost)],
-    ["税费", money(params.taxCost)],
-    ["其他费用", money(params.otherCost)],
-    ["落地成本", money(params.landedCost)],
-    ["投标价", money(params.bidPrice)],
-  ];
+  const itemRows = params.lines
+    .map(
+      (line) => `<tr>
+        <td class="center">${line.no}</td>
+        <td>${escapeHtml(line.name)}</td>
+        <td>${escapeHtml(line.spec || "—")}</td>
+        <td class="center">${escapeHtml(line.unit || "—")}</td>
+        <td class="num">${line.qty === null ? "—" : line.qty}</td>
+        <td class="num">${line.unitPrice === null ? "—" : line.unitPrice.toFixed(2)}</td>
+        <td class="num">${line.amount.toFixed(2)}</td>
+        <td>${escapeHtml(line.remark || "")}</td>
+      </tr>`,
+    )
+    .join("\n");
 
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<title>报价单 - ${escapeHtml(params.projectName)}</title>
+<title>报价文件 - ${escapeHtml(params.projectName)}</title>
 <style>
-  body { margin: 0; padding: 32px; background: #f8fafc; color: #0f172a;
-         font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; }
-  .sheet { max-width: 820px; margin: 0 auto; background: #fff; border: 1px solid #e5e7eb;
-           border-radius: 8px; padding: 32px 40px; }
-  h1 { margin: 0 0 4px; font-size: 22px; }
-  .sub { color: #64748b; font-size: 13px; margin-bottom: 24px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-  th, td { border-bottom: 1px solid #e5e7eb; padding: 10px 8px; text-align: left; font-size: 13px; }
-  th { width: 140px; color: #64748b; font-weight: 500; background: #f8fafc; }
-  .total { font-weight: 600; color: #2563eb; }
-  .footer { margin-top: 28px; color: #64748b; font-size: 12px; line-height: 1.8; }
+  @page { size: A4; margin: 16mm 14mm; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    color: #111827;
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC",
+      "Source Han Sans SC", "WenQuanYi Micro Hei", sans-serif;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  h1 { margin: 0 0 4px; text-align: center; font-size: 22px; letter-spacing: 6px; }
+  .sub { margin-bottom: 14px; text-align: center; color: #4b5563; font-size: 11.5px; }
+  table { width: 100%; border-collapse: collapse; }
+  .meta { margin-bottom: 10px; }
+  .meta th, .meta td { border: 1px solid #374151; padding: 5px 7px; font-size: 11.5px; }
+  .meta th { width: 17%; background: #f3f4f6; text-align: left; font-weight: 600; }
+  .section-title { margin: 14px 0 6px; font-size: 13px; font-weight: 700; }
+  .items th, .items td { border: 1px solid #374151; padding: 5px 6px; font-size: 11px; vertical-align: middle; }
+  .items th { background: #f3f4f6; font-weight: 600; }
+  .center { text-align: center; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .total td { font-weight: 700; background: #f9fafb; }
+  .sign { position: relative; margin-top: 28px; min-height: 140px; }
+  .sign p { margin: 0 0 10px; }
+  .seal { position: absolute; right: 30px; top: 8px; width: 120px; height: 120px; object-fit: contain; opacity: 0.92; }
+  .note { margin-top: 18px; color: #4b5563; font-size: 10.5px; line-height: 1.7; }
+  .foot { margin-top: 12px; color: #6b7280; font-size: 10px; }
 </style>
 </head>
 <body>
-  <div class="sheet">
-    <h1>投标报价单</h1>
-    <div class="sub">项目编号：${escapeHtml(params.projectCode)}</div>
+  <h1>报价文件</h1>
+  <div class="sub">项目名称：${escapeHtml(params.projectName)}　项目编号：${escapeHtml(params.projectCode)}</div>
 
-    <table>
-      <tr><th>项目名称</th><td>${escapeHtml(params.projectName)}</td></tr>
-      <tr><th>项目编号</th><td>${escapeHtml(params.projectCode)}</td></tr>
-      <tr><th>采购人</th><td>${escapeHtml(params.purchaser)}</td></tr>
-      <tr><th>供应商</th><td>${escapeHtml(params.supplierName)}</td></tr>
-      ${rows
-        .map(
-          ([label, value]) =>
-            `<tr><th>${escapeHtml(label)}</th><td${label === "投标价" ? ' class="total"' : ""}>${escapeHtml(value)}</td></tr>`,
-        )
-        .join("\n      ")}
-    </table>
+  <table class="meta">
+    <tr><th>采购人</th><td>${escapeHtml(params.purchaser)}</td><th>项目编号</th><td>${escapeHtml(params.projectCode)}</td></tr>
+    <tr><th>投标截止</th><td>${escapeHtml(params.bidDeadline)}</td><th>投标人</th><td>${escapeHtml(params.company.name)}</td></tr>
+  </table>
 
-    <div class="footer">
-      <div>成本卡签署：${escapeHtml(params.signedBy ?? "—")}　${escapeHtml(formatDate(params.signedAt))}</div>
-      <div>生成时间：${escapeHtml(formatDate(params.generatedAt))}</div>
-      <div>本报价单由演示系统自动生成，仅用于流程演示。</div>
-    </div>
+  <div class="section-title">一、投标人信息</div>
+  <table class="meta">
+    <tr><th>投标人全称</th><td>${escapeHtml(params.company.name)}</td><th>统一社会信用代码</th><td>${escapeHtml(params.company.creditCode ?? "—")}</td></tr>
+    <tr><th>法定代表人</th><td>${escapeHtml(params.company.legalPerson ?? "—")}</td><th>联系人 / 电话</th><td>${escapeHtml(
+      [params.company.contactName, params.company.contactPhone].filter(Boolean).join(" / ") || "—",
+    )}</td></tr>
+    <tr><th>注册地址</th><td colspan="3">${escapeHtml(params.company.address ?? "—")}</td></tr>
+  </table>
+
+  <div class="section-title">二、报价明细</div>
+  <table class="items">
+    <thead>
+      <tr>
+        <th style="width:6%">序号</th>
+        <th style="width:19%">名称</th>
+        <th style="width:23%">规格型号</th>
+        <th style="width:7%">单位</th>
+        <th style="width:8%">数量</th>
+        <th style="width:12%">单价（元）</th>
+        <th style="width:13%">金额（元）</th>
+        <th>备注</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${itemRows}
+      <tr class="total">
+        <td colspan="6" class="num">合计</td>
+        <td class="num">${params.bidPrice.toFixed(2)}</td>
+        <td></td>
+      </tr>
+      <tr>
+        <td colspan="6" class="num">人民币（大写）</td>
+        <td colspan="2">${escapeHtml(chineseAmount(params.bidPrice))}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    说明：本报价文件按招标文件要求编制，报价包含完成本项目所需的全部费用；最终以采购人确认的合同条款为准。
   </div>
+
+  <div class="sign">
+    <p>投标人（盖章）：${escapeHtml(params.company.name)}</p>
+    <p>法定代表人或授权代表（签字）：</p>
+    <p>日期：${escapeHtml(formatDate(params.generatedAt).slice(0, 10))}</p>
+    ${params.sealDataUri ? `<img class="seal" src="${params.sealDataUri}" alt="公司公章" />` : ""}
+  </div>
+
+  <div class="foot">生成时间：${escapeHtml(formatDate(params.generatedAt))}　本文件由投标作业系统生成。</div>
 </body>
 </html>
 `;
 }
 
 /**
- * 生成报价文件：generateDocument({ opportunityId })
- * 前置：已定商 + 成本卡已签署；重复生成覆盖同一路径，bidFiles 不重复。
+ * 生成报价文件：generateDocument({ opportunityId, companyId })
+ * 前置：已定商 + 成本卡已签署 + 选择投标公司；
+ * 输出 PDF，重复生成覆盖同一路径并清理旧的报价文件。
  */
 export async function generateDocument(
   input: GenerateDocumentInput,
@@ -157,6 +268,11 @@ export async function generateDocument(
   const opportunityId = pickId(input, "opportunityId");
   if (opportunityId === null) {
     return { ok: false, code: "INVALID_ID", error: "商机 ID 不合法" };
+  }
+
+  const companyId = pickId(input, "companyId");
+  if (companyId === null) {
+    return { ok: false, code: "INVALID_ID", error: "请选择用于报价的投标公司" };
   }
 
   try {
@@ -172,6 +288,14 @@ export async function generateDocument(
         code: "GATE_BLOCKED",
         error: "还没有选定供应商报价，请先完成定商",
       };
+    }
+
+    const company = await prisma.company.findUnique({ where: { id: companyId } });
+    if (!company) {
+      return { ok: false, code: "NOT_FOUND", error: "所选公司不存在，请重新选择" };
+    }
+    if (company.status !== "ACTIVE") {
+      return { ok: false, code: "GATE_BLOCKED", error: "所选公司已停用，请更换公司" };
     }
 
     const quote = await loadSelectedQuote(opportunityId, opportunity.selectedQuoteId);
@@ -197,31 +321,120 @@ export async function generateDocument(
       parsed?.notice?.caseNo ??
       opportunity.projectCode ??
       opportunity.id.toString();
-    const fileName = `${opportunity.id}-${safeFileName(caseNo)}.html`;
+    const fileName = `${opportunity.id}-${safeFileName(caseNo)}.pdf`;
     const storageKey = `generated/${fileName}`;
 
     const bidPrice =
       decimalToNumber(opportunity.bidPrice) ?? cost.suggestedPrice;
     const generatedAt = new Date();
 
+    const requirements = parsed?.requirements ?? [];
+    const quoteItems = readQuoteItems(quote.items);
+    const baseAmounts =
+      requirements.length > 0
+        ? requirements.map((_item, index) => quoteItems[index]?.amount ?? 0)
+        : quoteItems.map((item) => item.amount);
+    const baseTotal = baseAmounts.reduce((sum, value) => sum + value, 0);
+
+    let lines: QuoteLine[];
+    if (baseTotal <= 0) {
+      lines = [
+        {
+          no: 1,
+          name: "项目报价",
+          spec: "",
+          unit: "项",
+          qty: 1,
+          unitPrice: round2(bidPrice),
+          amount: round2(bidPrice),
+          remark: "",
+        },
+      ];
+    } else {
+      const factor = bidPrice / baseTotal;
+      const sources =
+        requirements.length > 0
+          ? requirements.map((item) => ({
+              name: item.name,
+              spec: item.spec,
+              unit: item.unit,
+              qty: item.qty,
+              remark: item.remark ?? "",
+            }))
+          : quoteItems.map((item) => ({
+              name: item.name,
+              spec: item.spec,
+              unit: "",
+              qty: item.qty,
+              remark: "",
+            }));
+
+      lines = sources.map((item, index) => {
+        const amount = round2((baseAmounts[index] ?? 0) * factor);
+        const qty = item.qty || null;
+        return {
+          no: index + 1,
+          name: item.name,
+          spec: item.spec,
+          unit: item.unit,
+          qty,
+          unitPrice: qty ? round2(amount / qty) : null,
+          amount,
+          remark: item.remark,
+        };
+      });
+
+      const diff = round2(bidPrice - lines.reduce((sum, line) => sum + line.amount, 0));
+      if (lines.length > 0) {
+        const last = lines[lines.length - 1];
+        last.amount = round2(last.amount + diff);
+        if (last.qty) last.unitPrice = round2(last.amount / last.qty);
+      }
+    }
+
+    let sealDataUri: string | null = null;
+    if (company.sealPath) {
+      try {
+        const seal = await readStorageFile(company.sealPath);
+        sealDataUri = `data:${contentTypeFor(company.sealPath)};base64,${seal.toString("base64")}`;
+      } catch {
+        sealDataUri = null;
+      }
+    }
+
     const html = buildHtml({
       projectName: opportunity.title,
       projectCode: caseNo,
       purchaser: opportunity.purchaser ?? "—",
-      supplierName: quote.supplier.name,
-      goodsCost: cost.goodsCost,
-      freightCost: cost.freightCost,
-      taxCost: cost.taxCost,
-      otherCost: cost.otherCost,
-      landedCost: cost.landedCost,
+      bidDeadline: opportunity.bidDeadline
+        ? formatDate(opportunity.bidDeadline)
+        : "未设置",
+      company: {
+        name: company.name,
+        creditCode: company.creditCode,
+        legalPerson: company.legalPerson,
+        address: company.address,
+        contactName: company.contactName,
+        contactPhone: company.contactPhone,
+      },
+      sealDataUri,
+      lines,
       bidPrice,
-      signedBy: cost.signedBy,
-      signedAt: cost.signedAt,
       generatedAt,
     });
 
-    const stored = await writeStorageFile(storageKey, html, {
-      contentType: "text/html; charset=utf-8",
+    const previousFiles = readFiles(opportunity.bidFiles);
+    for (const oldFile of previousFiles) {
+      if (oldFile.type !== "QUOTE") continue;
+      const oldKey = toStorageKey(oldFile.path);
+      if (oldKey?.startsWith("generated/")) {
+        await removeStorageFile(oldKey).catch(() => undefined);
+      }
+    }
+
+    const pdf = await htmlToPdf(html);
+    const stored = await writeStorageFile(storageKey, pdf, {
+      contentType: "application/pdf",
       upsert: true,
     });
     const fileUrl = stored.url;
@@ -232,7 +445,6 @@ export async function generateDocument(
       path: fileUrl,
       size: stored.size,
     };
-    const previousFiles = readFiles(opportunity.bidFiles);
     const nextFiles: DemoFile[] = [
       file,
       ...previousFiles.filter((item) => item.type !== "QUOTE"),
@@ -244,6 +456,7 @@ export async function generateDocument(
         where: { id: opportunityId },
         data: {
           bidFiles: stringifyJson(nextFiles),
+          documentCompanyId: company.id,
           updatedAt: generatedAt,
         },
       });
@@ -255,12 +468,14 @@ export async function generateDocument(
           action: "document.generate",
           bizType: "OPPORTUNITY",
           bizId: opportunity.id,
-          summary: `生成报价文件 ${fileName}（${stored.size} 字节）`,
+          summary: `生成报价文件 ${fileName}（${stored.size} 字节，投标公司：${company.name}）`,
           before: { bidFiles: previousFiles },
           after: {
             bidFiles: nextFiles,
             fileUrl,
             bidPrice,
+            companyId: company.id,
+            companyName: company.name,
             generatedAt: generatedAt.toISOString(),
           },
         },
@@ -274,10 +489,12 @@ export async function generateDocument(
     };
   } catch (error) {
     console.error("[generateDocument] 生成报价文件失败", error);
-    return { ok: false, error: "报价文件生成失败，请稍后重试" };
+    return {
+      ok: false,
+      error: "报价文件生成失败，请稍后重试（如持续失败请联系管理员检查 Chromium）",
+    };
   }
 }
-
 
 /** 合规自检：6 项，全部通过才 passed。 */
 
@@ -423,6 +640,10 @@ export async function getDocuments(
         files: readFiles(opportunity.bidFiles),
         compliance,
         passed: compliance.every((item) => item.pass),
+        documentCompanyId:
+          opportunity.documentCompanyId === null
+            ? null
+            : opportunity.documentCompanyId.toString(),
       },
     };
   } catch (error) {

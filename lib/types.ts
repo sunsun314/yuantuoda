@@ -248,11 +248,12 @@ export interface ComplianceItem {
   hint?: string;
 }
 
-/** getDocuments 返回：文件 + 自检结果 */
+/** getDocuments 返回：文件 + 自检结果 + 当前选用公司 */
 export interface DocumentState {
   files: DemoFile[];
   compliance: ComplianceItem[];
   passed: boolean;
+  documentCompanyId: string | null;
 }
 
 
@@ -1133,6 +1134,8 @@ export interface SignCostResult {
 
 export interface GenerateDocumentInput {
   opportunityId: IdInput;
+  /** 生成报价文件时使用的投标公司 */
+  companyId: IdInput;
   actorId?: IdInput;
 }
 
@@ -1235,4 +1238,21 @@ export interface UpdateCompanyInput extends CreateCompanyInput {
 export interface DeleteCompanyInput {
   actorId: IdInput;
   id: IdInput;
+}
+
+/** 业务员生成报价文件时的公司选项（只读） */
+export interface CompanyOption {
+  id: string;
+  name: string;
+  shortName: string | null;
+  creditCode: string | null;
+  legalPerson: string | null;
+  address: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  sealUrl: string | null;
+}
+
+export interface ListCompanyOptionsParams {
+  actorId?: IdInput;
 }

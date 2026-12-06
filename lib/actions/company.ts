@@ -17,8 +17,10 @@ import type {
   CreateCompanyInput,
   DeleteCompanyInput,
   ListCompaniesParams,
+  ListCompanyOptionsParams,
   ListResult,
   UpdateCompanyInput,
+  CompanyOption,
 } from "../types";
 import { requireManager } from "../authz";
 import {
@@ -26,7 +28,7 @@ import {
   removeStorageFile,
   storageUrl,
 } from "../storage";
-import { writeLog } from "./log";
+import { resolveActor, writeLog } from "./log";
 
 const STATUSES: CompanyStatus[] = ["ACTIVE", "INACTIVE"];
 
@@ -147,6 +149,49 @@ function normalizeCompany(input: {
       sealSize,
     },
   };
+}
+
+/** 报价文件生成页面使用：所有启用公司，供业务员选择。 */
+export async function listCompanyOptions(
+  input: ListCompanyOptionsParams,
+): Promise<ActionResult<CompanyOption[]>> {
+  await resolveActor(input.actorId);
+
+  try {
+    const rows = await prisma.company.findMany({
+      where: { status: "ACTIVE" },
+      orderBy: [{ id: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        shortName: true,
+        creditCode: true,
+        legalPerson: true,
+        address: true,
+        contactName: true,
+        contactPhone: true,
+        sealPath: true,
+      },
+    });
+
+    return {
+      ok: true,
+      data: rows.map((row) => ({
+        id: row.id.toString(),
+        name: row.name,
+        shortName: row.shortName,
+        creditCode: row.creditCode,
+        legalPerson: row.legalPerson,
+        address: row.address,
+        contactName: row.contactName,
+        contactPhone: row.contactPhone,
+        sealUrl: row.sealPath ? storageUrl(row.sealPath) : null,
+      })),
+    };
+  } catch (error) {
+    console.error("[listCompanyOptions] 加载失败", error);
+    return { ok: false, error: "公司列表加载失败，请稍后重试" };
+  }
 }
 
 async function creditCodeTaken(

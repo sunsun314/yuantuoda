@@ -380,12 +380,26 @@ EOF
   log "AI worker 已启动"
 }
 
-install_crawler_deps() {
-  [ "$INSTALL_CRAWLER" = "yes" ] || return
-  log "安装 Chromium 系统依赖"
-  (cd "$APP_DIR" && npx playwright install-deps chromium)
+install_browser_deps() {
+  log "安装 Chromium 系统依赖（报价 PDF 与爬虫共用）"
+  (cd "$APP_DIR" && npx playwright install-deps chromium) || \
+    warn "Chromium 系统依赖安装失败，请手动检查"
   log "安装 Chromium 浏览器"
   run_as_app "cd '$APP_DIR' && npx playwright install chromium"
+
+  log "安装中文字体（PDF 渲染）"
+  if [ "$OS_FAMILY" = "debian" ]; then
+    apt-get install -y fonts-noto-cjk || \
+      warn "中文字体安装失败，报价 PDF 可能显示方块"
+  else
+    dnf install -y google-noto-sans-cjk-fonts || \
+      dnf install -y wqy-microhei-fonts || \
+      warn "中文字体安装失败，报价 PDF 可能显示方块"
+  fi
+}
+
+install_crawler_deps() {
+  [ "$INSTALL_CRAWLER" = "yes" ] || return
   warn "中铁鲁班爬虫首次仍需人工登录："
   warn "  cd $APP_DIR && xvfb-run -a npm run crawler:login"
   warn "登录后可用 cron 调度："
@@ -442,6 +456,7 @@ main() {
   checkout_repo
   write_env
   install_and_build
+  install_browser_deps
   install_service
   install_nginx
   install_ai_worker

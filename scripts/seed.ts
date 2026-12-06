@@ -970,6 +970,7 @@ async function seedOpportunity(notice: SeedNotice, index: number): Promise<void>
       nextDueAt: null,
       selectedQuoteId: null,
       bidPrice: null,
+      documentCompanyId: null,
       costJson: null,
       bidResult: null,
       bidAt: null,

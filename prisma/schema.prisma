@@ -94,6 +94,8 @@ model Opportunity {
   quoteAdviceAt         DateTime? @map("quote_advice_at")
   quoteAdviceModel      String?   @map("quote_advice_model")
 
+  /// 生成报价文件时选用的投标公司
+  documentCompanyId Int?   @map("document_company_id")
   selectedQuoteId Int?      @map("selected_quote_id")
   bidPrice        Decimal?  @map("bid_price")
   /// JSON 字符串：成本卡 {goodsCost,freightCost,taxCost,otherCost,landedCost,targetMargin,suggestedPrice,signedAt,signedBy}
@@ -108,7 +110,8 @@ model Opportunity {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
-  owner       User?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  owner             User?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  documentCompany   Company?        @relation(fields: [documentCompanyId], references: [id], onDelete: SetNull)
   quotes      SupplierQuote[]
   aiParseJobs AiParseJob[]
   approvals   Approval[]
@@ -390,6 +393,8 @@ model Company {
   remark       String?   @db.Text
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  documentOpportunities Opportunity[]
 
   @@index([status])
   @@map("company")

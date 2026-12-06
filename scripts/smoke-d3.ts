@@ -169,7 +169,14 @@ async function main(): Promise<void> {
   }
 
   // 4. generateDocument：文件落盘 + bidFiles 回写
-  const generated = await generateDocument({ opportunityId: opportunity.id });
+  const documentCompany = await prisma.company.findFirstOrThrow({
+    where: { status: "ACTIVE" },
+    orderBy: { id: "asc" },
+  });
+  const generated = await generateDocument({
+    opportunityId: opportunity.id,
+    companyId: documentCompany.id,
+  });
   assertOrThrow(generated.ok, `generateDocument 应成功：${generated.ok ? "" : generated.error}`);
   if (!generated.ok) return;
   const storageKey = toStorageKey(generated.data.fileUrl);
@@ -230,7 +237,10 @@ async function main(): Promise<void> {
     actorId: bidlead.id,
   });
   assertOrThrow(!approvedAgain.ok, "重复审批应被拒绝");
-  const generatedAgain = await generateDocument({ opportunityId: opportunity.id });
+  const generatedAgain = await generateDocument({
+    opportunityId: opportunity.id,
+    companyId: documentCompany.id,
+  });
   assertOrThrow(generatedAgain.ok, "重复生成应成功");
   if (generatedAgain.ok) {
     assertOrThrow(

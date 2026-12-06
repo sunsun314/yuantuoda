@@ -22,7 +22,9 @@ import {
 import { formatFileSize, type ComplianceItem, type CostSheet, type DemoFile } from "@/components/cost-types";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
+import { listCompanyOptions } from "@/lib/actions/company";
 import { getOpportunity, transition } from "@/lib/actions/opportunity";
+import type { CompanyOption } from "@/lib/types";
 
 /** 阶段达到「已定价」后，成本卡必然已签署（用于 signedAt 缺失时兜底） */
 const COST_SIGNED_STAGES = ["PRICED", "DOC_READY", "SUBMITTED", "WON", "LOST"];
@@ -89,6 +91,8 @@ export default function DocumentsPage() {
   const [checking, setChecking] = useState(false);
   const [marking, setMarking] = useState(false);
   const [lastGeneratedAt, setLastGeneratedAt] = useState<string | null>(null);
+  const [companies, setCompanies] = useState<CompanyOption[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -99,8 +103,9 @@ export default function DocumentsPage() {
       fetchDocuments({ opportunityId: id }),
       getOpportunity({ id }).catch(() => null),
       fetchCost({ opportunityId: id }).catch(() => null),
+      listCompanyOptions({ actorId: readDemoUser()?.id }),
     ])
-      .then(([documentsResult, opportunityResult, costResult]) => {
+      .then(([documentsResult, opportunityResult, costResult, companyResult]) => {
         if (!alive) return;
 
         if (documentsResult.ok) {
@@ -110,6 +115,18 @@ export default function DocumentsPage() {
         } else {
           setFiles(null);
           setError(documentsResult.error);
+        }
+
+        if (companyResult.ok) {
+          setCompanies(companyResult.data);
+          setSelectedCompanyId((current) => {
+            if (current) return current;
+            const saved = documentsResult.ok ? documentsResult.data.documentCompanyId : null;
+            const exists = companyResult.data.some((item) => item.id === saved);
+            return exists && saved ? saved : companyResult.data[0]?.id ?? "";
+          });
+        } else {
+          setCompanies([]);
         }
 
         if (opportunityResult && opportunityResult.ok) {
@@ -153,15 +170,26 @@ export default function DocumentsPage() {
     [files],
   );
   const hasFiles = quoteRows.length > 0;
+  const selectedCompany = useMemo(
+    () => companies.find((item) => item.id === selectedCompanyId) ?? null,
+    [companies, selectedCompanyId],
+  );
   const projectCode = opportunity?.projectCode ?? opportunity?.externalId ?? "—";
   const supplierName = opportunity?.supplierName ?? cost?.supplierName ?? "未选定供应商";
   const bidPrice = opportunity?.bidPrice ?? cost?.suggestedPrice ?? null;
   const quoteNo = opportunity?.quoteNo ?? "—";
 
   const handleGenerate = useCallback(async () => {
+    if (!selectedCompanyId) {
+      show("请先选择用于报价的投标公司", "error");
+      return;
+    }
     setGenerating(true);
     try {
-      const result = await generateQuoteDocument({ opportunityId: id });
+      const result = await generateQuoteDocument({
+        opportunityId: id,
+        companyId: selectedCompanyId,
+      });
       if (result.ok) {
         setLastGeneratedAt(result.data.generatedAt || new Date().toISOString());
         show(`报价文件已生成：${result.data.fileName}`);
@@ -175,7 +203,7 @@ export default function DocumentsPage() {
     } finally {
       setGenerating(false);
     }
-  }, [id, reload, router, show]);
+  }, [id, reload, router, selectedCompanyId, show]);
 
   const handleCompliance = useCallback(async () => {
     setChecking(true);
@@ -310,7 +338,7 @@ export default function DocumentsPage() {
 
   if (loading) {
     return (
-      <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-3 gap-4">
         <section className="card col-span-2 px-5 py-4">
           <SkeletonBlock />
         </section>
@@ -400,6 +428,73 @@ export default function DocumentsPage() {
         </div>
       ) : null}
 
+<section className="card mb-4 px-5 py-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-[14px] font-semibold text-ink">投标公司</h2>
+            <p className="mt-1 max-w-2xl text-[12px] leading-5 text-ink-muted">
+              报价文件将使用所选公司的全称、信用代码、法定代表人、联系方式、地址与公章生成 PDF。
+            </p>
+          </div>
+          <div className="w-[300px] max-w-full">
+            <select
+              aria-label="使用公司"
+              className="select w-full"
+              value={selectedCompanyId}
+              onChange={(event) => setSelectedCompanyId(event.target.value)}
+              disabled={companies.length === 0}
+            >
+              {companies.length === 0 ? <option value="">暂无可用公司</option> : null}
+              {companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {companies.length === 0 ? (
+          <p className="mt-3 rounded-md border border-status-warn/30 bg-status-warn/5 px-3 py-2 text-[12px] text-status-warn">
+            还没有可用的公司信息，请联系管理员在「管理智能仓 → 公司资质」中维护公司并上传公章。
+          </p>
+        ) : selectedCompany ? (
+          <div className="mt-3 flex flex-wrap items-center gap-4 rounded-md border border-line bg-surface/50 px-3 py-2.5">
+            {selectedCompany.sealUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={selectedCompany.sealUrl}
+                alt={`${selectedCompany.name}公章`}
+                className="h-16 w-16 shrink-0 rounded border border-line bg-white object-contain"
+              />
+            ) : (
+              <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded border border-dashed border-line text-[11px] text-ink-faint">
+                无公章
+              </span>
+            )}
+            <div className="min-w-0 flex-1 text-[12px] leading-5 text-ink-muted">
+              <div className="truncate text-[13px] font-medium text-ink">
+                {selectedCompany.name}
+              </div>
+              <div className="truncate">
+                信用代码：{selectedCompany.creditCode ?? "—"}　法定代表人：
+                {selectedCompany.legalPerson ?? "—"}
+              </div>
+              <div className="truncate">
+                联系人：{selectedCompany.contactName ?? "—"}　电话：
+                {selectedCompany.contactPhone ?? "—"}
+              </div>
+              <div className="truncate" title={selectedCompany.address ?? ""}>
+                地址：{selectedCompany.address ?? "—"}
+              </div>
+            </div>
+            {!selectedCompany.sealUrl ? (
+              <span className="text-[12px] text-status-warn">该公司未上传公章，报价文件将不带盖章</span>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
       <div className="grid grid-cols-3 gap-4">
         {/* 文件列表 */}
         <section className="col-span-2">
@@ -412,7 +507,11 @@ export default function DocumentsPage() {
             </div>
             <div className="flex items-center gap-2">
               {costSigned ? (
-                <Button size="sm" onClick={handleGenerate} disabled={generating || marking}>
+                <Button
+                  size="sm"
+                  onClick={handleGenerate}
+                  disabled={generating || marking || !selectedCompanyId}
+                >
                   {generating ? "生成中…" : hasFiles ? "重新生成报价文件" : "生成报价文件"}
                 </Button>
               ) : (
