@@ -1144,8 +1144,55 @@ async function seedQuotes(supplierIds: Map<string, number>): Promise<void> {
 }
 
 async function seedCompanyQualifications(): Promise<void> {
+  const companies = [
+    {
+      creditCode: "91440101MA5DEMO001",
+      name: "广东元拓达科技有限公司",
+      shortName: "元拓达科技",
+      legalPerson: "陈立",
+      address: "广州市天河区科韵路 16 号",
+      contactName: "陈立",
+      contactPhone: "13800000001",
+      status: "ACTIVE",
+      remark: "主投标主体，覆盖劳保用品与五金配件",
+    },
+    {
+      creditCode: "91440101MA5DEMO002",
+      name: "广州元拓达供应链有限公司",
+      shortName: "元拓达供应链",
+      legalPerson: "周敏",
+      address: "广州市黄埔区科学大道 88 号",
+      contactName: "周敏",
+      contactPhone: "13800000002",
+      status: "ACTIVE",
+      remark: "负责包装材料与办公用品的供货",
+    },
+    {
+      creditCode: "91440300MA5DEMO003",
+      name: "深圳元拓达工程服务有限公司",
+      shortName: "元拓达工程",
+      legalPerson: "黄强",
+      address: "深圳市南山区科技园南区",
+      contactName: "黄强",
+      contactPhone: "13800000003",
+      status: "ACTIVE",
+      remark: "承接施工劳务与安装类项目",
+    },
+  ];
+
+  const companyIds = new Map<string, number>();
+  for (const company of companies) {
+    const row = await prisma.company.upsert({
+      where: { creditCode: company.creditCode },
+      update: { ...company, updatedAt: new Date() },
+      create: { ...company },
+    });
+    companyIds.set(company.creditCode, row.id);
+  }
+
   const rows = [
     {
+      company: "91440101MA5DEMO001",
       type: "BUSINESS_LICENSE",
       name: "营业执照（副本）",
       number: "91440101MA5DEMO001",
@@ -1156,6 +1203,7 @@ async function seedCompanyQualifications(): Promise<void> {
       remark: "统一社会信用代码证，长期有效",
     },
     {
+      company: "91440101MA5DEMO001",
       type: "ISO9001",
       name: "质量管理体系认证证书（ISO9001）",
       number: "00124Q31245R0M",
@@ -1166,6 +1214,7 @@ async function seedCompanyQualifications(): Promise<void> {
       remark: "覆盖劳保用品、五金配件的销售与服务",
     },
     {
+      company: "91440101MA5DEMO002",
       type: "ISO14001",
       name: "环境管理体系认证证书（ISO14001）",
       number: "00124E20871R0M",
@@ -1176,6 +1225,7 @@ async function seedCompanyQualifications(): Promise<void> {
       remark: "临近到期，需提前安排复评",
     },
     {
+      company: "91440300MA5DEMO003",
       type: "SAFETY_PRODUCTION",
       name: "安全生产许可证",
       number: "（粤）JZ安许证字〔2022〕001234",
@@ -1186,6 +1236,7 @@ async function seedCompanyQualifications(): Promise<void> {
       remark: "已过期，投标前必须换证",
     },
     {
+      company: "91440300MA5DEMO003",
       type: "CONSTRUCTION",
       name: "建筑业企业资质证书（施工劳务）",
       number: "D344012345",
@@ -1198,10 +1249,15 @@ async function seedCompanyQualifications(): Promise<void> {
   ];
 
   for (const row of rows) {
+    const companyId = companyIds.get(row.company);
+    if (!companyId) {
+      throw new Error(`公司资质 ${row.name} 引用了不存在的公司 ${row.company}`);
+    }
     const existing = await prisma.companyQualification.findFirst({
       where: { name: row.name },
     });
-    const data = { ...row, updatedAt: new Date() };
+    const { company: _company, ...rest } = row;
+    const data = { ...rest, companyId, updatedAt: new Date() };
     if (existing) {
       await prisma.companyQualification.update({ where: { id: existing.id }, data });
     } else {

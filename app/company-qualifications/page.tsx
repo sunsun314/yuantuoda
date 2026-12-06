@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, buttonClass } from "@/components/button";
+import { CompanyDialog, type CompanyFormInput } from "@/components/company-dialog";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import {
   CompanyQualificationDialog,
@@ -15,6 +16,12 @@ import { ManagementHubTabs } from "@/components/management-hub-tabs";
 import { PageHeader } from "@/components/page-header";
 import { useToast } from "@/components/toast";
 import {
+  createCompany,
+  deleteCompany,
+  listCompanies,
+  updateCompany,
+} from "@/lib/actions/company";
+import {
   createCompanyQualification,
   deleteCompanyQualification,
   getCompanyQualificationSummary,
@@ -23,6 +30,7 @@ import {
 } from "@/lib/actions/company-qualification";
 import { COMPANY_QUALIFICATION_TYPES } from "@/lib/dictionaries";
 import type {
+  CompanyItem,
   CompanyQualificationItem,
   CompanyQualificationSummary,
   CompanyQualificationValidity,
@@ -42,6 +50,10 @@ const VALIDITY_META: Record<
   EXPIRED: { label: "已过期", className: "bg-status-danger/10 text-status-danger" },
   PERMANENT: { label: "长期有效", className: "bg-brand-soft text-brand" },
 };
+
+type DialogState =
+  | { kind: "qualification"; mode: "create" | "edit"; item: CompanyQualificationItem | null }
+  | { kind: "company"; mode: "create" | "edit"; item: CompanyItem | null };
 
 function isManagerRole(role: string): boolean {
   return role === "MANAGER" || role === "ADMIN";
@@ -68,6 +80,8 @@ function ValidityTag({ item }: { item: CompanyQualificationItem }) {
 export default function CompanyQualificationsPage() {
   const { show } = useToast();
   const [currentUser, setCurrentUser] = useState<DemoUser | null | undefined>(undefined);
+  const [companies, setCompanies] = useState<CompanyItem[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("ALL");
   const [items, setItems] = useState<CompanyQualificationItem[]>([]);
   const [total, setTotal] = useState(0);
   const [summary, setSummary] = useState<CompanyQualificationSummary | null>(null);
@@ -78,10 +92,7 @@ export default function CompanyQualificationsPage() {
   const [status, setStatus] = useState("ALL");
   const [page, setPage] = useState(1);
   const [reloadToken, setReloadToken] = useState(0);
-  const [dialog, setDialog] = useState<{
-    mode: "create" | "edit";
-    item: CompanyQualificationItem | null;
-  } | null>(null);
+  const [dialog, setDialog] = useState<DialogState | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -97,19 +108,36 @@ export default function CompanyQualificationsPage() {
     setLoading(true);
     setError(null);
 
+    const companyId = selectedCompanyId === "ALL" ? undefined : selectedCompanyId;
+
     Promise.all([
+      listCompanies({ actorId: currentUser.id, page: 1, pageSize: 100 }),
       listCompanyQualifications({
         actorId: currentUser.id,
+        companyId,
         keyword: keyword || undefined,
         type: type === "ALL" ? undefined : type,
         status: status === "ALL" ? "ALL" : (status as "ACTIVE" | "INACTIVE"),
         page,
         pageSize: PAGE_SIZE,
       }),
-      getCompanyQualificationSummary({ actorId: currentUser.id }),
+      getCompanyQualificationSummary({ actorId: currentUser.id, companyId }),
     ])
-      .then(([listResult, summaryResult]) => {
+      .then(([companyResult, listResult, summaryResult]) => {
         if (!alive) return;
+
+        if (companyResult.ok) {
+          setCompanies(companyResult.data.items);
+          setSelectedCompanyId((current) => {
+            if (current === "ALL") return current;
+            return companyResult.data.items.some((item) => item.id === current)
+              ? current
+              : "ALL";
+          });
+        } else {
+          setError(companyResult.error);
+        }
+
         if (listResult.ok) {
           setItems(listResult.data.items);
           setTotal(listResult.data.total);
@@ -118,6 +146,7 @@ export default function CompanyQualificationsPage() {
           setItems([]);
           setTotal(0);
         }
+
         if (summaryResult.ok) setSummary(summaryResult.data);
       })
       .catch(() => {
@@ -130,13 +159,23 @@ export default function CompanyQualificationsPage() {
     return () => {
       alive = false;
     };
-  }, [allowed, currentUser, keyword, page, reloadToken, status, type]);
+  }, [allowed, currentUser, keyword, page, reloadToken, selectedCompanyId, status, type]);
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
 
-  const handleSubmit = useCallback(
+  const selectedCompany = useMemo(
+    () => (selectedCompanyId === "ALL" ? null : companies.find((item) => item.id === selectedCompanyId) ?? null),
+    [companies, selectedCompanyId],
+  );
+
+  const companyOptions = useMemo(
+    () => companies.map((item) => ({ id: item.id, name: item.name })),
+    [companies],
+  );
+
+  const handleQualificationSubmit = useCallback(
     async (input: CompanyQualificationFormInput) => {
-      if (!currentUser || !dialog) return;
+      if (!currentUser || !dialog || dialog.kind !== "qualification") return;
       setSaving(true);
       setFormError(null);
       try {
@@ -167,7 +206,38 @@ export default function CompanyQualificationsPage() {
     [currentUser, dialog, reload, show],
   );
 
-  const handleDelete = useCallback(
+  const handleCompanySubmit = useCallback(
+    async (input: CompanyFormInput) => {
+      if (!currentUser || !dialog || dialog.kind !== "company") return;
+      setSaving(true);
+      setFormError(null);
+      try {
+        const result =
+          dialog.mode === "create"
+            ? await createCompany({ actorId: currentUser.id, ...input })
+            : await updateCompany({
+                actorId: currentUser.id,
+                id: dialog.item?.id ?? "",
+                ...input,
+              });
+        if (result.ok) {
+          show(dialog.mode === "create" ? "公司已新增" : "公司已更新");
+          if (dialog.mode === "create") setSelectedCompanyId(result.data.id);
+          setDialog(null);
+          reload();
+        } else {
+          setFormError(result.error);
+        }
+      } catch {
+        setFormError("保存失败，请稍后重试");
+      } finally {
+        setSaving(false);
+      }
+    },
+    [currentUser, dialog, reload, show],
+  );
+
+  const handleQualificationDelete = useCallback(
     async (item: CompanyQualificationItem) => {
       if (!currentUser) return;
       if (!window.confirm(`确认删除资质「${item.name}」？`)) return;
@@ -185,7 +255,39 @@ export default function CompanyQualificationsPage() {
     [currentUser, reload, show],
   );
 
+  const handleCompanyDelete = useCallback(
+    async (company: CompanyItem) => {
+      if (!currentUser) return;
+      if (
+        !window.confirm(
+          `确认删除公司「${company.name}」？该公司下有 ${company.qualificationCount} 条资质，需先删除或调整归属。`,
+        )
+      ) {
+        return;
+      }
+      const result = await deleteCompany({ actorId: currentUser.id, id: company.id });
+      if (result.ok) {
+        show("公司已删除");
+        if (selectedCompanyId === company.id) setSelectedCompanyId("ALL");
+        reload();
+      } else {
+        show(result.error, "error");
+      }
+    },
+    [currentUser, reload, selectedCompanyId, show],
+  );
+
   const columns: DataTableColumn<CompanyQualificationItem>[] = [
+    {
+      key: "company",
+      header: "归属公司",
+      width: "min-w-[160px]",
+      render: (item) => (
+        <span className="text-[12px] text-ink">
+          {item.companyName ?? <span className="text-status-warn">未归属</span>}
+        </span>
+      ),
+    },
     {
       key: "name",
       header: "资质名称",
@@ -202,7 +304,7 @@ export default function CompanyQualificationsPage() {
     {
       key: "number",
       header: "证书编号",
-      width: "min-w-[160px]",
+      width: "min-w-[150px]",
       render: (item) => (
         <span className="text-[12px] tabular-nums text-ink-muted">
           {item.number ?? "—"}
@@ -212,7 +314,7 @@ export default function CompanyQualificationsPage() {
     {
       key: "issuer",
       header: "发证机构",
-      width: "min-w-[150px]",
+      width: "min-w-[140px]",
       render: (item) => (
         <span className="line-clamp-2 text-[12px] text-ink-muted" title={item.issuer ?? ""}>
           {item.issuer ?? "—"}
@@ -236,16 +338,6 @@ export default function CompanyQualificationsPage() {
       render: (item) => <ValidityTag item={item} />,
     },
     {
-      key: "remark",
-      header: "备注",
-      width: "min-w-[160px]",
-      render: (item) => (
-        <span className="line-clamp-2 text-[12px] text-ink-muted" title={item.remark ?? ""}>
-          {item.remark ?? "—"}
-        </span>
-      ),
-    },
-    {
       key: "actions",
       header: "操作",
       width: "min-w-[110px]",
@@ -257,7 +349,7 @@ export default function CompanyQualificationsPage() {
             className="text-[12px] text-brand hover:text-brand-dark"
             onClick={() => {
               setFormError(null);
-              setDialog({ mode: "edit", item });
+              setDialog({ kind: "qualification", mode: "edit", item });
             }}
           >
             编辑
@@ -265,7 +357,7 @@ export default function CompanyQualificationsPage() {
           <button
             type="button"
             className="text-[12px] text-status-danger hover:underline"
-            onClick={() => handleDelete(item)}
+            onClick={() => handleQualificationDelete(item)}
           >
             删除
           </button>
@@ -302,29 +394,180 @@ export default function CompanyQualificationsPage() {
   }
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const allCounts = companies.reduce(
+    (acc, company) => ({
+      total: acc.total + company.qualificationCount,
+      expiring: acc.expiring + company.expiringCount,
+      expired: acc.expired + company.expiredCount,
+    }),
+    { total: 0, expiring: 0, expired: 0 },
+  );
 
   return (
     <>
       <PageHeader
         title="管理智能仓"
-        subtitle={`公司资质信息管理 · 共 ${total} 条 · 仅负责人/管理员可维护`}
+        subtitle={`公司资质信息管理 · ${companies.length} 家公司 · 共 ${total} 条资质 · 仅负责人/管理员可维护`}
         actions={
-          <Button
-            onClick={() => {
-              setFormError(null);
-              setDialog({ mode: "create", item: null });
-            }}
-          >
-            新增资质
-          </Button>
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setFormError(null);
+                setDialog({ kind: "company", mode: "create", item: null });
+              }}
+            >
+              新增公司
+            </Button>
+            <Button
+              onClick={() => {
+                setFormError(null);
+                setDialog({ kind: "qualification", mode: "create", item: null });
+              }}
+            >
+              新增资质
+            </Button>
+          </>
         }
       />
 
       <ManagementHubTabs />
 
+      <section className="mb-4">
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-[13px] font-medium text-ink">公司主体</h2>
+          <span className="text-[12px] text-ink-faint">
+            点击卡片筛选该公司资质；资质必须归属到某家公司
+          </span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCompanyId("ALL");
+              setPage(1);
+            }}
+            className={`card px-4 py-3 text-left transition-colors ${
+              selectedCompanyId === "ALL"
+                ? "border-brand/50 bg-brand-soft/30"
+                : "hover:border-brand/40"
+            }`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11px] leading-4 text-ink-faint">全部公司</div>
+                <div className="truncate text-[14px] font-semibold text-ink">
+                  {companies.length} 家公司
+                </div>
+              </div>
+              {selectedCompanyId === "ALL" ? (
+                <span className="rounded bg-brand/10 px-1.5 py-0.5 text-[10px] font-medium text-brand">
+                  当前
+                </span>
+              ) : null}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
+              <span className="rounded bg-surface px-1.5 py-0.5">资质 {allCounts.total}</span>
+              {allCounts.expiring > 0 ? (
+                <span className="rounded bg-status-warn/10 px-1.5 py-0.5 text-status-warn">
+                  临期 {allCounts.expiring}
+                </span>
+              ) : null}
+              {allCounts.expired > 0 ? (
+                <span className="rounded bg-status-danger/10 px-1.5 py-0.5 text-status-danger">
+                  过期 {allCounts.expired}
+                </span>
+              ) : null}
+            </div>
+          </button>
+
+          {companies.map((company) => {
+            const active = selectedCompanyId === company.id;
+            return (
+              <div
+                key={company.id}
+                className={`card px-4 py-3 transition-colors ${
+                  active ? "border-brand/50 bg-brand-soft/30" : "hover:border-brand/40"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCompanyId(company.id);
+                    setPage(1);
+                  }}
+                  className="w-full text-left"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] leading-4 text-ink-faint">
+                        {company.shortName ?? company.creditCode ?? "公司主体"}
+                      </div>
+                      <div className="truncate text-[14px] font-semibold text-ink" title={company.name}>
+                        {company.name}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {company.status === "INACTIVE" ? (
+                        <span className="rounded bg-line px-1.5 py-0.5 text-[10px] text-ink-muted">
+                          停用
+                        </span>
+                      ) : null}
+                      {active ? (
+                        <span className="rounded bg-brand/10 px-1.5 py-0.5 text-[10px] font-medium text-brand">
+                          当前
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
+                    <span className="rounded bg-surface px-1.5 py-0.5">
+                      资质 {company.qualificationCount}
+                    </span>
+                    {company.expiringCount > 0 ? (
+                      <span className="rounded bg-status-warn/10 px-1.5 py-0.5 text-status-warn">
+                        临期 {company.expiringCount}
+                      </span>
+                    ) : null}
+                    {company.expiredCount > 0 ? (
+                      <span className="rounded bg-status-danger/10 px-1.5 py-0.5 text-status-danger">
+                        过期 {company.expiredCount}
+                      </span>
+                    ) : null}
+                  </div>
+                </button>
+                <div className="mt-2 flex items-center justify-end gap-3 border-t border-line pt-2">
+                  <button
+                    type="button"
+                    className="text-[11px] text-brand hover:underline"
+                    onClick={() => {
+                      setFormError(null);
+                      setDialog({ kind: "company", mode: "edit", item: company });
+                    }}
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    className="text-[11px] text-status-danger hover:underline"
+                    onClick={() => handleCompanyDelete(company)}
+                  >
+                    删除
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: "资质总数", value: summary?.total ?? 0, tone: "text-ink" },
+          {
+            label: selectedCompany ? `${selectedCompany.shortName ?? selectedCompany.name} · 资质总数` : "资质总数",
+            value: summary?.total ?? 0,
+            tone: "text-ink",
+          },
           {
             label: "有效 / 长期",
             value: (summary?.valid ?? 0) + (summary?.permanent ?? 0),
@@ -334,7 +577,7 @@ export default function CompanyQualificationsPage() {
           { label: "已过期", value: summary?.expired ?? 0, tone: "text-status-danger" },
         ].map((card) => (
           <div key={card.label} className="card px-4 py-3">
-            <div className="text-[11px] leading-4 text-ink-faint">{card.label}</div>
+            <div className="truncate text-[11px] leading-4 text-ink-faint">{card.label}</div>
             <div className={`mt-1 text-[22px] font-semibold tabular-nums ${card.tone}`}>
               {card.value}
             </div>
@@ -407,12 +650,26 @@ export default function CompanyQualificationsPage() {
         loading={loading}
         empty={
           <EmptyState
-            title="还没有公司资质"
-            description="新增营业执照、体系认证或行业资质后，可在这里跟踪有效期。"
+            title={selectedCompany ? "该公司还没有资质" : "还没有公司资质"}
+            description={
+              companies.length === 0
+                ? "先新增公司主体，再为每家公司维护营业执照、体系认证与行业资质。"
+                : "新增营业执照、体系认证或行业资质后，可在这里跟踪有效期。"
+            }
             action={
-              <Button onClick={() => setDialog({ mode: "create", item: null })}>
-                新增资质
-              </Button>
+              companies.length === 0 ? (
+                <Button onClick={() => setDialog({ kind: "company", mode: "create", item: null })}>
+                  新增公司
+                </Button>
+              ) : (
+                <Button
+                  onClick={() =>
+                    setDialog({ kind: "qualification", mode: "create", item: null })
+                  }
+                >
+                  新增资质
+                </Button>
+              )
             }
           />
         }
@@ -445,8 +702,27 @@ export default function CompanyQualificationsPage() {
         </div>
       ) : null}
 
-      {dialog ? (
+      {dialog?.kind === "qualification" ? (
         <CompanyQualificationDialog
+          mode={dialog.mode}
+          initial={dialog.item}
+          companies={companyOptions}
+          defaultCompanyId={
+            selectedCompanyId === "ALL"
+              ? companies[0]?.id
+              : selectedCompanyId
+          }
+          saving={saving}
+          error={formError}
+          onClose={() => {
+            if (!saving) setDialog(null);
+          }}
+          onSubmit={handleQualificationSubmit}
+        />
+      ) : null}
+
+      {dialog?.kind === "company" ? (
+        <CompanyDialog
           mode={dialog.mode}
           initial={dialog.item}
           saving={saving}
@@ -454,7 +730,7 @@ export default function CompanyQualificationsPage() {
           onClose={() => {
             if (!saving) setDialog(null);
           }}
-          onSubmit={handleSubmit}
+          onSubmit={handleCompanySubmit}
         />
       ) : null}
     </>

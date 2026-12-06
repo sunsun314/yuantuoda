@@ -13,6 +13,7 @@ import type {
 } from "@/lib/types";
 
 export interface CompanyQualificationFormInput {
+  companyId: string;
   type: string;
   name: string;
   number: string | null;
@@ -30,6 +31,8 @@ function dateValue(iso: string | null): string {
 export function CompanyQualificationDialog({
   mode,
   initial,
+  companies,
+  defaultCompanyId,
   saving,
   error,
   onClose,
@@ -37,11 +40,16 @@ export function CompanyQualificationDialog({
 }: {
   mode: "create" | "edit";
   initial: CompanyQualificationItem | null;
+  companies: Array<{ id: string; name: string }>;
+  defaultCompanyId?: string;
   saving: boolean;
   error: string | null;
   onClose: () => void;
   onSubmit: (input: CompanyQualificationFormInput) => void;
 }) {
+  const [companyId, setCompanyId] = useState(
+    initial?.companyId ?? defaultCompanyId ?? companies[0]?.id ?? "",
+  );
   const [type, setType] = useState(initial?.type ?? "BUSINESS_LICENSE");
   const [name, setName] = useState(initial?.name ?? "");
   const [number, setNumber] = useState(initial?.number ?? "");
@@ -55,6 +63,10 @@ export function CompanyQualificationDialog({
   const [localError, setLocalError] = useState<string | null>(null);
 
   const submit = () => {
+    if (!companyId) {
+      setLocalError("请先选择归属公司");
+      return;
+    }
     if (!name.trim()) {
       setLocalError("请填写资质名称");
       return;
@@ -65,6 +77,7 @@ export function CompanyQualificationDialog({
     }
     setLocalError(null);
     onSubmit({
+      companyId,
       type,
       name: name.trim(),
       number: number.trim() || null,
@@ -99,6 +112,31 @@ export function CompanyQualificationDialog({
               {error ?? localError}
             </p>
           ) : null}
+
+          {companies.length === 0 ? (
+            <p className="rounded-md border border-status-warn/30 bg-status-warn/5 px-3 py-2 text-[12px] text-status-warn">
+              还没有公司主体，请先在页面新增公司，再维护资质。
+            </p>
+          ) : null}
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[12px] text-ink-muted">
+              归属公司 <span className="text-status-danger">*</span>
+            </span>
+            <select
+              className="select w-full"
+              value={companyId}
+              onChange={(event) => setCompanyId(event.target.value)}
+              disabled={companies.length === 0}
+            >
+              <option value="">请选择公司</option>
+              {companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))}
+            </select>
+          </label>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="flex flex-col gap-1">
@@ -203,7 +241,7 @@ export function CompanyQualificationDialog({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             取消
           </Button>
-          <Button onClick={submit} disabled={saving}>
+          <Button onClick={submit} disabled={saving || companies.length === 0}>
             {saving ? "保存中…" : "保存"}
           </Button>
         </div>

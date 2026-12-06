@@ -1177,8 +1177,58 @@ export interface TransitionResult {
 }
 
 // ------------------------------------------------------------
-// 公司资质信息（管理智能仓）
+// 公司主体与公司资质（管理智能仓）
 // ------------------------------------------------------------
+
+export type CompanyStatus = "ACTIVE" | "INACTIVE";
+
+export interface CompanyItem {
+  id: string;
+  name: string;
+  shortName: string | null;
+  creditCode: string | null;
+  legalPerson: string | null;
+  address: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  status: CompanyStatus;
+  remark: string | null;
+  qualificationCount: number;
+  expiringCount: number;
+  expiredCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ListCompaniesParams {
+  actorId: IdInput;
+  keyword?: string | null;
+  status?: "ALL" | CompanyStatus | null;
+  page?: number | null;
+  pageSize?: number | null;
+}
+
+export interface CreateCompanyInput {
+  actorId: IdInput;
+  name: string;
+  shortName?: string | null;
+  creditCode?: string | null;
+  legalPerson?: string | null;
+  address?: string | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  status?: CompanyStatus | null;
+  remark?: string | null;
+}
+
+export interface UpdateCompanyInput extends CreateCompanyInput {
+  id: IdInput;
+}
+
+export interface DeleteCompanyInput {
+  actorId: IdInput;
+  id: IdInput;
+}
 
 export type CompanyQualificationStatus = "ACTIVE" | "INACTIVE";
 
@@ -1190,6 +1240,8 @@ export type CompanyQualificationValidity =
 
 export interface CompanyQualificationItem {
   id: string;
+  companyId: string | null;
+  companyName: string | null;
   type: string;
   typeName: string;
   name: string;
@@ -1217,6 +1269,7 @@ export interface CompanyQualificationSummary {
 
 export interface ListCompanyQualificationsParams {
   actorId: IdInput;
+  companyId?: IdInput | null;
   keyword?: string | null;
   type?: string | null;
   status?: "ALL" | CompanyQualificationStatus | null;
@@ -1226,6 +1279,7 @@ export interface ListCompanyQualificationsParams {
 
 export interface CreateCompanyQualificationInput {
   actorId: IdInput;
+  companyId: IdInput;
   type: string;
   name: string;
   number?: string | null;
@@ -1244,4 +1298,9 @@ export interface UpdateCompanyQualificationInput
 export interface DeleteCompanyQualificationInput {
   actorId: IdInput;
   id: IdInput;
+}
+
+export interface CompanyQualificationSummaryParams {
+  actorId: IdInput;
+  companyId?: IdInput | null;
 }

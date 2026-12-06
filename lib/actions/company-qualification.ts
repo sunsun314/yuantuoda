@@ -19,6 +19,7 @@ import type {
   CompanyQualificationItem,
   CompanyQualificationStatus,
   CompanyQualificationSummary,
+  CompanyQualificationSummaryParams,
   CompanyQualificationValidity,
   CreateCompanyQualificationInput,
   DeleteCompanyQualificationInput,
@@ -44,10 +45,16 @@ function validityOf(
   return { validity: "VALID", daysLeft };
 }
 
-function mapRow(row: CompanyQualification): CompanyQualificationItem {
+type QualificationWithCompany = CompanyQualification & {
+  company: { name: string } | null;
+};
+
+function mapRow(row: QualificationWithCompany): CompanyQualificationItem {
   const { validity, daysLeft } = validityOf(row.expiresAt, Date.now());
   return {
     id: row.id.toString(),
+    companyId: row.companyId === null ? null : row.companyId.toString(),
+    companyName: row.company?.name ?? null,
     type: row.type,
     typeName: companyQualificationTypeName(row.type),
     name: row.name,
@@ -67,6 +74,7 @@ function mapRow(row: CompanyQualification): CompanyQualificationItem {
 function snapshot(row: CompanyQualification) {
   return {
     id: row.id,
+    companyId: row.companyId,
     type: row.type,
     name: row.name,
     number: row.number,
@@ -167,6 +175,8 @@ export async function listCompanyQualifications(
     );
 
     const where: Prisma.CompanyQualificationWhereInput = {};
+    const companyId = pickId(input.companyId ?? null, "companyId");
+    if (companyId !== null) where.companyId = companyId;
     const keyword = input.keyword?.trim();
     if (keyword) {
       where.OR = [
@@ -184,6 +194,7 @@ export async function listCompanyQualifications(
       prisma.companyQualification.count({ where }),
       prisma.companyQualification.findMany({
         where,
+        include: { company: { select: { name: true } } },
         orderBy: [
           { status: "asc" },
           { expiresAt: { sort: "asc", nulls: "last" } },
@@ -204,24 +215,31 @@ export async function listCompanyQualifications(
   }
 }
 
-export async function getCompanyQualificationSummary(input: {
-  actorId: unknown;
-}): Promise<ActionResult<CompanyQualificationSummary>> {
+export async function getCompanyQualificationSummary(
+  input: CompanyQualificationSummaryParams,
+): Promise<ActionResult<CompanyQualificationSummary>> {
   const guard = await requireManager(input.actorId);
   if (!guard.ok) return guard;
 
   try {
     const now = new Date();
     const soon = new Date(now.getTime() + EXPIRING_DAYS * DAY);
+    const companyId = pickId(input.companyId ?? null, "companyId");
+    const base: Prisma.CompanyQualificationWhereInput =
+      companyId === null ? {} : { companyId };
     const [total, active, permanent, expired, expiring, valid] = await Promise.all([
-      prisma.companyQualification.count(),
-      prisma.companyQualification.count({ where: { status: "ACTIVE" } }),
-      prisma.companyQualification.count({ where: { expiresAt: null } }),
-      prisma.companyQualification.count({ where: { expiresAt: { lt: now } } }),
+      prisma.companyQualification.count({ where: base }),
+      prisma.companyQualification.count({ where: { ...base, status: "ACTIVE" } }),
+      prisma.companyQualification.count({ where: { ...base, expiresAt: null } }),
       prisma.companyQualification.count({
-        where: { expiresAt: { gte: now, lte: soon } },
+        where: { ...base, expiresAt: { lt: now } },
       }),
-      prisma.companyQualification.count({ where: { expiresAt: { gt: soon } } }),
+      prisma.companyQualification.count({
+        where: { ...base, expiresAt: { gte: now, lte: soon } },
+      }),
+      prisma.companyQualification.count({
+        where: { ...base, expiresAt: { gt: soon } },
+      }),
     ]);
     return { ok: true, data: { total, active, valid, expiring, expired, permanent } };
   } catch (error) {
@@ -239,9 +257,23 @@ export async function createCompanyQualification(
   const normalized = normalizeFields(input);
   if (!normalized.ok) return { ok: false, code: "INVALID_INPUT", error: normalized.error };
 
+  const companyId = pickId(input.companyId, "companyId");
+  if (companyId === null) {
+    return { ok: false, code: "INVALID_INPUT", error: "请选择归属公司" };
+  }
+
   try {
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true },
+    });
+    if (!company) {
+      return { ok: false, code: "NOT_FOUND", error: "归属公司不存在或已被删除" };
+    }
+
     const row = await prisma.companyQualification.create({
-      data: { ...normalized.data, updatedAt: new Date() },
+      data: { ...normalized.data, companyId, updatedAt: new Date() },
+      include: { company: { select: { name: true } } },
     });
 
     await writeLog({
@@ -275,15 +307,28 @@ export async function updateCompanyQualification(
   const normalized = normalizeFields(input);
   if (!normalized.ok) return { ok: false, code: "INVALID_INPUT", error: normalized.error };
 
+  const companyId = pickId(input.companyId, "companyId");
+  if (companyId === null) {
+    return { ok: false, code: "INVALID_INPUT", error: "请选择归属公司" };
+  }
+
   try {
     const before = await prisma.companyQualification.findUnique({ where: { id } });
     if (!before) {
       return { ok: false, code: "NOT_FOUND", error: "资质不存在或已被删除" };
     }
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true },
+    });
+    if (!company) {
+      return { ok: false, code: "NOT_FOUND", error: "归属公司不存在或已被删除" };
+    }
 
     const row = await prisma.companyQualification.update({
       where: { id },
-      data: { ...normalized.data, updatedAt: new Date() },
+      data: { ...normalized.data, companyId, updatedAt: new Date() },
+      include: { company: { select: { name: true } } },
     });
 
     await writeLog({

@@ -369,11 +369,38 @@ model SkillPackage {
 }
 
 // ============================================================
+// 公司主体：一个投标方可能维护多家公司，各自持有资质
+// ============================================================
+
+model Company {
+  id           Int       @id @default(autoincrement())
+  name         String    @db.Text
+  shortName    String?   @map("short_name") @db.Text
+  creditCode   String?   @unique @map("credit_code") @db.VarChar(64)
+  legalPerson  String?   @map("legal_person") @db.Text
+  address      String?   @db.Text
+  contactName  String?   @map("contact_name") @db.Text
+  contactPhone String?   @map("contact_phone") @db.Text
+  /// ACTIVE / INACTIVE
+  status       String    @default("ACTIVE")
+  remark       String?   @db.Text
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  qualifications CompanyQualification[]
+
+  @@index([status])
+  @@map("company")
+}
+
+// ============================================================
 // 公司资质信息：营业执照、体系认证、行业许可等
 // ============================================================
 
 model CompanyQualification {
   id        Int       @id @default(autoincrement())
+  /// 归属公司；历史数据允许为空，页面保存时必填
+  companyId Int?      @map("company_id")
   /// BUSINESS_LICENSE / ISO9001 / ISO14001 / ISO45001 / SAFETY_PRODUCTION / CONSTRUCTION / OTHER
   type      String
   name      String    @db.Text
@@ -388,6 +415,9 @@ model CompanyQualification {
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @default(now()) @updatedAt @map("updated_at")
 
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, status])
   @@index([type, status])
   @@index([expiresAt])
   @@map("company_qualification")
