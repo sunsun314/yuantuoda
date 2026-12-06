@@ -354,6 +354,11 @@ model SkillPackage {
   /// storage/skills/<type>/... 下的 ZIP；内置默认为空
   filePath       String?   @map("file_path") @db.Text
   fileSize       Int?      @map("file_size")
+  /// AI 解析出的业务规则文本，调用模型时追加到系统提示词
+  rulesText      String?   @map("rules_text") @db.LongText
+  rulesModel     String?   @map("rules_model")
+  rulesParsedAt  DateTime? @map("rules_parsed_at")
+  rulesError     String?   @map("rules_error") @db.Text
   /// JSON 字符串：解析出的 manifest / frontmatter / 元数据
   manifestJson   String?   @map("manifest_json") @db.LongText
   /// JSON 字符串：[{name,size}]

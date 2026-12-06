@@ -24,8 +24,9 @@
 | 2 | 询价沟通清单 | 同步 Server Action | `lib/actions/inquiry.ts:101` | 规则清单 `buildFallbackChecklist` |
 | 3 | 报价建议 | 同步 Server Action | `lib/actions/quote-advice.ts:150` | 规则建议 `buildFallbackQuoteAdvice` |
 | 4 | 供应商推荐 | 同步 Server Action | `lib/actions/supplier.ts:347` | 规则排序 `buildFallbackSupplierRecommendation` |
+| 5 | Skill 业务规则解析 | 上传 Skill 时同步 | `lib/skill-rules.ts:64` | 标题段落提取兜底 |
 
-除以上 4 处，代码里没有任何其他大模型调用。
+除以上 5 处，代码里没有任何其他大模型调用。
 
 ## 2. 统一网关
 
@@ -274,6 +275,37 @@ timeout       默认 180s（调用方可传 timeoutMs）
 
 ---
 
+### 3.5 Skill 业务规则解析（上传时同步）
+
+| 项目 | 内容 |
+|---|---|
+| 触发 | 技能管理上传 `.md` 或 `.zip` 后 |
+| 调用 | `lib/skill-rules.ts:49` `analyzeSkillRules()` → `:64` `chatJson()` |
+| 超时 | 60s |
+| 输入 | SKILL.md 正文，最多 3 万字符 |
+| 输出 | `{ rules: string }`，最多 8000 字 |
+| 存储 | `skill_package.rules_text / rules_model / rules_parsed_at / rules_error` |
+| 兜底 | 未配置 Key 或解析失败时，提取「业务规则」标题段落，`rules_model=rule:fallback` |
+| 运行时 | `systemPromptWithSkillRules(base, type)` 取当前启用版本的 `rules_text`，追加到系统提示词 |
+
+Skill 类型与调用点对应：
+
+| Skill 类型 | 运行时调用点 |
+|---|---|
+| `NOTICE_CLASSIFY` | `scripts/ai/worker.ts` 标讯解析 |
+| `INQUIRY_CHECKLIST` | `lib/actions/inquiry.ts` |
+| `QUOTE_ADVICE` | `lib/actions/quote-advice.ts` |
+| `SUPPLIER_MATCH` | `lib/actions/supplier.ts` |
+| `DOCUMENT_GENERATE` | 暂无 AI 调用，规则仅保存 |
+
+提示词方法：
+
+| 方法 | 位置 |
+|---|---|
+| `SKILL_RULES_SYSTEM_PROMPT` | `lib/ai/prompts/skill-rules-extract/index.ts:10` |
+| `buildSkillRulesPrompt(markdown)` | `:25` |
+| `appendSkillRules(base, rules)` | `lib/skill-rules.ts:119` |
+
 ## 4. 提示词目录与方法总表
 
 提示词统一放在 `lib/ai/prompts/`，按接入点分子目录：
@@ -284,7 +316,8 @@ lib/ai/prompts/
 ├── document-extract/      index.ts
 ├── inquiry-checklist/     index.ts
 ├── quote-advice/          index.ts
-└── supplier-recommend/    index.ts
+├── supplier-recommend/    index.ts
+└── skill-rules-extract/   index.ts
 ```
 
 | 能力 | System Prompt | User Prompt 构造 | 归一化 | 规则兜底 |
@@ -293,6 +326,7 @@ lib/ai/prompts/
 | 询价清单 | `lib/ai/prompts/inquiry-checklist/index.ts:12` | `:49` `buildInquiryChecklistPrompt` | `lib/inquiry-checklist.ts:53` `normalizeAiChecklist` | `lib/inquiry-checklist.ts:97` `buildFallbackChecklist` |
 | 报价建议 | `lib/ai/prompts/quote-advice/index.ts:11` | `:67` `buildQuoteAdvicePrompt` | `lib/quote-advice.ts:83` `normalizeQuoteAdvice` | `lib/quote-advice.ts:55` `buildFallbackQuoteAdvice` |
 | 供应商推荐 | `lib/ai/prompts/supplier-recommend/index.ts:12` | `:70` `buildSupplierRecommendPrompt` | `lib/supplier-recommend.ts:66` `normalizeAiSupplierRecommendation` | `lib/supplier-recommend.ts:120` `buildFallbackSupplierRecommendation` |
+| Skill 规则解析 | `lib/ai/prompts/skill-rules-extract/index.ts:10` | `:25` `buildSkillRulesPrompt` | `lib/skill-rules.ts:49` `analyzeSkillRules` | 标题段落提取 |
 
 共性：提示词是 `.ts` 模板字符串，改文案必须改代码并重新构建；只有标讯解析把 `prompt_version` 写进 `ai_run`。
 
@@ -339,3 +373,5 @@ lib/ai/prompts/
 | R8 | 询价/报价 | 需求行固定截取 12 行，大项目会静默丢行 |
 | R9 | `lib/ai/prompts/supplier-recommend/index.ts` | 只传结构化信号，四类旗舰信号同质时区分度有限，主要靠评分/历史补充 |
 | R10 | `lib/actions/supplier.ts:287` | 推荐结果不落库，刷新页面后需重新生成（每次调用都会消耗 token） |
+| R11 | `lib/skill-rules.ts` | 业务规则最多 8000 字；上传后暂不支持重新解析，需重新上传 |
+| R12 | `lib/skill-rules.ts:119` | 规则追加到系统提示词后可能影响输出风格，需小范围验证后再启用 |

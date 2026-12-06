@@ -30,6 +30,7 @@ import {
   normalizeAiSupplierRecommendation,
   type SupplierRecommendation,
 } from "../supplier-recommend";
+import { systemPromptWithSkillRules } from "../skill-rules";
 import { resolveActor, writeLog } from "./log";
 
 /** 匹配页最多展示的候选数量（契约要求 5~6 个）。 */
@@ -344,9 +345,13 @@ export async function recommendSuppliersWithAi(
 
     if (config) {
       try {
+        const systemPrompt = await systemPromptWithSkillRules(
+          SUPPLIER_RECOMMEND_SYSTEM_PROMPT,
+          "SUPPLIER_MATCH",
+        );
         const result = await chatJson({
           config,
-          system: SUPPLIER_RECOMMEND_SYSTEM_PROMPT,
+          system: systemPrompt,
           user: buildSupplierRecommendPrompt(ctx),
           timeoutMs: AI_TIMEOUT_MS,
         });

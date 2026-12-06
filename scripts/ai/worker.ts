@@ -16,6 +16,7 @@ import { stringifyJson } from "../../lib/json";
 import { readFiles, readParsed } from "../../lib/mappers";
 import type { ParsedFields, ParsedNotice } from "../../lib/types";
 import { chatJson, getDeepSeekConfig, type DeepSeekConfig } from "../../lib/ai/deepseek";
+import { systemPromptWithSkillRules } from "../../lib/skill-rules";
 import { parseExtraction } from "./extract-document";
 import {
   buildUserPrompt,
@@ -132,9 +133,13 @@ async function processJob(
   }
 
   const documentText = text.slice(0, MAX_DOCUMENT_CHARS);
+  const systemPrompt = await systemPromptWithSkillRules(
+    SYSTEM_PROMPT,
+    "NOTICE_CLASSIFY",
+  );
   const result = await chatJson({
     config,
-    system: SYSTEM_PROMPT,
+    system: systemPrompt,
     user: buildUserPrompt(documentText),
   });
 

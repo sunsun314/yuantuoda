@@ -116,7 +116,11 @@ export default function SkillDetailPage() {
       }
 
       show(
-        `已解析：${payload.data.name} v${payload.data.version}，可在历史记录中设为当前`,
+        payload.data.rulesText
+          ? `已解析：${payload.data.name} v${payload.data.version}，业务规则 ${payload.data.rulesText.length} 字，可在历史记录中设为当前`
+          : `已上传：${payload.data.name} v${payload.data.version}，但未解析出业务规则${
+              payload.data.rulesError ? `（${payload.data.rulesError}）` : ""
+            }`,
       );
       setFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -275,6 +279,37 @@ export default function SkillDetailPage() {
       ),
     },
     {
+      key: "rules",
+      header: "业务规则",
+      width: "min-w-[140px]",
+      render: (item) =>
+        item.rulesText ? (
+          <div className="text-[12px] leading-5">
+            <div className="text-status-ok">
+              已解析 <span className="tabular-nums">{item.rulesText.length}</span> 字
+            </div>
+            <div
+              className="max-w-[160px] truncate text-[11px] text-ink-faint"
+              title={item.rulesError ?? item.rulesModel ?? ""}
+            >
+              {item.rulesModel ?? "—"}
+            </div>
+          </div>
+        ) : (
+          <div className="text-[12px] leading-5">
+            <div className="text-ink-muted">未解析</div>
+            {item.rulesError ? (
+              <div
+                className="max-w-[160px] truncate text-[11px] text-status-warn"
+                title={item.rulesError}
+              >
+                {item.rulesError}
+              </div>
+            ) : null}
+          </div>
+        ),
+    },
+    {
       key: "time",
       header: "上传 / 启用时间",
       width: "min-w-[150px]",
@@ -317,7 +352,7 @@ export default function SkillDetailPage() {
               target="_blank"
               rel="noreferrer"
             >
-              下载 ZIP
+              下载文件
             </a>
           ) : null}
           {item.isActive ? (
@@ -421,6 +456,33 @@ export default function SkillDetailPage() {
                       </span>
                     </div>
                   </div>
+
+                  {!active.isBuiltin ? (
+                    active.rulesText ? (
+                      <details className="mt-3 rounded-md border border-line bg-surface/40 px-3 py-2">
+                        <summary className="cursor-pointer text-[12px] font-medium text-ink">
+                          业务规则（{active.rulesText.length} 字 · {active.rulesModel ?? "—"}）
+                        </summary>
+                        <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap text-[12px] leading-5 text-ink-muted">
+{active.rulesText}
+                        </pre>
+                        {active.rulesError ? (
+                          <p className="mt-1 text-[11px] text-status-warn">
+                            解析提示：{active.rulesError}
+                          </p>
+                        ) : null}
+                      </details>
+                    ) : (
+                      <p className="mt-3 rounded-md border border-status-warn/30 bg-status-warn/5 px-3 py-2 text-[12px] text-status-warn">
+                        该 Skill 还没有解析出业务规则，启用后不会追加到提示词。
+                        {active.rulesError ? `（${active.rulesError}）` : ""}
+                      </p>
+                    )
+                  ) : (
+                    <p className="mt-3 rounded-md bg-surface px-3 py-2 text-[12px] text-ink-muted">
+                      系统内置版本没有额外业务规则，启用时使用默认提示词。
+                    </p>
+                  )}
                 </>
               ) : (
                 <p className="mt-2 text-[12px] text-ink-muted">
@@ -453,16 +515,16 @@ export default function SkillDetailPage() {
         </section>
 
         <section className="card px-5 py-4">
-          <h2 className="text-[14px] font-semibold text-ink">上传 Skill ZIP</h2>
+          <h2 className="text-[14px] font-semibold text-ink">上传 Skill 文档</h2>
           <p className="mt-1 text-[12px] leading-5 text-ink-muted">
-            支持 manifest.json / skill.json / package.json，或 SKILL.md frontmatter。
-            上传后会解析名称、版本和描述，并记录文件清单。
+            支持直接上传 Skill.md，或包含 SKILL.md 的 ZIP 包。
+            上传后会自动调用 AI 提取其中的业务规则，保存到数据库；启用后追加到对应 AI 提示词。
           </p>
 
           <input
             ref={fileInputRef}
             type="file"
-            accept=".zip,application/zip"
+            accept=".md,.zip,text/markdown,application/zip"
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             className="mt-3 block w-full cursor-pointer rounded-md border border-dashed border-line bg-surface/40 px-3 py-3 text-[12px] text-ink-muted file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand-soft file:px-3 file:py-1.5 file:text-[12px] file:font-medium file:text-brand"
           />
@@ -476,13 +538,13 @@ export default function SkillDetailPage() {
             </div>
           ) : (
             <p className="mt-2 text-[11px] leading-5 text-ink-faint">
-              仅支持 .zip，最大 10MB；上传后不会自动启用。
+              支持 .md / .zip，最大 10MB；上传后自动解析业务规则，但不会自动启用。
             </p>
           )}
 
           <div className="mt-3 flex justify-end">
             <Button onClick={handleUpload} disabled={!file || uploading}>
-              {uploading ? "上传解析中…" : "上传并解析"}
+              {uploading ? "上传并解析规则中…" : "上传并解析规则"}
             </Button>
           </div>
         </section>

@@ -29,6 +29,8 @@ export interface ParsedSkillPackage {
   description: string;
   manifestJson: string;
   files: SkillZipEntry[];
+  /** SKILL.md 正文；没有则为空字符串 */
+  markdown: string;
 }
 
 const MAX_METADATA_BYTES = 512 * 1024;
@@ -160,9 +162,8 @@ export function parseSkillZip(
   const skillMdEntry = findEntry(entries, (name) => /(^|\/)SKILL\.md$/i.test(name));
 
   const manifest = manifestEntry ? parseManifest(entryText(manifestEntry) ?? "") : null;
-  const frontmatter = skillMdEntry
-    ? parseSkillFrontmatter(entryText(skillMdEntry) ?? "")
-    : {};
+  const markdown = skillMdEntry ? entryText(skillMdEntry) ?? "" : "";
+  const frontmatter = parseSkillFrontmatter(markdown);
 
   const fallbackName = path
     .basename(fileName, path.extname(fileName))
@@ -200,6 +201,7 @@ export function parseSkillZip(
       2,
     ),
     files,
+    markdown,
   };
 }
 
@@ -220,5 +222,9 @@ export function skillPackageToSummary(row: SkillPackage): SkillPackageSummary {
     createdAt: row.createdAt.toISOString(),
     activatedAt: row.activatedAt ? row.activatedAt.toISOString() : null,
     entryCount: parseJsonArray<SkillZipEntry>(row.filesJson).length,
+    rulesText: row.rulesText,
+    rulesModel: row.rulesModel,
+    rulesParsedAt: row.rulesParsedAt ? row.rulesParsedAt.toISOString() : null,
+    rulesError: row.rulesError,
   };
 }

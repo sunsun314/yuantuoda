@@ -567,3 +567,12 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 同来源 10 分钟内有 RUNNING 记录或正在触发时拒绝重复点击；
 - 操作日志新增 `crawler.trigger`；部署脚本补充 xvfb 安装；
 - 实测触发 crccep 成功新增 3 条公告，测试数据已清理。
+
+## 技能管理：业务规则实装（2026-12-07）
+
+- 技能管理支持直接上传 `.md`（保留 ZIP 上传），上传后调用 AI 提取「业务执行规则」，存入 `skill_package.rules_text`；
+- 新增 `rules_model / rules_parsed_at / rules_error`，未配置 Key 或解析失败时提取「业务规则」标题段落兜底；
+- 运行时按 Skill 类型取当前启用版本的规则，追加到系统提示词，并声明为业务执行规则、不得改变输出 JSON 结构；
+- 已接入：标讯解析（NOTICE_CLASSIFY）、询价清单（INQUIRY_CHECKLIST）、报价建议（QUOTE_ADVICE）、供应商推荐（SUPPLIER_MATCH）；DOCUMENT_GENERATE 暂未接 AI；
+- 技能页新增「业务规则」列、当前 Skill 规则预览、上传文案与文件类型更新；
+- 实测上传 md → DeepSeek 解析出 4 条规则 → 启用后 `systemPromptWithSkillRules` 正确追加；测试数据已清理并恢复内置版本。

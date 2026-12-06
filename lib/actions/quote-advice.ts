@@ -21,6 +21,7 @@ import {
   type QuoteAdviceContext,
 } from "../ai/prompts/quote-advice";
 import { stringifyJson } from "../json";
+import { systemPromptWithSkillRules } from "../skill-rules";
 import type {
   ActionResult,
   GenerateQuoteAdviceInput,
@@ -147,9 +148,13 @@ export async function generateQuoteAdvice(
 
     if (config) {
       try {
+        const systemPrompt = await systemPromptWithSkillRules(
+          QUOTE_ADVICE_SYSTEM_PROMPT,
+          "QUOTE_ADVICE",
+        );
         const result = await chatJson({
           config,
-          system: QUOTE_ADVICE_SYSTEM_PROMPT,
+          system: systemPrompt,
           user: buildQuoteAdvicePrompt(ctx),
           timeoutMs: 35_000,
         });

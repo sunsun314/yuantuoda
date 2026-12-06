@@ -99,6 +99,11 @@ export interface SkillPackageSummary {
   activatedAt: string | null;
   /** ZIP 内解析到的文件数 */
   entryCount: number;
+  /** AI 解析出的业务规则 */
+  rulesText: string | null;
+  rulesModel: string | null;
+  rulesParsedAt: string | null;
+  rulesError: string | null;
 }
 
 export interface SkillPackageList {

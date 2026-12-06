@@ -47,6 +47,7 @@ const CONTENT_TYPES: Record<string, string> = {
   svg: "image/svg+xml",
   html: "text/html; charset=utf-8",
   txt: "text/plain; charset=utf-8",
+  md: "text/markdown; charset=utf-8",
   json: "application/json; charset=utf-8",
 };
 

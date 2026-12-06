@@ -19,6 +19,7 @@ import {
   type InquiryChecklistContext,
 } from "../ai/prompts/inquiry-checklist";
 import { stringifyJson } from "../json";
+import { systemPromptWithSkillRules } from "../skill-rules";
 import { readParsed } from "../mappers";
 import type {
   ActionResult,
@@ -98,9 +99,13 @@ export async function generateInquiryChecklist(
 
     if (config) {
       try {
+        const systemPrompt = await systemPromptWithSkillRules(
+          INQUIRY_CHECKLIST_SYSTEM_PROMPT,
+          "INQUIRY_CHECKLIST",
+        );
         const result = await chatJson({
           config,
-          system: INQUIRY_CHECKLIST_SYSTEM_PROMPT,
+          system: systemPrompt,
           user: buildInquiryChecklistPrompt(ctx),
           timeoutMs: 35_000,
         });

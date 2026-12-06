@@ -35,6 +35,7 @@ lib/ai/prompts/
 | `inquiry-checklist` | `INQUIRY_CHECKLIST_SYSTEM_PROMPT` | `buildInquiryChecklistPrompt(ctx)` | `lib/actions/inquiry.ts` |
 | `quote-advice` | `QUOTE_ADVICE_SYSTEM_PROMPT` | `buildQuoteAdvicePrompt(ctx)` | `lib/actions/quote-advice.ts` |
 | `supplier-recommend` | `SUPPLIER_RECOMMEND_SYSTEM_PROMPT` | `buildSupplierRecommendPrompt(ctx)` | `lib/actions/supplier.ts` |
+| `skill-rules-extract` | `SKILL_RULES_SYSTEM_PROMPT` | `buildSkillRulesPrompt(md)` | `lib/skill-rules.ts` |
 
 ## 新增接入点的步骤
 

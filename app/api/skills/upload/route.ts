@@ -5,9 +5,12 @@ import { prisma } from "@/lib/db";
 import { stringifyJson } from "@/lib/json";
 import {
   SkillPackageParseError,
+  parseSkillFrontmatter,
   parseSkillZip,
   skillPackageToSummary,
+  type ParsedSkillPackage,
 } from "@/lib/skill-package";
+import { analyzeSkillRules } from "@/lib/skill-rules";
 import { isSkillType, skillTypeMeta } from "@/lib/skills";
 import {
   removeStorageFile,
@@ -18,13 +21,13 @@ import { writeLog } from "@/lib/actions/log";
 
 export const runtime = "nodejs";
 
-const MAX_SKILL_ZIP_SIZE = 10 * 1024 * 1024;
+const MAX_SKILL_FILE_SIZE = 10 * 1024 * 1024;
 
 function errorResponse(message: string, status: number): Response {
   return Response.json({ ok: false, error: message }, { status });
 }
 
-/** 上传并解析 Skill ZIP：POST /api/skills/upload（multipart/form-data: file, type, actorId） */
+/** 上传 Skill 文档（.md 或 .zip）：POST /api/skills/upload（multipart/form-data: file, type, actorId） */
 export async function POST(request: Request): Promise<Response> {
   let storedKey: string | null = null;
 
@@ -38,16 +41,18 @@ export async function POST(request: Request): Promise<Response> {
       return errorResponse("Skill 类型不合法", 400);
     }
     if (!(file instanceof File)) {
-      return errorResponse("请选择要上传的 ZIP 文件", 400);
+      return errorResponse("请选择要上传的 Skill 文档（.md）或 ZIP 包", 400);
     }
-    if (!/\.zip$/i.test(file.name)) {
-      return errorResponse("只支持 .zip 格式的 Skill 包", 400);
+    const isMarkdown = /\.md$/i.test(file.name);
+    const isZip = /\.zip$/i.test(file.name);
+    if (!isMarkdown && !isZip) {
+      return errorResponse("只支持 .md 文档或 .zip 格式的 Skill 包", 400);
     }
     if (file.size === 0) {
-      return errorResponse("ZIP 文件为空", 400);
+      return errorResponse("文件为空", 400);
     }
-    if (file.size > MAX_SKILL_ZIP_SIZE) {
-      return errorResponse("Skill ZIP 不能超过 10MB", 413);
+    if (file.size > MAX_SKILL_FILE_SIZE) {
+      return errorResponse("Skill 文件不能超过 10MB", 413);
     }
 
     const guard = await requireManager(actorId);
@@ -56,25 +61,55 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    let parsed;
-    try {
-      parsed = parseSkillZip(buffer, file.name);
-    } catch (error) {
-      const message =
-        error instanceof SkillPackageParseError
-          ? error.message
-          : "ZIP 解析失败，请检查文件是否完整";
-      return errorResponse(message, 400);
+    let parsed: ParsedSkillPackage;
+    let contentType: string;
+
+    if (isMarkdown) {
+      const markdown = buffer.toString("utf8");
+      if (!markdown.trim()) {
+        return errorResponse("Skill 文档内容为空", 400);
+      }
+      const frontmatter = parseSkillFrontmatter(markdown);
+      const baseName = file.name.replace(/\.md$/i, "").replace(/^skill[-_]?/i, "").trim();
+      parsed = {
+        name: (frontmatter.name || baseName || "未命名 Skill").slice(0, 120),
+        version: (frontmatter.version || "1.0.0").slice(0, 40),
+        description: (
+          frontmatter.description || "上传的 Skill 业务规则文档"
+        ).slice(0, 500),
+        manifestJson: stringifyJson({ source: "markdown", frontmatter }),
+        files: [{ name: file.name, size: buffer.length }],
+        markdown,
+      };
+      contentType = "text/markdown; charset=utf-8";
+    } else {
+      try {
+        parsed = parseSkillZip(buffer, file.name);
+      } catch (error) {
+        const message =
+          error instanceof SkillPackageParseError
+            ? error.message
+            : "ZIP 解析失败，请检查文件是否完整";
+        return errorResponse(message, 400);
+      }
+      contentType = "application/zip";
     }
 
     const key = `skills/${type.toLowerCase()}/${Date.now()}-${randomUUID()}-${safeFileName(
       file.name,
-      "skill.zip",
+      isMarkdown ? "skill.md" : "skill.zip",
     )}`;
-    const stored = await writeStorageFile(key, buffer, {
-      contentType: "application/zip",
-    });
+    const stored = await writeStorageFile(key, buffer, { contentType });
     storedKey = stored.key;
+
+    const analysis = parsed.markdown.trim()
+      ? await analyzeSkillRules(parsed.markdown)
+      : {
+          rulesText: null,
+          rulesModel: null,
+          rulesError: "文档中没有可解析的 Markdown 内容",
+          rulesParsedAt: new Date(),
+        };
 
     const row = await prisma.skillPackage.create({
       data: {
@@ -88,6 +123,10 @@ export async function POST(request: Request): Promise<Response> {
         fileSize: stored.size,
         manifestJson: parsed.manifestJson,
         filesJson: stringifyJson(parsed.files),
+        rulesText: analysis.rulesText,
+        rulesModel: analysis.rulesModel,
+        rulesParsedAt: analysis.rulesParsedAt,
+        rulesError: analysis.rulesError,
         isBuiltin: false,
         isActive: false,
         uploadedBy: guard.actor.id,
@@ -111,6 +150,9 @@ export async function POST(request: Request): Promise<Response> {
         filePath: stored.key,
         fileSize: stored.size,
         entryCount: parsed.files.length,
+        rulesModel: analysis.rulesModel,
+        rulesChars: analysis.rulesText?.length ?? 0,
+        rulesError: analysis.rulesError,
       },
     });
 
