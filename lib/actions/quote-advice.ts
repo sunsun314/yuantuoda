@@ -10,13 +10,16 @@ import { decimalToNumber, pickId } from "../convert";
 import { chatJson, getDeepSeekConfig } from "../ai/deepseek";
 import { isCredentialExpired, readParsed } from "../mappers";
 import {
-  QUOTE_ADVICE_SYSTEM_PROMPT,
   buildFallbackQuoteAdvice,
-  buildQuoteAdvicePrompt,
   normalizeQuoteAdvice,
   readQuoteAdvice,
 } from "../quote-advice";
-import type { QuoteAdviceCandidate, QuoteAdviceContext } from "../quote-advice";
+import {
+  QUOTE_ADVICE_SYSTEM_PROMPT,
+  buildQuoteAdvicePrompt,
+  type QuoteAdviceCandidate,
+  type QuoteAdviceContext,
+} from "../ai/prompts/quote-advice";
 import { stringifyJson } from "../json";
 import type {
   ActionResult,

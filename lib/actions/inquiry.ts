@@ -9,13 +9,15 @@ import { categoryName } from "../dictionaries";
 import { decimalToNumber, pickId } from "../convert";
 import { chatJson, getDeepSeekConfig } from "../ai/deepseek";
 import {
-  INQUIRY_CHECKLIST_SYSTEM_PROMPT,
   buildFallbackChecklist,
-  buildInquiryChecklistPrompt,
   normalizeAiChecklist,
   readInquiryChecklist,
 } from "../inquiry-checklist";
-import type { InquiryChecklistContext } from "../inquiry-checklist";
+import {
+  INQUIRY_CHECKLIST_SYSTEM_PROMPT,
+  buildInquiryChecklistPrompt,
+  type InquiryChecklistContext,
+} from "../ai/prompts/inquiry-checklist";
 import { stringifyJson } from "../json";
 import { readParsed } from "../mappers";
 import type {

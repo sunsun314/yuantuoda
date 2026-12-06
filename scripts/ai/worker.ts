@@ -16,12 +16,12 @@ import { stringifyJson } from "../../lib/json";
 import { readFiles, readParsed } from "../../lib/mappers";
 import type { ParsedFields, ParsedNotice } from "../../lib/types";
 import { chatJson, getDeepSeekConfig, type DeepSeekConfig } from "../../lib/ai/deepseek";
+import { parseExtraction } from "./extract-document";
 import {
   buildUserPrompt,
-  parseExtraction,
   PROMPT_VERSION,
   SYSTEM_PROMPT,
-} from "./extract-document";
+} from "../../lib/ai/prompts/document-extract";
 import { extractPdfText } from "./pdf-text";
 
 const MAX_DOCUMENT_CHARS = 50_000;

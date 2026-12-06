@@ -14,7 +14,7 @@
         ┌──────────────────────────┼──────────────────────────┐
         │                          │                          │
    [1] 标讯解析                [2] 询价清单                [3] 报价建议
-   scripts/ai/worker.ts:135   actions/inquiry.ts:99      actions/quote-advice.ts:147
+   scripts/ai/worker.ts:135   actions/inquiry.ts:101     actions/quote-advice.ts:150
    异步 worker / 后台          页面按钮 / 同步             页面按钮 / 同步
 ```
 
@@ -22,7 +22,7 @@
 |---|---|---|---|---|
 | 1 | 标讯文档解析 | 异步任务队列 | `scripts/ai/worker.ts:135` | 任务重试 3 次，失败记 FAILED |
 | 2 | 询价沟通清单 | 同步 Server Action | `lib/actions/inquiry.ts:99` | 规则清单 `buildFallbackChecklist` |
-| 3 | 报价建议 | 同步 Server Action | `lib/actions/quote-advice.ts:147` | 规则建议 `buildFallbackQuoteAdvice` |
+| 3 | 报价建议 | 同步 Server Action | `lib/actions/quote-advice.ts:150` | 规则建议 `buildFallbackQuoteAdvice` |
 
 除以上 3 处，代码里没有任何其他大模型调用。
 
@@ -64,11 +64,11 @@ timeout       默认 180s（调用方可传 timeoutMs）
 | 单任务处理 | `worker.ts:94` `processJob()` |
 | PDF 取文 | `scripts/ai/pdf-text.ts:35` `extractPdfText()` |
 | 模型调用 | `worker.ts:135` |
-| 结果解析 | `scripts/ai/extract-document.ts:97` `parseExtraction()` |
+| 结果解析 | `scripts/ai/extract-document.ts:38` `parseExtraction()` |
 | 回写 | `opportunity.parsed_json / ai_missing / parse_confidence / parse_model / parsed_at` |
 | 调用记录 | `ai_run`（`schema.prisma:394`），`taskType=EXTRACT` |
 | 操作日志 | `operation_log.action = ai.parse_document` |
-| 提示词版本 | `document-extract-v1`（`extract-document.ts:4`） |
+| 提示词版本 | `document-extract-v1`（`lib/ai/prompts/document-extract/index.ts:9`） |
 | 重试 | `attempts < 3` 回 `PENDING`，否则 `FAILED`（`worker.ts:281`） |
 | 跳过条件 | 无 PDF、PDF 抽不出文本（<80 字符，疑似扫描件）→ `SKIPPED` |
 
@@ -76,12 +76,12 @@ timeout       默认 180s（调用方可传 timeoutMs）
 
 #### 提示词方法
 
-| 方法 | 行号 | 说明 |
+| 方法 | 位置 | 说明 |
 |---|---|---|
-| `PROMPT_VERSION` | `:4` | `document-extract-v1` |
-| `SYSTEM_PROMPT` | `:6` | 解析规则、注入防护、只输出 JSON |
-| `buildUserPrompt(documentText)` | `:17` | 固定 JSON 结构 + 文档文本 |
-| `parseExtraction(value)` | `:97` | 模型输出 → `ParsedNotice`，逐字段兜底 |
+| `PROMPT_VERSION` | `lib/ai/prompts/document-extract/index.ts:9` | `document-extract-v1` |
+| `SYSTEM_PROMPT` | `:11` | 解析规则、注入防护、只输出 JSON |
+| `buildUserPrompt(documentText)` | `:22` | 固定 JSON 结构 + 文档文本 |
+| `parseExtraction(value)` | `scripts/ai/extract-document.ts:38` | 模型输出 → `ParsedNotice`，逐字段兜底 |
 
 #### 输出契约
 
@@ -117,23 +117,25 @@ timeout       默认 180s（调用方可传 timeoutMs）
 | 业务入口 | `components/inquiry-checklist.tsx:160` |
 | Server Action | `lib/actions/inquiry.ts:62` `generateInquiryChecklist()` |
 | 读取 | `lib/actions/inquiry.ts:28` `getInquiryChecklist()` |
-| 模型调用 | `lib/actions/inquiry.ts:99` |
+| 模型调用 | `lib/actions/inquiry.ts:101` |
 | 超时 | 35s |
-| 结果归一化 | `lib/inquiry-checklist.ts:87` `normalizeAiChecklist()` |
-| 规则兜底 | `lib/inquiry-checklist.ts:131` `buildFallbackChecklist()` |
-| 读取函数 | `lib/inquiry-checklist.ts:301` `readInquiryChecklist()` |
+| 结果归一化 | `lib/inquiry-checklist.ts:53` `normalizeAiChecklist()` |
+| 规则兜底 | `lib/inquiry-checklist.ts:97` `buildFallbackChecklist()` |
+| 读取函数 | `lib/inquiry-checklist.ts:267` `readInquiryChecklist()` |
 | 存储 | `opportunity.inquiry_checklist_json / at / model` |
 | 操作日志 | `operation_log.action = inquiry.checklist` |
-| 提示词版本 | 无 |
+| 提示词版本 | `inquiry-checklist-v1`（仅代码内标记，未入库） |
 
 #### 提示词方法
 
-| 方法 | 行号 | 说明 |
+| 方法 | 位置 | 说明 |
 |---|---|---|
-| `INQUIRY_CHECKLIST_SYSTEM_PROMPT` | `:16` | 角色、5-8 条、9 类分类、JSON 结构 |
-| `buildInquiryChecklistPrompt(ctx)` | `:331` | 项目信息 + 缺失字段 + 最多 12 行需求 |
-| `normalizeAiChecklist(...)` | `:87` | 校验并排序，**少于 3 条返回 null** |
-| `buildInquiryChecklistPrompt` 输入 | `:331` | `requirements.slice(0, 12)` |
+| `PROMPT_VERSION` | `lib/ai/prompts/inquiry-checklist/index.ts:10` | `inquiry-checklist-v1` |
+| `INQUIRY_CHECKLIST_SYSTEM_PROMPT` | `:12` | 角色、5-8 条、9 类分类、JSON 结构 |
+| `buildInquiryChecklistPrompt(ctx)` | `:49` | 项目信息 + 缺失字段 + 最多 12 行需求 |
+| `InquiryChecklistContext` | `:37` | 提示词输入契约 |
+| `normalizeAiChecklist(...)` | `lib/inquiry-checklist.ts:53` | 校验并排序，**少于 3 条返回 null** |
+| `buildInquiryChecklistPrompt` 输入 | `lib/ai/prompts/inquiry-checklist/index.ts:50` | `requirements.slice(0, 12)` |
 
 #### 输出契约
 
@@ -169,25 +171,27 @@ timeout       默认 180s（调用方可传 timeoutMs）
 | 业务入口 | `app/opportunities/[id]/cost/page.tsx:282` |
 | Server Action | `lib/actions/quote-advice.ts:58` `generateQuoteAdvice()` |
 | 读取 | `lib/actions/quote-advice.ts:31` `getQuoteAdvice()` |
-| 模型调用 | `lib/actions/quote-advice.ts:147` |
+| 模型调用 | `lib/actions/quote-advice.ts:150` |
 | 超时 | 35s |
 | 候选报价 | 全部有效报价（未限制条数），黑名单/失效状态过滤 |
 | 规则排序 | `recommendQuotes()` 结果作为候选顺序与兜底 |
-| 结果归一化 | `lib/quote-advice.ts:131` `normalizeQuoteAdvice()` |
-| 规则兜底 | `lib/quote-advice.ts:103` `buildFallbackQuoteAdvice()` |
-| 读取函数 | `lib/quote-advice.ts:192` `readQuoteAdvice()` |
+| 结果归一化 | `lib/quote-advice.ts:83` `normalizeQuoteAdvice()` |
+| 规则兜底 | `lib/quote-advice.ts:55` `buildFallbackQuoteAdvice()` |
+| 读取函数 | `lib/quote-advice.ts:144` `readQuoteAdvice()` |
 | 存储 | `opportunity.quote_advice_json / at / model` |
 | 操作日志 | `operation_log.action = quote.advice` |
-| 提示词版本 | 无 |
+| 提示词版本 | `quote-advice-v1`（仅代码内标记，未入库） |
 
 #### 提示词方法
 
-| 方法 | 行号 | 说明 |
+| 方法 | 位置 | 说明 |
 |---|---|---|
-| `QUOTE_ADVICE_SYSTEM_PROMPT` | `:16` | 只能选候选、必须恰好推荐一家、JSON 结构 |
-| `buildQuoteAdvicePrompt(ctx)` | `:225` | 项目信息 + 候选报价（含成本拆解、规则分） |
-| `normalizeQuoteAdvice(...)` | `:131` | 校验 quoteId，补齐缺失条目 |
-| `buildQuoteAdvicePrompt` 输入 | `:225` | `requirements.slice(0, 12)` |
+| `PROMPT_VERSION` | `lib/ai/prompts/quote-advice/index.ts:9` | `quote-advice-v1` |
+| `QUOTE_ADVICE_SYSTEM_PROMPT` | `:11` | 只能选候选、必须恰好推荐一家、JSON 结构 |
+| `buildQuoteAdvicePrompt(ctx)` | `:67` | 项目信息 + 候选报价（含成本拆解、规则分） |
+| `QuoteAdviceCandidate / QuoteAdviceContext` | `:33` / `:50` | 提示词输入契约 |
+| `normalizeQuoteAdvice(...)` | `lib/quote-advice.ts:83` | 校验 quoteId，补齐缺失条目 |
+| `buildQuoteAdvicePrompt` 输入 | `lib/ai/prompts/quote-advice/index.ts:78` | `requirements.slice(0, 12)` |
 
 #### 输出契约
 
@@ -206,15 +210,25 @@ timeout       默认 180s（调用方可传 timeoutMs）
 - 候选报价数量无上限；
 - 需求行只取前 12 行。
 
-## 4. 提示词方法总表
+## 4. 提示词目录与方法总表
+
+提示词统一放在 `lib/ai/prompts/`，按接入点分子目录：
+
+```text
+lib/ai/prompts/
+├── README.md              目录约定
+├── document-extract/      index.ts
+├── inquiry-checklist/     index.ts
+└── quote-advice/          index.ts
+```
 
 | 能力 | System Prompt | User Prompt 构造 | 归一化 | 规则兜底 |
 |---|---|---|---|---|
-| 标讯解析 | `scripts/ai/extract-document.ts:6` | `:17` `buildUserPrompt` | `:97` `parseExtraction` | 无（任务重试） |
-| 询价清单 | `lib/inquiry-checklist.ts:16` | `:331` `buildInquiryChecklistPrompt` | `:87` `normalizeAiChecklist` | `:131` `buildFallbackChecklist` |
-| 报价建议 | `lib/quote-advice.ts:16` | `:225` `buildQuoteAdvicePrompt` | `:131` `normalizeQuoteAdvice` | `:103` `buildFallbackQuoteAdvice` |
+| 标讯解析 | `lib/ai/prompts/document-extract/index.ts:11` | `:22` `buildUserPrompt` | `scripts/ai/extract-document.ts:38` `parseExtraction` | 无（任务重试） |
+| 询价清单 | `lib/ai/prompts/inquiry-checklist/index.ts:12` | `:49` `buildInquiryChecklistPrompt` | `lib/inquiry-checklist.ts:53` `normalizeAiChecklist` | `lib/inquiry-checklist.ts:97` `buildFallbackChecklist` |
+| 报价建议 | `lib/ai/prompts/quote-advice/index.ts:11` | `:67` `buildQuoteAdvicePrompt` | `lib/quote-advice.ts:83` `normalizeQuoteAdvice` | `lib/quote-advice.ts:55` `buildFallbackQuoteAdvice` |
 
-共性：提示词全部是 `.ts` 里的模板字符串，改文案必须改代码并重新构建；只有标讯解析记录 `prompt_version`。
+共性：提示词是 `.ts` 模板字符串，改文案必须改代码并重新构建；只有标讯解析把 `prompt_version` 写进 `ai_run`。
 
 ## 5. 非模型实现（勿混淆）
 
@@ -250,10 +264,10 @@ timeout       默认 180s（调用方可传 timeoutMs）
 | 编号 | 位置 | 问题 |
 |---|---|---|
 | R1 | `lib/ai/deepseek.ts:41` | `temperature`、`max_tokens`、消息结构硬编码，无法按场景调整 |
-| R2 | `worker.ts:26` + `max_tokens=4096` | 5 万字符输入 + 4096 输出，清单项目易截断导致 JSON 解析失败 |
-| R3 | `lib/inquiry-checklist.ts:117` | 有效条目 < 3 整份作废，模型稍有波动即降级为规则 |
-| R4 | `lib/quote-advice.ts:145` | 非法 `recommendedQuoteId` 静默替换为规则第一名，AI 与兜底难区分 |
-| R5 | `lib/actions/quote-advice.ts:75` | 候选报价无上限，报价多时提示词与输出膨胀 |
-| R6 | 询价/报价 | 无 `prompt_version` 记录，无法追溯提示词变更 |
+| R2 | `worker.ts:27` + `max_tokens=4096` | 5 万字符输入 + 4096 输出，清单项目易截断导致 JSON 解析失败 |
+| R3 | `lib/inquiry-checklist.ts:83` | 有效条目 < 3 整份作废，模型稍有波动即降级为规则 |
+| R4 | `lib/quote-advice.ts:97` | 非法 `recommendedQuoteId` 静默替换为规则第一名，AI 与兜底难区分 |
+| R5 | `lib/actions/quote-advice.ts:78` | 候选报价无上限，报价多时提示词与输出膨胀 |
+| R6 | 询价/报价 | `PROMPT_VERSION` 已定义但未写库，无法追溯提示词变更 |
 | R7 | `lib/skills.ts` | Skill 包只管理不加载，页面能力与运行时不符 |
 | R8 | 全部 3 处 | 需求行固定截取 12 行，大项目会静默丢行 |
