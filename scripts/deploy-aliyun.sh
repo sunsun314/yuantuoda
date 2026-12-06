@@ -19,6 +19,7 @@
 #   MYSQL_MODE=install|existing（默认 install）
 #   INSTALL_CRAWLER=yes|no（默认 no）
 #   INSTALL_AI_WORKER=yes|no（默认 yes）
+#   SKIP_REPO=yes|no（默认 no；本地打包上传时设为 yes，跳过 GitHub）
 #   PORT=3000
 #
 # 说明：
@@ -45,6 +46,7 @@ SEED_DEMO="${SEED_DEMO:-no}"
 MYSQL_MODE="${MYSQL_MODE:-install}"
 INSTALL_CRAWLER="${INSTALL_CRAWLER:-no}"
 INSTALL_AI_WORKER="${INSTALL_AI_WORKER:-yes}"
+SKIP_REPO="${SKIP_REPO:-no}"
 PORT="${PORT:-3000}"
 NODE_MAJOR="${NODE_MAJOR:-22}"
 
@@ -214,6 +216,13 @@ prepare_storage() {
 }
 
 checkout_repo() {
+  if [ "$SKIP_REPO" = "yes" ]; then
+    log "SKIP_REPO=yes：使用 $APP_DIR 现有代码，跳过 GitHub"
+    [ -f "$APP_DIR/package.json" ] || die "$APP_DIR 下没有 package.json，请确认代码已上传"
+    chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+    return
+  fi
+
   log "拉取项目代码"
   if [ -d "$APP_DIR/.git" ]; then
     run_as_app "cd '$APP_DIR' && git fetch origin '$BRANCH' && git checkout '$BRANCH' && git pull --ff-only origin '$BRANCH'"

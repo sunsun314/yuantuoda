@@ -33,6 +33,9 @@ playwright/.cache/
 .idea/
 .opencode/
 
+# local deployment bundle
+bidops-deploy.tar.gz
+
 # crawler runtime
 .data/
 public/demo/crecgec/
