@@ -387,6 +387,15 @@ install_browser_deps() {
   log "安装 Chromium 浏览器"
   run_as_app "cd '$APP_DIR' && npx playwright install chromium"
 
+  if ! command -v xvfb-run >/dev/null 2>&1; then
+    log "安装 xvfb（无桌面环境运行人工登录爬虫）"
+    if [ "$OS_FAMILY" = "debian" ]; then
+      apt-get install -y xvfb || warn "xvfb 安装失败，crecgec 爬虫需手动处理"
+    else
+      dnf install -y xorg-x11-server-Xvfb || warn "xvfb 安装失败，crecgec 爬虫需手动处理"
+    fi
+  fi
+
   log "安装中文字体（PDF 渲染）"
   if [ "$OS_FAMILY" = "debian" ]; then
     apt-get install -y fonts-noto-cjk || \

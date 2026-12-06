@@ -49,6 +49,7 @@ const ACTION_LABELS: Record<string, string> = {
   "crawler.config.update": "更新爬虫配置",
   "crawl.crecgec": "采集公告",
   "crawl.crccep": "采集公告",
+  "crawler.trigger": "手动触发爬虫",
   "skill.upload": "上传 Skill 包",
   "skill.activate": "启用 Skill",
   "skill.reset_default": "恢复默认 Skill",

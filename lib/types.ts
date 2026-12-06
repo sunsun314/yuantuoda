@@ -810,6 +810,18 @@ export interface BigScreenStats {
   generatedAt: string;
 }
 
+export interface TriggerCrawlerRunInput {
+  actorId?: IdInput;
+  source: string;
+}
+
+export interface TriggerCrawlerRunResult {
+  source: string;
+  /** 本次采集日志文件（相对项目根目录） */
+  logFile: string;
+  startedAt: string;
+}
+
 export interface ListCrawlRunsParams {
   actorId: IdInput;
   source?: string | null;

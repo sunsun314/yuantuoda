@@ -2,14 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { buttonClass } from "@/components/button";
+import { Button, buttonClass } from "@/components/button";
 import { readDemoUser, type DemoUser } from "@/components/demo-user";
 import { EmptyState } from "@/components/empty-state";
 import { formatDateTime } from "@/components/format";
 import { ManagementHubTabs } from "@/components/management-hub-tabs";
 import { PageHeader } from "@/components/page-header";
 import { StatusTag } from "@/components/status-tag";
-import { listCrawlRuns } from "@/lib/actions/crawl-runs";
+import { useToast } from "@/components/toast";
+import { listCrawlRuns, triggerCrawlerRun } from "@/lib/actions/crawl-runs";
 import {
   CRAWLER_SOURCE_DESCRIPTIONS,
   CRAWLER_SOURCE_OPTIONS,
@@ -26,10 +27,13 @@ interface SourceSummary {
 }
 
 export default function CrawlRunsOverviewPage() {
+  const { show } = useToast();
   const [user, setUser] = useState<DemoUser | null | undefined>(undefined);
   const [summaries, setSummaries] = useState<SourceSummary[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [triggering, setTriggering] = useState<string | null>(null);
 
   useEffect(() => {
     setUser(readDemoUser());
@@ -87,7 +91,28 @@ export default function CrawlRunsOverviewPage() {
     return () => {
       alive = false;
     };
-  }, [allowed, user]);
+  }, [allowed, reloadToken, user]);
+
+  const handleTrigger = async (item: SourceSummary) => {
+    if (!user) return;
+    setTriggering(item.code);
+    try {
+      const result = await triggerCrawlerRun({
+        actorId: user.id,
+        source: item.code,
+      });
+      if (result.ok) {
+        show(`已触发 ${item.short} 采集，稍后刷新查看运行记录`);
+        window.setTimeout(() => setReloadToken((token) => token + 1), 4000);
+      } else {
+        show(result.error, "error");
+      }
+    } catch {
+      show("触发采集失败，请稍后重试", "error");
+    } finally {
+      setTriggering(null);
+    }
+  };
 
   if (user === undefined) {
     return (
@@ -147,60 +172,79 @@ export default function CrawlRunsOverviewPage() {
         </div>
       ) : (
         <div className="grid gap-3 lg:grid-cols-3">
-          {(summaries ?? []).map((item, index) => (
-            <Link
-              key={item.code}
-              href={`/crawl-runs/${item.code}`}
-              className="card group flex flex-col justify-between px-5 py-4 transition-colors hover:border-brand/50"
-            >
-              <div>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[12px] font-semibold text-brand">
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-[11px] leading-4 text-ink-faint">
-                        {item.short}
+          {(summaries ?? []).map((item, index) => {
+            const running = item.latest?.status === "RUNNING";
+            const supported = item.code === "crecgec" || item.code === "crccep";
+            const busy = triggering === item.code || running;
+            return (
+              <div key={item.code} className="card flex flex-col justify-between px-5 py-4">
+                <Link href={`/crawl-runs/${item.code}`} className="group block">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[12px] font-semibold text-brand">
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-[11px] leading-4 text-ink-faint">
+                          {item.short}
+                        </div>
+                        <h2 className="truncate text-[14px] font-semibold text-ink group-hover:text-brand">
+                          {item.name}
+                        </h2>
                       </div>
-                      <h2 className="truncate text-[14px] font-semibold text-ink group-hover:text-brand">
-                        {item.name}
-                      </h2>
                     </div>
+                    <span className="inline-flex items-center rounded bg-surface px-2 py-0.5 text-[11px] text-ink-muted">
+                      {item.total} 轮记录
+                    </span>
                   </div>
-                  <span className="inline-flex items-center rounded bg-surface px-2 py-0.5 text-[11px] text-ink-muted">
-                    {item.total} 轮记录
-                  </span>
-                </div>
-                <p className="mt-3 text-[12px] leading-5 text-ink-muted">
-                  {CRAWLER_SOURCE_DESCRIPTIONS[item.code] ??
-                    "按该来源管理采集任务与运行记录。"}
-                </p>
-              </div>
+                  <p className="mt-3 text-[12px] leading-5 text-ink-muted">
+                    {CRAWLER_SOURCE_DESCRIPTIONS[item.code] ??
+                      "按该来源管理采集任务与运行记录。"}
+                  </p>
+                </Link>
 
-              <div className="mt-4 flex flex-wrap items-end justify-between gap-2 border-t border-line pt-3">
-                <div className="min-w-0 text-[12px] leading-5">
-                  <div className="text-ink-faint">最近一轮</div>
-                  {item.latest ? (
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <StatusTag kind="crawl" value={item.latest.status} />
-                      <span className="tabular-nums text-ink-muted">
-                        {formatDateTime(item.latest.startedAt)}
-                      </span>
-                      <span className="text-ink-faint">
-                        扫描 {item.latest.scannedCount} · 新增 {item.latest.newCount}
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="text-ink-faint">还没有采集记录</div>
-                  )}
+                <div className="mt-4 flex flex-wrap items-end justify-between gap-2 border-t border-line pt-3">
+                  <div className="min-w-0 text-[12px] leading-5">
+                    <div className="text-ink-faint">最近一轮</div>
+                    {item.latest ? (
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <StatusTag kind="crawl" value={item.latest.status} />
+                        <span className="tabular-nums text-ink-muted">
+                          {formatDateTime(item.latest.startedAt)}
+                        </span>
+                        <span className="text-ink-faint">
+                          扫描 {item.latest.scannedCount} · 新增 {item.latest.newCount}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="text-ink-faint">还没有采集记录</div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => handleTrigger(item)}
+                      disabled={!supported || busy}
+                      title={supported ? undefined : "该来源尚未接入爬虫"}
+                    >
+                      {running
+                        ? "运行中…"
+                        : triggering === item.code
+                          ? "触发中…"
+                          : "立即采集"}
+                    </Button>
+                    <Link
+                      href={`/crawl-runs/${item.code}`}
+                      className="text-[12px] font-medium text-brand"
+                    >
+                      管理爬虫 →
+                    </Link>
+                  </div>
                 </div>
-                <span className="text-[12px] font-medium text-brand">
-                  管理爬虫 →
-                </span>
               </div>
-            </Link>
-          ))}
+            );
+          })}
         </div>
       )}
     </>

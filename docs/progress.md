@@ -557,3 +557,13 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 输出 `storage/generated/{id}-{caseNo}.pdf`，重新生成会清理旧报价文件；
 - `next.config.ts` 将 `playwright` 设为 server external，部署脚本安装 Chromium 与中文字体；
 - `smoke-d3` 通过（PDF 1 页、372KB），生产构建页面验证通过。
+
+## 爬虫管理：手动触发采集（2026-12-07）
+
+- 爬虫管理概览每个来源卡片新增「立即采集」按钮，点击后后台触发一次对应爬虫脚本；
+- 新增 `triggerCrawlerRun`：校验负责人/管理员、来源支持情况与是否已有 RUNNING 任务；
+- 采集进程 detached 启动，日志写入 `.data/crawler-logs/<source>-<时间>.log`，页面不阻塞；
+- 支持来源：crecgec（Linux 下自动用 xvfb-run）、crccep；daqihui 尚未接入，按钮禁用；
+- 同来源 10 分钟内有 RUNNING 记录或正在触发时拒绝重复点击；
+- 操作日志新增 `crawler.trigger`；部署脚本补充 xvfb 安装；
+- 实测触发 crccep 成功新增 3 条公告，测试数据已清理。
