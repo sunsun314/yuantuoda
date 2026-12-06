@@ -6,7 +6,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="${1:-bidops-deploy.tar.gz}"
 
-tar \
+TAR_EXTRA=""
+if tar --version 2>/dev/null | grep -q "bsdtar"; then
+  TAR_EXTRA="--no-xattrs --no-mac-metadata"
+  export COPYFILE_DISABLE=1
+fi
+
+tar $TAR_EXTRA \
   --exclude='./node_modules' \
   --exclude='./.next' \
   --exclude='./data' \
@@ -21,6 +27,8 @@ tar \
   --exclude='./tsconfig.tsbuildinfo' \
   --exclude='./test-results' \
   --exclude='./.DS_Store' \
+  --exclude='._*' \
+  --exclude='./bidops-full.tar.gz' \
   --exclude="./${OUT}" \
   -czf "$OUT" .
 
