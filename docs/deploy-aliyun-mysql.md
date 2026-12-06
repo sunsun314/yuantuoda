@@ -3,6 +3,48 @@
 > 目标架构：单台 ECS，Nginx + Next.js + 自建 MySQL + 数据盘文件存储。
 > 数据库不再使用 SQLite，文件不放在系统盘。
 
+## 0. 一键部署脚本（推荐）
+
+Ubuntu 22.04/24.04 或 Alibaba Cloud Linux 3/RHEL 9：
+
+```bash
+sudo bash scripts/deploy-aliyun.sh
+```
+
+常用变量：
+
+```bash
+sudo \
+  DOMAIN=your.domain.com \
+  DATA_DIR=/data/bidops-storage \
+  SEED_DEMO=no \
+  INSTALL_AI_WORKER=yes \
+  INSTALL_CRAWLER=no \
+  bash scripts/deploy-aliyun.sh
+```
+
+脚本会完成：
+
+- 安装 Node.js 22、Nginx、MySQL（可用 `MYSQL_MODE=existing` 跳过安装）；
+- 创建 `bidops` 数据库和用户；
+- 创建数据盘存储目录；
+- 拉取 GitHub 仓库、安装依赖、`prisma db push`、`npm run build`；
+- 注册 `bidops` systemd 服务并启动；
+- 配置 Nginx 反向代理；
+- 可选安装 AI worker 和 Playwright 爬虫依赖。
+
+如果 MySQL 已经装好、只想部署应用：
+
+```bash
+sudo MYSQL_MODE=existing MYSQL_ROOT_PASSWORD='root密码' bash scripts/deploy-aliyun.sh
+```
+
+首次部署后还需要：
+
+- 阿里云安全组放行 80/443，不要放行 3306；
+- 编辑 `/opt/bidops/.env` 填写 DeepSeek Key 和爬虫账号；
+- 需要演示数据时执行 `cd /opt/bidops && npm run demo:seed`。
+
 ## 1. 目录规划
 
 ```text
