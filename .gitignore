@@ -33,8 +33,9 @@ playwright/.cache/
 .idea/
 .opencode/
 
-# local deployment bundle
+# local deployment bundles
 bidops-deploy.tar.gz
+bidops-full.tar.gz
 
 # crawler runtime
 .data/
