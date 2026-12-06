@@ -1,0 +1,317 @@
+/**
+ * AI 异步解析 worker。
+ *
+ * 用法：
+ *   npm run ai:worker        # 常驻轮询
+ *   npm run ai:once          # 处理一个任务后退出
+ *
+ * 任务来源：爬虫入库后写入 ai_parse_job（PENDING）。
+ * 处理流程：取 PDF → 本地提取文本 → DeepSeek 抽取 JSON → 回写 opportunity。
+ * 未配置 DEEPSEEK_API_KEY 时不会消费任务，任务保持 PENDING。
+ */
+import { createHash } from "node:crypto";
+
+import { prisma } from "../../lib/db";
+import { stringifyJson } from "../../lib/json";
+import { readFiles, readParsed } from "../../lib/mappers";
+import type { ParsedFields, ParsedNotice } from "../../lib/types";
+import { chatJson, getDeepSeekConfig, type DeepSeekConfig } from "../../lib/ai/deepseek";
+import {
+  buildUserPrompt,
+  parseExtraction,
+  PROMPT_VERSION,
+  SYSTEM_PROMPT,
+} from "./extract-document";
+import { extractPdfText } from "./pdf-text";
+
+const MAX_DOCUMENT_CHARS = 50_000;
+const MAX_ATTEMPTS = 3;
+const POLL_INTERVAL_MS = 5_000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+const FIELD_BY_LABEL: Record<string, keyof ParsedFields> = {
+  项目地点: "projectLocation",
+  采购品类: "product",
+  规格要求: "specification",
+  计量单位: "unit",
+  数量: "quantity",
+  供货批次: "batch",
+  交付时间: "delivery",
+  验收方式: "acceptance",
+  付款方式: "payment",
+};
+
+function reconcileMissing(
+  labels: string[],
+  fields: ParsedFields,
+): string[] {
+  return labels.filter((label) => {
+    const key = FIELD_BY_LABEL[label];
+    if (!key) return true;
+    const value = fields[key];
+    return value === null || value === undefined || value === "";
+  });
+}
+
+function mergeFields(
+  base: ParsedFields | undefined,
+  incoming: ParsedFields,
+): ParsedFields {
+  const merged: ParsedFields = { ...(base ?? {}) };
+  for (const [key, value] of Object.entries(incoming)) {
+    if (value !== null && value !== undefined && value !== "") {
+      merged[key as keyof ParsedFields] = value as never;
+    }
+  }
+  return merged;
+}
+
+async function markJob(
+  jobId: number,
+  data: {
+    status: string;
+    error?: string | null;
+    model?: string | null;
+    promptVersion?: string | null;
+    finishedAt?: Date | null;
+  },
+): Promise<void> {
+  await prisma.aiParseJob.update({
+    where: { id: jobId },
+    data: {
+      status: data.status,
+      error: data.error ?? null,
+      model: data.model ?? null,
+      promptVersion: data.promptVersion ?? null,
+      finishedAt: data.finishedAt ?? null,
+    },
+  });
+}
+
+async function processJob(
+  job: { id: number; opportunityId: number; attempts: number },
+  config: DeepSeekConfig,
+): Promise<void> {
+  const opportunity = await prisma.opportunity.findUnique({
+    where: { id: job.opportunityId },
+  });
+  if (!opportunity) {
+    await markJob(job.id, {
+      status: "SKIPPED",
+      error: "商机不存在",
+      finishedAt: new Date(),
+    });
+    return;
+  }
+
+  const files = readFiles(opportunity.files);
+  const pdf = files.find(
+    (file) => file.type === "TENDER" && file.path.toLowerCase().endsWith(".pdf"),
+  ) ?? files.find((file) => file.path.toLowerCase().endsWith(".pdf"));
+
+  if (!pdf) {
+    await markJob(job.id, {
+      status: "SKIPPED",
+      error: "没有可解析的 PDF 文件",
+      finishedAt: new Date(),
+    });
+    return;
+  }
+
+  const { text, pages } = await extractPdfText(pdf.path);
+  if (text.trim().length < 80) {
+    await markJob(job.id, {
+      status: "SKIPPED",
+      error: "PDF 无法提取文本（可能是扫描件），需要 OCR",
+      finishedAt: new Date(),
+    });
+    return;
+  }
+
+  const documentText = text.slice(0, MAX_DOCUMENT_CHARS);
+  const result = await chatJson({
+    config,
+    system: SYSTEM_PROMPT,
+    user: buildUserPrompt(documentText),
+  });
+
+  const extracted = parseExtraction(result.json);
+  const before = readParsed(opportunity.parsedJson);
+  const mergedFields = mergeFields(before?.fields, extracted.fields);
+  const missingSource =
+    extracted.missing && extracted.missing.length > 0
+      ? extracted.missing
+      : (before?.missing ?? []);
+  const merged: ParsedNotice = {
+    ...(before ?? {}),
+    ...extracted,
+    fields: mergedFields,
+    requirements:
+      extracted.requirements && extracted.requirements.length > 0
+        ? extracted.requirements
+        : (before?.requirements ?? []),
+    missing: reconcileMissing(missingSource, mergedFields),
+    notice: before?.notice,
+    model: `deepseek:${config.model}`,
+    parsedAt: new Date().toISOString(),
+  };
+
+  const now = new Date();
+  const inputHash = createHash("sha256").update(documentText).digest("hex");
+
+  await prisma.$transaction(async (tx) => {
+    await tx.opportunity.update({
+      where: { id: opportunity.id },
+      data: {
+        parsedJson: stringifyJson(merged),
+        aiMissing: stringifyJson(merged.missing ?? []),
+        parseConfidence: merged.confidence ?? null,
+        parseModel: `deepseek:${config.model}`,
+        parsedAt: now,
+        updatedAt: now,
+      },
+    });
+
+    await tx.aiParseJob.update({
+      where: { id: job.id },
+      data: {
+        status: "SUCCESS",
+        error: null,
+        model: config.model,
+        promptVersion: PROMPT_VERSION,
+        finishedAt: now,
+      },
+    });
+
+    await tx.aiRun.create({
+      data: {
+        taskType: "EXTRACT",
+        model: config.model,
+        promptVersion: PROMPT_VERSION,
+        inputHash,
+        inputRef: `opportunity:${opportunity.id};pdf:${pdf.path};pages:${pages}`,
+        outputJson: stringifyJson(extracted),
+        confidence: merged.confidence ?? null,
+        latencyMs: result.latencyMs,
+        status: "SUCCESS",
+        objectType: "OPPORTUNITY",
+        objectId: opportunity.id.toString(),
+        createdAt: now,
+      },
+    });
+
+    await tx.operationLog.create({
+      data: {
+        userName: "AI解析任务",
+        action: "ai.parse_document",
+        bizType: "OPPORTUNITY",
+        bizId: opportunity.id,
+        summary: `DeepSeek 解析文档：${pdf.name}`,
+        afterJson: stringifyJson({
+          model: config.model,
+          confidence: merged.confidence,
+          requirements: merged.requirements?.length ?? 0,
+          missing: merged.missing,
+        }),
+        createdAt: now,
+      },
+    });
+  });
+
+  console.log(
+    `[ai:worker] #${job.id} 成功：${opportunity.title}（${pages} 页，置信度 ${merged.confidence ?? "-"}）`,
+  );
+}
+
+async function claimJob(): Promise<{
+  id: number;
+  opportunityId: number;
+  attempts: number;
+} | null> {
+  const candidate = await prisma.aiParseJob.findFirst({
+    where: { status: "PENDING" },
+    orderBy: { id: "asc" },
+    select: { id: true, opportunityId: true, attempts: true },
+  });
+  if (!candidate) return null;
+
+  const claimed = await prisma.aiParseJob.updateMany({
+    where: { id: candidate.id, status: "PENDING" },
+    data: { status: "RUNNING", startedAt: new Date(), attempts: { increment: 1 } },
+  });
+  if (claimed.count === 0) return null;
+  return { ...candidate, attempts: candidate.attempts + 1 };
+}
+
+async function main(): Promise<void> {
+  const config = getDeepSeekConfig();
+  if (!config) {
+    console.log(
+      "[ai:worker] 未配置 DEEPSEEK_API_KEY；任务保持 PENDING，配置后重新启动即可。",
+    );
+    return;
+  }
+
+  const once = process.argv.includes("--once");
+  let stopping = false;
+  process.on("SIGINT", () => {
+    stopping = true;
+    console.log("[ai:worker] 收到退出信号，当前任务完成后停止…");
+  });
+
+  while (!stopping) {
+    const job = await claimJob();
+    if (!job) {
+      if (once) {
+        console.log("[ai:worker] 没有待处理任务");
+        break;
+      }
+      await sleep(POLL_INTERVAL_MS);
+      continue;
+    }
+
+    try {
+      await processJob(job, config);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[ai:worker] #${job.id} 失败：`, message);
+      if (job.attempts < MAX_ATTEMPTS) {
+        await markJob(job.id, {
+          status: "PENDING",
+          error: message.slice(0, 500),
+        });
+      } else {
+        await markJob(job.id, {
+          status: "FAILED",
+          error: message.slice(0, 500),
+          finishedAt: new Date(),
+        });
+      }
+      await prisma.aiRun.create({
+        data: {
+          taskType: "EXTRACT",
+          model: config.model,
+          promptVersion: PROMPT_VERSION,
+          inputRef: `opportunity:${job.opportunityId}`,
+          status: "FAILED",
+          error: message.slice(0, 1000),
+          objectType: "OPPORTUNITY",
+          objectId: job.opportunityId.toString(),
+        },
+      });
+    }
+
+    if (once) break;
+  }
+
+  await prisma.$disconnect();
+}
+
+main().catch(async (error) => {
+  console.error(error);
+  await prisma.$disconnect().catch(() => undefined);
+  process.exit(1);
+});

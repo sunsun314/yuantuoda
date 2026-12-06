@@ -1,0 +1,501 @@
+# Demo 开发进度
+
+> **数据库口径**：正式交付使用 MySQL 8.0；本文件记录 Demo 阶段基于 SQLite 的开发进度，交付前完成迁移。
+
+## D1 已完成（2026-11-24）
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 根脚手架 | 完成 | Next 15 + React 19 + Tailwind 3 + Prisma 6 + SQLite |
+| 数据库 | 完成 | 5 表：sys_user / opportunity / supplier / supplier_quote / operation_log |
+| 种子数据 | 完成 | 用户 2 / 标讯 53（核心 3）/ 供应商 10 / 报价 3 |
+| 一键重置 | 完成 | `npm run demo:reset`，已修复 PRAGMA 锁竞争 |
+| 标讯列表 | 完成 | 接 `listNotices`，筛选、分页、核心标讯置顶 |
+| 标讯详情 | 完成 | 接 `getNotice`，PDF 预览、解析字段、缺失项 |
+| 立项 | 完成 | 接 `createCaseFromNotice`，原地立项、写日志、跳商机 |
+| 商机详情 | 完成 | 接 `getOpportunity`，阶段条、需求行、项目信息 |
+| 操作日志 | 完成 | 接 `listLogs`，支持对象/编号/关键词 |
+| 构建验证 | 通过 | `npm run typecheck`、`npm run build` |
+
+### 浏览器实测
+
+- `/notices`：53 条，DEMO-001~003 置顶；
+- `/notices/1`：PDF + 解析结果正常；
+- 点击「立项」→ `/opportunities/1`，项目编号 `BID-20261124-0001`，阶段「待询价（入围）」；
+- `/logs`：能看到立项与初始化记录。
+
+### D1 已知简化
+
+- `/notices` 列表由客户端调用 Server Action，首屏有骨架屏；
+- 工作台仍用 mock 数据；
+- 匹配/报价/成本/文件四页仍是占位；
+- 登录只做 localStorage 演示态，不做真实鉴权；
+- 表单录入报价尚未实现（D2 补）。
+
+## D2 已完成（2026-11-24）
+
+| 项 | 负责 | 状态 |
+|---|---|---|
+| `matchSuppliers` / `createInquiry` / `listQuotes` / `upsertQuote` / `selectQuote` / `transition` | demo-backend | 已完成 |
+| 匹配页、报价比价页、商机下一步卡片 | demo-frontend | 已完成 |
+| D2 冒烟脚本 | demo-backend | 已完成 |
+
+后端 D2 验证：
+
+- DEMO-001 匹配返回 6 家，SUP-001 95 分、SUP-002 92 分、SUP-003 87 分；
+- SUP-009 标记资质过期，SUP-010 黑名单不返回；
+- 报价按落地成本排序 115000 / 118000 / 121500；
+- 选定 QUOTE-001 后 `stage=SUPPLIER_SELECTED`、`bidPrice=118000`；
+- 日志含 `quote.create_inquiry`、`opportunity.stage_change`、`quote.select`。
+
+浏览器实测：
+
+- `/opportunities/1/match`：6 行候选、默认勾选 3 家、资质过期不可选；
+- 发送询价 → `/opportunities/1/quotes`，阶段变「询价中」；
+- 3 行比价、最低价高亮；
+- 选定 QUOTE-001 → 阶段变「已定商」，页面头部与阶段条同步。
+
+已知：`录入报价` 按钮暂为禁用，演示使用种子里的 3 家报价；如需现场录入，D3 之后再补。
+
+## D3 已完成（2026-11-24）
+
+| 项 | 负责 | 状态 |
+|---|---|---|
+| 成本卡 getCost / saveCost / signCost、文件生成、合规自检 | demo-backend | 已完成 |
+| 成本页、报价文件页、下一步 4 步卡片 | demo-frontend | 已完成 |
+
+浏览器实测（干净数据起）：
+
+- 立项 → `/opportunities/1`；
+- 匹配 6 家 → 发送询价 → `/quotes`；
+- 选定 QUOTE-001 → 阶段「已定商」；
+- 成本卡落地成本 ¥118,000，签署后阶段「已定价」，投标价 ¥134,091；
+- 生成 `public/demo/generated/BID-20261124-0001.html`；
+- 合规自检 6 项全过 → 标记文件就绪，阶段「文件就绪」。
+
+修复：签署成本卡时把 `bidPrice` 写成建议报价（原先是成本价），避免“成本 118,000、投标价 118,000”的语义错误。
+
+## QA 已完成（2026-11-24）
+
+Playwright 7 条用例全部通过（`npx playwright test`）：
+
+1. 标讯 → 立项；
+2. 匹配 → 发送询价；
+3. 报价 → 定商；
+4. 成本 → 签署定价；
+5. 文件 → 自检 → 标记就绪；
+6. 操作日志回查；
+7. 关键页面无横向溢出、无「未找到」页。
+
+过程中修复：
+
+- 工作台待办与临近截止链接从 `externalId` 改为数字 `id`，消除软死链；
+- 日志动作补中文映射：发送询价、保存/签署成本卡、生成报价文件；
+- 统一阶段文案：`SHORTLISTED=待询价`、`VERIFIED=已核实`、`WON=中标`、`FAILED=流标`；
+- Playwright 用例改为显式 `goto`，并等待真实内容而不是骨架屏。
+
+## 演示初始状态
+
+已执行 `demo:reset` 并核对：
+
+| 项 | 值 |
+|---|---|
+| 标讯/商机 | 53 |
+| 供应商 | 10 |
+| 报价 | 3 |
+| 操作日志 | 1（仅初始化） |
+| 已推进/已选商/已签署 | 0 |
+| 生成文件 | 0（目录已清空） |
+
+服务地址：<http://localhost:3100>
+
+## 标讯来源字段（2026-11-24）
+
+- `opportunity.source` 继续存来源 code，DTO 新增 `sourceLabel`；
+- 映射：`ccgp` 中国政府采购网、`ggzy` 全国公共资源交易平台、`gd_zfcg` 广东省政府采购网、`demo` 演示数据；
+- 标讯列表新增「标讯来源」列，详情摘要新增「标讯来源」；
+- 种子分布：ccgp 18 / ggzy 18 / gd_zfcg 17；核心标讯分别来自 ccgp / gd_zfcg / ggzy；
+- Playwright Flow 1 增加来源列断言，7 条用例仍全部通过。
+
+## 供应商管理（已完成）
+
+需求：左侧新增「供应商」入口，支持人工 CRUD、拉黑、历史报价/成交次数、备注。
+
+| 项 | 负责 | 状态 |
+|---|---|---|
+| list/get/create/update/setBlacklist/delete 六个 Action + 冒烟 | demo-backend | 已完成 |
+| 左侧导航、/suppliers 列表、新增/编辑弹窗、拉黑/删除 | demo-frontend | 已完成 |
+
+后端验证：
+
+- `listSuppliers` 10 家，按报价次数排序；
+- 新建自动编号 `SUP-011`；
+- 编辑报价/成交次数、评分生效；
+- 拉黑 → `BLACKLISTED`，取消 → `ACTIVE`；
+- 删除 SUP-001 被拒绝（已有报价），删除测试供应商成功；
+- 日志含 `supplier.create/update/blacklist/delete`。
+
+前端与验收：
+
+- 左侧「供应商」入口、面包屑正常；
+- 列表 11 列：供应商/类型/品类/覆盖地区/联系人/报价次数/成交次数/评分/状态/备注/操作；
+- 新增、编辑、拉黑（填原因）、取消拉黑、删除全部通过 Playwright；
+- 删除 SUP-001 显示「已有报价记录，不能删除，可改为停用/拉黑」；
+- 1440×900 下「操作」列刚好在视口内，无页面横向滚动；
+- 全套 Playwright 9 条用例通过（6 条主流程 + 2 条供应商 + 1 条溢出检查）。
+
+## 标讯人工编辑（已完成）
+
+AI 识别失败或字段缺失时，详情页可人工修正：
+
+- 基本信息：标题、项目编号、采购人、代理机构、地区、品目、预算、发布/报名/投标/开标时间、保证金、CA；
+- AI 解析结果：分类、分类理由、9 个解析字段、缺失项；
+- 需求行：新增/删除、品名/规格/单位/数量/单价，金额服务端重算；
+- 采集来源只读；
+- 保存写 `notice.update` 日志，含改前/改后。
+
+验收：`e2e/notice-edit.spec.ts` 通过——修改“验收方式”后详情页立即显示，日志可查到“人工修正标讯”。
+
+## 标书文件生成（已完成）
+
+除报价单外，报价文件页新增「标书文件」：
+
+- 生成物：`public/demo/generated/{caseNo}-bid.html`；
+- Demo 内容：封面、目录、投标函、资格证明、商务响应、技术响应、报价明细、附件清单；
+- 依赖：已定商 + 成本卡已签署；
+- 合规自检从 6 项扩到 7 项，新增「标书文件已生成」；
+- 与报价文件分开存储：`DemoFile.type` 为 `QUOTE` / `BID_DOC`，重新生成互不覆盖；
+- 日志动作：`document.generate_bid`。
+
+验收：Flow 5 先生成报价文件，再生成标书文件，7 项自检全过后标记文件就绪，通过。
+
+## 进行中投标（已完成）
+
+左侧新增「进行中投标」，路由 `/opportunities`。
+
+- 阶段范围：`SHORTLISTED`（入围）→ `DOC_READY`（文件就绪）；
+- 排除：`NEW`、`SUBMITTED`、`WON/LOST/ABANDONED/FAILED`；
+- **投标截止时间必须晚于当前时间**，过期项目不返回；
+- 列表列：项目/编号、采购人/地区、阶段、截止与剩余天数、负责人、有效报价/总报价、选定供应商、投标价、进入/日志；
+- 支持关键词、阶段筛选、分页；
+- 空态说明“已过截止或未入围的项目不会显示”。
+
+验收：
+
+- `scripts/smoke-active-bids.ts`：入围未过期→出现；过期→不出现；NEW/SUBMITTED→不出现；
+- Flow 2 发询价后跳转 `/opportunities`，能看到该项目；
+- 1440×900 下操作列完整可见；
+- 全套 10 条 Playwright 用例通过。
+
+## 报价录入与作废（已完成）
+
+### 报价录入
+
+- 询价页「录入报价」按钮开放，弹窗字段：供应商、货值、运费、税费、其他、交期、有效期、付款方式；
+- 落地成本实时汇总，保存时服务端重算；
+- 已有报价可点行内「编辑」，已选定的报价禁止直接修改；
+- 更新报价时保留原明细 `items`，不会因为未传明细被清空；
+- 保存后刷新比价表与有效报价数，写 `quote.create/update` 日志。
+
+### 作废
+
+- 商机详情顶部「作废」按钮开放；
+- 必须填写作废原因并二次确认；
+- 调用 `transition(to: ABANDONED, reason)`，阶段变「已放弃」；
+- 作废后自动返回「进行中投标」，该项目不再出现；
+- 终态项目按钮自动置灰。
+
+验收：Playwright 11 条用例全部通过（含新增报价、作废后从列表移除）。
+
+## 历史投标（已完成）
+
+左侧新增「历史投标」，路由 `/history`。
+
+- 已完成：已投标、中标、未中标；
+- 已过期：仍在入围→文件就绪，但投标截止已过；
+- 已作废、流标；
+- 正常进行中的项目不会出现在历史列表；
+- 状态筛选：全部历史 / 已完成投标 / 已过期 / 已作废 / 流标；
+- 列：项目、采购人/地区、历史状态、原阶段、截止、负责人、选定供应商、投标价、查看/日志。
+
+验收：
+
+- `smoke-bid-history.ts`：进行中不出现；过期→EXPIRED；作废→ABANDONED；已投标→SUBMITTED；
+- Flow 5 进行中项目在 `/history` 查不到；
+- 作废后能在 `/history` 查到并显示「已作废」；
+- 1440×900 操作列完整可见；
+- 全套 11 条 Playwright 用例通过。
+
+## 用户管理（已完成）
+
+- 左侧新增「用户管理」，仅负责人/管理员可见；
+- 列表：账号、姓名、角色、状态、最近登录、创建时间；
+- 新增用户：账号、姓名、角色、初始密码、状态；
+- 编辑：账号、姓名、角色、状态；重置密码单独入口；
+- 删除：二次确认；不能删除自己；不能删除最后一个启用状态的负责人/管理员；
+- 登录改为数据库校验（sha256 + 启用状态），演示账号仍为 `demo/demo123`、`manager/demo123`；
+- 所有用户操作写 `user.create/update/reset_password/delete` 日志，不记录密码。
+
+验收：Playwright 13 条用例全部通过（新增用户、编辑、重置密码、删除、业务员无权限、13 条全链路）。
+
+## 爬虫记录（已完成）
+
+- 新增表 `crawl_run`：来源、开始/结束时间、状态、扫描数、新增数、新增明细 JSON、错误说明；
+- 左侧新增「爬虫记录」，仅负责人/管理员可见；
+- 列表：开始时间、来源、状态、结束时间、耗时、扫描数、新增数、错误说明、明细；
+- 明细弹窗展示本轮新增标讯，可直接跳转 `/notices/[id]`；
+- 支持来源、状态筛选与分页；
+- 种子 6 轮记录：成功/部分成功/失败/已停止，共 9 条新增标讯；
+- 接口 `listCrawlRuns` 使用 `actorId` 校验角色，业务员直接访问显示无权限。
+
+验收：Playwright 15 条用例全部通过（含负责人查询明细、业务员无权限）。
+
+## 报价推荐流程调整（已完成）
+
+- 报价页移除手动「选定」，只保留录入/编辑，并新增「下一步：报价推荐」；
+- 成本页在未定商时展示「最终报价推荐」：
+  - 综合分 = 落地成本 50 + 交期 20 + 供应商评分 15 + 资质 15；
+  - 推荐理由：最低成本、最短交期、评分高、资质有效；
+  - 第一名标「推荐」，点「采用推荐报价」后定商并进入成本卡；
+- 黑名单供应商、无效报价不参与推荐；
+- Flow 3 改为：录入报价 → 下一步 → 采用推荐 → 成本页。
+
+验收：Flow 1–7 全过，报价推荐链路可用。
+
+## 供应商资质档案（已完成）
+
+- 匹配页候选供应商新增「档案」入口；
+- 弹窗展示：营业执照、厂区照片（2 张）、完税证明、店面门头照片、其他资质；
+- 每项显示编号、有效期、状态（待核验/已核验/已过期），点击图片查看原图；
+- 「确认资质已核验」写入 `verified_at` 与 `supplier.credentials_verified` 日志；
+- 种子数据为 10 家供应商补齐资质材料，图片为 `public/demo/cred/*.svg` 演示占位。
+
+验收：Playwright 16 条用例全部通过（新增档案浏览与核验用例）。
+
+## 文件分栏与完成投标（已完成）
+
+修复：
+
+- `BID_DOC` 在 cost-data 里被错误归一为 `OTHER`，导致标书出现在报价文件表；
+- 现在按 `QUOTE` / `BID_DOC` 严格分栏，重新生成互不覆盖。
+
+新增：
+
+- 报价文件页新增「投标递交」区块；
+- 阶段为「文件就绪」且 7 项自检全过时，可点「完成投标」；
+- 后端 `submitBid` 再次校验阶段、合规项，成功后阶段变「已投标」、写 `bidAt` 与 `bid.submit` 日志；
+- 已投标项目从进行中移除，进入历史投标。
+
+验收：Flow 5 现在包含「标记文件就绪 → 完成投标 → 历史投标可见」；全套 16 条用例通过。
+
+## 中铁鲁班后台采集（实施中）
+
+- 目标：`www.crecgec.com` / `eproport.crecgec.com`；
+- 登录有图片验证码，采用「人工登录一次 → 保存 storageState → 定时复用」，不破解验证码；
+- `npm run crawler:login`：打开真实 Chrome，账号密码自动填入，人工完成验证码后保存会话；
+- `npm run crawler:crecgec`：每轮只处理 1 条数据库中没有的公告，抽取字段、下载附件、写 `opportunity` 与 `crawl_run`；
+- 附件保存到 `public/demo/crecgec/`；
+- 无会话或会话失效时，记录一轮 `FAILED` 并给出中文原因；
+- 定时建议：`*/30 * * * *` + `flock`，Linux 无桌面用 `xvfb-run`；
+- 运维说明：`docs/crawler.md`。
+
+当前状态：已启动人工登录窗口，等待完成图片验证码。
+
+## PDF 预览修复（已完成）
+
+- 原因：`next start` 启动后新增到 `public/` 的文件不会自动提供，`/demo/crecgec/*.pdf` 返回 404；
+- 修复：爬虫附件改存 `storage/crecgec/`，新增动态路由 `/files/[...path]` 读取并返回正确 Content-Type；
+- 已验证：`/notices/56` 的招标文件 iframe 正常渲染 3 页 PDF，HTTP 200、`application/pdf`；
+- 后续爬虫下载的附件无需重启服务即可预览。
+
+## 询价标的明细与自动 PDF（已完成）
+
+- 爬虫解析询价详情页「标的明细」表，写入 `requirements` 与解析字段；
+- 没有原始附件时，基于明细自动生成 `{项目ID}-标的明细.pdf`，作为招标文件；
+- 历史两条无附件询价公告已用 `crawler:backfill` 补录：1 行 / 2 行；
+- PDF 存 `storage/crecgec/`，通过 `/files/crecgec/...` 预览；
+- 已验证 `/notices/54`、`/notices/55` 能显示生成的 PDF 与解析字段。
+
+## AI 异步解析（已完成）
+
+- 新增 `ai_parse_job` 任务表与 `ai_run` 调用记录表；
+- 爬虫入库后只投递 PENDING 任务，不阻塞采集；
+- 独立 worker：取 PDF → 本地提取文本 → DeepSeek `json_object` 抽取 → 回写 `parsed_json` / 需求行；
+- 字段覆盖页面上的 9 项解析字段、分类、缺失项与标的明细；
+- 失败重试 3 次，扫描件标记 SKIPPED；
+- Key 已配置在 `.env`，`.env` 已加入 `.gitignore`；
+- 真实 DeepSeek 调用 6/6 成功，平均耗时约 1.6 秒；
+- 解析结果已回写：种子 3 条 + 爬虫 3 条；
+- 缺失项已与已有字段做二次校准，避免“已有值仍报缺失”；
+- 文档：`docs/ai-pipeline.md`。
+
+## 已知简化（演示时可主动说明）
+
+- 报价录入按钮暂为禁用，演示使用种子里的 3 家报价；
+- 工作台统计仍来自前端 mock，但链接已全部指向有效页面；
+- 登录只做 localStorage 演示态，不做真实鉴权；
+- 爬虫、CA、自动递交不在 Demo 范围。
+
+## 后续
+
+- 工作台接真实统计；
+- QA 全链路回归 + `demo:reset` 验证；
+- 演示彩排。
+
+## 关键约定
+
+- 商机表兼任标讯与项目，立项是原地提升；
+- 比价只看 `supplier_quote.finalCost`；
+- 所有写操作写 `operation_log`；
+- 契约变更先改 `docs/demo-contracts.md`。
+
+## 角色与审批门禁（2026-11-26）
+
+### 角色扩展
+
+| 角色 | 代码 | 说明 |
+|---|---|---|
+| 业务员 | `BIDDER` | 采集/立项申请、询价、报价、成本卡、文件 |
+| 寻源 | `SOURCING` | 供应商匹配与询价 |
+| 投标负责人 | `BID_LEAD` | 把关立项审批与最终核价，审批中心唯一业务角色 |
+| 部门负责人 | `MANAGER` | 用户管理、爬虫记录、作废等管理权限 |
+| 管理员 | `ADMIN` | 全部权限，可代审批 |
+
+演示账号新增 `bidlead / demo123`（王专家，投标负责人）。
+
+### 立项审批
+
+- 业务员在标讯详情点「提交立项」→ 写 `approval(PROJECT_CREATE, PENDING)`，标讯状态 `PROJECT_PENDING`；
+- 投标负责人在 `/approvals` 通过 → 生成 `BID-YYYYMMDD-0001`、阶段 `SHORTLISTED`、状态 `PROJECT_CREATED`，仍是同一条商机；
+- 驳回 → `PROJECT_REJECTED`，记录驳回原因，可重新提交；
+- 重复提交幂等：已立项返回 `APPROVED`，待审批返回同一审批单。
+
+### 最终核价审批
+
+- 成本卡保存后点「提交核价审批」→ 阶段 `SUPPLIER_SELECTED → VERIFIED`，写 `approval(FINAL_PRICE, PENDING)`；
+- 审批中成本卡只读，`saveCost` 返回「核价审批中，不能修改成本卡」；
+- 投标负责人通过 → 签署成本卡、写入 `bidPrice = suggestedPrice`，阶段经 `applyTransition` 进入 `PRICED`；
+- 驳回 → 阶段留在 `VERIFIED`，业务员修改成本后可重新提交；
+- `VERIFIED → PRICED` 门禁新增“最终核价未审批通过”，旧版 `signCost` 不再能绕过。
+
+### 页面与权限
+
+- 新增 `/approvals` 审批中心（立项审批 / 最终核价两个 Tab），仅 `BID_LEAD` / `ADMIN` 可见与可操作；
+- 成本页按钮改为「提交核价审批 / 等待投标负责人核价 / 核价已通过」；
+- 标讯详情按钮改为「提交立项 / 审批中 / 重新提交立项」；
+- 用户管理角色下拉、`ROLE_LABELS`、导航可见性同步新增角色；
+- 职责分离：`BID_LEAD` 不能提交立项/核价；任何人都不能审批自己提交的申请。
+
+### 验证
+
+- `npm run build` 通过；
+- `scripts/smoke-d1` / `d2` / `d3` / `smoke-approvals` 全部通过；
+- Playwright 7 条用例全过（含立项审批、核价审批两个门禁）；
+- 验收前先 `npm run demo:reset`，保持干净种子。
+
+## AI 询价沟通清单（2026-11-26）
+
+### 背景
+
+询价无法完全自动化，仍需业务员人工联系供应商。系统在发送询价前用大模型梳理「这个商品还有哪些细节必须确认」，并给出可直接复制的话术，降低漏问和报价口径不一致的风险。
+
+### 实现
+
+- 新增 `opportunity.inquiry_checklist_json / _at / _model` 三个字段，按商机缓存最近一次结果；
+- 新增 `lib/actions/inquiry.ts`：
+  - `getInquiryChecklist` 读取已生成清单；
+  - `generateInquiryChecklist` 基于标讯解析字段、缺失项、需求行调用 DeepSeek，输出 5-8 条要点；
+  - 模型不可用（无 Key、超时、输出不合格）时自动使用规则兜底，页面标记「规则兜底」；
+- 新增 `lib/inquiry-checklist.ts`：提示词、结果归一化、规则兜底与回读；
+- 新增 `components/inquiry-checklist.tsx`：在匹配页与报价页展示，支持单条复制、复制全部、重新生成、收起/展开；
+- 匹配页位置在候选供应商表上方，报价页以紧凑模式展示；
+- 日志新增 `inquiry.checklist`，记录条数、来源（AI/规则）与模型。
+
+### 验证
+
+- `scripts/smoke-inquiry.ts`：无 Key 规则兜底 7 项；配置 Key 后 AI 生成 8 项，回读一致；
+- Playwright Flow 2 增加「AI 生成沟通清单」步骤，Flow 2-3 通过；
+- `npm run build` 通过。
+
+## 流程模块门禁（2026-11-26）
+
+### 问题
+
+商机下的模块 Tab、顶部快捷按钮和「下一步」步骤卡全部可点，导致还在询价阶段就能打开最终核价/报价文件，容易误操作。
+
+### 实现
+
+- `lib/flow.ts` 新增 `OpportunityModule` 与 `isModuleUnlocked` / `moduleLockHint` / `currentWorkflowStep` / `moduleFromPath`；
+- 开放顺序：
+  - 供应商匹配：立项审批通过（`SHORTLISTED`+）；
+  - 询价与报价：已发送询价（`SOURCING`+）；
+  - 推荐与成本：在询价页点击「下一步：报价推荐」后（`QUOTED`+）；
+  - 报价文件：最终核价审批通过（`PRICED`+）；
+- 新增 `startQuoteRecommendation`：有效报价 ≥ 3 时显式执行 `SOURCING → QUOTED`，不再由直接访问成本页触发；
+- 新增 `OpportunityStageProvider`：路径切换时重新拉取阶段与有效报价数，解决布局缓存导致的门禁滞后；
+- 新增 `OpportunityModuleGuard`：直接输入未开放 URL 时显示锁定页，并给出“去当前步骤”；
+- 模块 Tab、顶部按钮、商机详情「下一步」四张卡片全部按开放状态渲染，未开放只显示“待开放”；
+- 报价页的「下一步：报价推荐」改为按钮，点击后完成阶段推进再跳转；未满 3 家有效报价时禁用并提示差几家。
+
+### 验证
+
+- Playwright 新增断言：立项后未发送询价时直接访问 `/cost` 显示锁定；未定价时直接访问 `/documents` 显示锁定；询价中即使已有 3 家报价，成本模块仍不显示入口；
+- 全量 16 条用例通过；
+- `npm run build` 通过。
+
+## AI 与规则边界（2026-11-26）
+
+统一口径：
+
+- **真实调用大模型**：标讯解析/分类/需求行拆分、AI 询价沟通清单、报价推荐中的 AI 综合建议；
+- **规则或模板实现**：供应商匹配、报价文件/标书文件生成；报价推荐采用「规则评分 + AI 建议」；
+- 页面不再把规则能力标为 AI：
+  - 「AI 推荐报价」改为「最终报价推荐」并保留「规则评分」标识；
+  - 「下一步：AI 推荐」改为「下一步：报价推荐」；
+  - 「可进入 AI 推荐」改为「可进入报价推荐」；
+  - 后续接入报价建议模型，新增「AI 综合建议」标识。
+
+后续若接入大模型，优先做「解释层」而不是替代确定性排序；详见 `docs/demo-contracts.md` 的 AI 与规则边界表。
+
+## AI 报价建议（2026-11-26）
+
+- 新增 `opportunity.quote_advice_json / _at / _model`，缓存最近一次报价建议；
+- 新增 `lib/quote-advice.ts`：提示词、输出归一化、规则兜底；
+- 新增 `lib/actions/quote-advice.ts`：
+  - `getQuoteAdvice` 读取缓存；
+  - `generateQuoteAdvice` 先调用 `recommendQuotes` 得到规则排序，再把项目、需求行、报价明细、交期、资质传给 DeepSeek；
+  - 模型必须从有效报价中选择 quoteId，输出摘要与逐条理由/风险；
+  - 无 Key、超时、输出不合格时自动使用规则建议，页面标记「规则兜底」；
+- 成本页进入「最终报价推荐」时自动生成；有缓存则直接读取；
+- 报价新增/修改、定商后清空建议缓存；
+- 页面展示「规则评分」「AI 综合建议」，AI 推荐项标「AI 推荐」，规则最高项标「规则分最高」；
+- 日志新增 `quote.advice`。
+
+### 验证
+
+- `scripts/smoke-quote-advice.ts`：规则兜底推荐 QUOTE-003；真实 DeepSeek 推荐 QUOTE-001 并说明价格、交期、评分取舍；
+- Playwright Flow 3 等待 AI 综合建议后采用推荐报价，全量 16 条用例通过；
+- `npm run build` 通过。
+
+## 标讯列表 AI 分类筛选（2026-11-26）
+
+- 标讯列表新增「AI 分类」筛选：全部 / 简单 / 复杂 / 未知；
+- 列表标题下方展示「AI 分类」标签，空解析结果显示「待解析」；
+- `listNotices` 新增 `classification` 参数，按 `parsedJson.classification` 过滤；
+- URL 支持 `?classification=SIMPLE|COMPLEX|UNKNOWN`，翻页与重置保留/清除该条件；
+- Playwright Flow 1 增加筛选断言：复杂筛选下 DEMO-001 不出现、DEMO-002 出现，重置后恢复；
+- 全量 16 条用例通过。
+
+## 技能管理模块（2026-11-26）
+
+- 左侧新增「技能管理」，仅负责人/管理员可见；
+- `/skills` 概览 5 类 Skill，`/skills/[slug]` 管理具体类型；
+- 新增 `skill_package` 表，`type` 区分 5 类：NOTICE_CLASSIFY / SUPPLIER_MATCH / INQUIRY_CHECKLIST / QUOTE_ADVICE / DOCUMENT_GENERATE；
+- 每类 Seed 一个系统内置默认版本，同类只保留一个启用版本；
+- 支持上传 ZIP（最大 10MB）、解析 `manifest.json` / `skill.json` / `package.json` / `SKILL.md` frontmatter，记录名称、版本、描述、文件清单与本地存储路径；
+- 支持设为当前、下载 ZIP、恢复默认设置；恢复默认只切换启用项，不删除历史包；
+- 新增 `/api/skills/upload`，仅负责人/管理员可上传；日志记录 `skill.upload` / `skill.activate` / `skill.reset_default`；
+- `demo:reset` 会清空 `storage/skills` 并重新生成 5 个默认 Skill；
+- 新增 `scripts/smoke-skill.ts` 验证 manifest、SKILL.md、兜底三种解析；
+- 新增 `e2e/skills.spec.ts` 验证上传解析 → 设为当前 → 刷新保持 → 恢复默认，以及业务员无权限；
+- 全量用例通过，`npm run build` 通过。

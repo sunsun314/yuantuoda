@@ -1,0 +1,293 @@
+import Link from "next/link";
+import { BidReviewButton } from "@/components/bid-review-dialog";
+import { buttonClass, Button } from "@/components/button";
+import { cn } from "@/components/cn";
+import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { EmptyState } from "@/components/empty-state";
+import { FilterBar, FilterField } from "@/components/filter-bar";
+import { formatDate } from "@/components/format";
+import { Money } from "@/components/money";
+import { PageHeader } from "@/components/page-header";
+import { Pagination } from "@/components/pagination";
+import { StatusTag } from "@/components/status-tag";
+import { bidReviewLabel } from "@/lib/bid-review";
+import { listBidHistory } from "@/lib/actions/bid-history";
+import type { BidHistoryFilter, BidHistoryItem } from "@/lib/types";
+
+const PAGE_SIZE = 20;
+
+const STATUS_OPTIONS: Array<{ value: BidHistoryFilter; label: string }> = [
+  { value: "SUBMITTED", label: "已投标" },
+  { value: "ALL", label: "全部历史" },
+  { value: "COMPLETED", label: "已完成投标" },
+  { value: "EXPIRED", label: "已过期" },
+  { value: "ABANDONED", label: "已作废" },
+  { value: "FAILED", label: "流标" },
+];
+
+const DEFAULT_STATUS: BidHistoryFilter = "SUBMITTED";
+
+const REVIEW_TONE: Record<string, string> = {
+  SUCCESS: "bg-status-ok/10 text-status-ok",
+  FAILED: "bg-status-danger/10 text-status-danger",
+  EXCEPTION: "bg-status-warn/10 text-status-warn",
+};
+
+function firstParam(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
+}
+
+export default async function BidHistoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const params = await searchParams;
+  const keyword = firstParam(params.keyword);
+  const status = (firstParam(params.status) || DEFAULT_STATUS) as BidHistoryFilter;
+  const parsedPage = Number(firstParam(params.page) || "1");
+  const page = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
+
+  const result = await listBidHistory({
+    keyword: keyword || undefined,
+    status,
+    page,
+    pageSize: PAGE_SIZE,
+  });
+
+  if (!result.ok) {
+    return (
+      <>
+        <PageHeader title="成交跟踪" subtitle="加载失败" />
+        <div className="card">
+          <EmptyState
+            title="成交跟踪加载失败"
+            description={result.error}
+            action={
+              <Link href="/history" className={buttonClass()}>
+                重新加载
+              </Link>
+            }
+          />
+        </div>
+      </>
+    );
+  }
+
+  const { items, total } = result.data;
+  const statusLabel =
+    STATUS_OPTIONS.find((option) => option.value === status)?.label ??
+    "全部历史";
+  const hasFilter = Boolean(keyword) || status !== DEFAULT_STATUS;
+
+  const hrefForPage = (nextPage: number) => {
+    const query = new URLSearchParams();
+    if (keyword) query.set("keyword", keyword);
+    if (status !== DEFAULT_STATUS) query.set("status", status);
+    if (nextPage > 1) query.set("page", String(nextPage));
+    const value = query.toString();
+    return value ? `/history?${value}` : "/history";
+  };
+
+  const columns: DataTableColumn<BidHistoryItem>[] = [
+    {
+      key: "title",
+      header: "项目 / 采购人",
+      width: "w-[30%]",
+      render: (item) => {
+        const code = item.projectCode ?? item.externalId ?? "—";
+        const purchaser = item.purchaser ?? "—";
+        const region = item.regionName ?? "—";
+        return (
+          <div className="min-w-0">
+            <Link
+              href={
+                item.stage === "NEW"
+                  ? `/notices/${item.id}`
+                  : `/opportunities/${item.id}`
+              }
+              className="block truncate text-[13px] font-medium text-ink hover:text-brand"
+              title={item.title}
+            >
+              {item.title}
+            </Link>
+            <div
+              className="mt-0.5 truncate text-[11px] text-ink-faint"
+              title={`${code} · ${purchaser} · ${region}`}
+            >
+              {code} · {purchaser} · {region}
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: "status",
+      header: "状态",
+      width: "w-[14%]",
+      render: (item) => (
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <StatusTag kind="history" value={item.historyStatus} />
+          <span
+            className="max-w-full truncate text-[10px] text-ink-faint"
+            title={`原阶段：${item.stageLabel}`}
+          >
+            原阶段 {item.stageLabel}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: "deadline",
+      header: "截止",
+      width: "w-[12%]",
+      render: (item) => (
+        <div className="min-w-0">
+          <div
+            className="truncate text-[11px] tabular-nums text-ink-muted"
+            title={formatDate(item.bidDeadline)}
+          >
+            {formatDate(item.bidDeadline).slice(5)}
+          </div>
+          <div className="truncate text-[10px] text-ink-faint">
+            {item.ownerName ?? "未分配"}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "supplier",
+      header: "供应商 / 投标价",
+      width: "w-[15%]",
+      render: (item) => (
+        <div className="min-w-0">
+          <div
+            className="truncate text-[11px] text-ink-muted"
+            title={item.selectedSupplierName ?? undefined}
+          >
+            {item.selectedSupplierName ?? "未定商"}
+          </div>
+          <div className="truncate text-[11px] tabular-nums text-ink">
+            <Money value={item.bidPrice} className="text-[11px]" />
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "review",
+      header: "复盘",
+      width: "w-[9%]",
+      render: (item) =>
+        item.review ? (
+          <span
+            className={cn(
+              "inline-flex h-5 items-center rounded px-1.5 text-[11px] font-medium",
+              REVIEW_TONE[item.review.outcome] ?? "bg-surface text-ink-muted",
+            )}
+          >
+            {bidReviewLabel(item.review.outcome)}
+          </span>
+        ) : (
+          <span className="text-[11px] text-ink-faint">—</span>
+        ),
+    },
+    {
+      key: "actions",
+      header: "操作",
+      width: "w-[20%]",
+      align: "right",
+      render: (item) => (
+        <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+          <Link
+            href={item.stage === "NEW" ? `/notices/${item.id}` : `/opportunities/${item.id}`}
+            className="text-[11px] text-brand hover:text-brand-dark"
+          >
+            查看
+          </Link>
+          <BidReviewButton
+            opportunityId={item.id}
+            title={item.title}
+            review={item.review}
+          />
+          <Link
+            href={`/logs?bizType=OPPORTUNITY&bizId=${item.id}`}
+            className="text-[11px] text-ink-muted hover:text-ink"
+          >
+            日志
+          </Link>
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <>
+      <PageHeader
+        title="成交跟踪"
+        subtitle={`共 ${total} 个 · ${statusLabel}；正常进行中的项目不会出现`}
+        actions={
+          <Link href="/opportunities" className={buttonClass({ variant: "secondary" })}>
+            AI执行
+          </Link>
+        }
+      />
+
+      <form method="get">
+        <FilterBar
+          actions={
+            <>
+              <Link href="/history" className={buttonClass({ variant: "secondary" })}>
+                重置
+              </Link>
+              <Button type="submit">查询</Button>
+            </>
+          }
+        >
+          <FilterField label="关键词" className="w-[280px]">
+            <input
+              name="keyword"
+              defaultValue={keyword}
+              className="input"
+              placeholder="项目名称 / 项目编号 / 采购人"
+              autoComplete="off"
+            />
+          </FilterField>
+          <FilterField label="历史状态" className="w-[180px]">
+            <select name="status" defaultValue={status} className="select w-full">
+              {STATUS_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </FilterField>
+        </FilterBar>
+      </form>
+
+      <DataTable
+        tableClassName="table-fixed"
+        columns={columns}
+        rows={items}
+        rowKey={(item) => item.id}
+        empty={
+          <EmptyState
+            title={hasFilter ? "没有符合条件的成交记录" : "还没有已投标记录"}
+            description="已投标、已过期、已作废或流标的项目会归档到这里；正常进行中的项目请到「AI执行」查看。"
+            action={
+              <Link href="/opportunities" className={buttonClass()}>
+                查看 AI执行
+              </Link>
+            }
+          />
+        }
+      />
+
+      <Pagination
+        page={page}
+        total={total}
+        pageSize={PAGE_SIZE}
+        hrefForPage={hrefForPage}
+      />
+    </>
+  );
+}

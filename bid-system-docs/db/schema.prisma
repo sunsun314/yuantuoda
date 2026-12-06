@@ -1,0 +1,231 @@
+// BidOps P0 精简模型（5 表）
+// 对应 schema-simple.sql
+// 约定：
+// 1) 一个商机 = 一个投标项目（暂不拆包）；
+// 2) 比价只看总价，items 仅作明细留档；
+// 3) 状态类字段用 VARCHAR 存字符串，便于后续加状态，不在数据库层建枚举；
+// 4) 时间统一 timestamptz，金额统一 Decimal；
+// 5) 操作日志只追加，不提供 update/delete。
+//
+// 注意：以下对象 Prisma 无法表达，需在 migration 后手工执行（见 schema-simple.sql）：
+//   - uq_opportunity_source_ext（带 WHERE 的部分唯一索引）
+//   - uq_quote_selected（一个商机只能选一条报价）
+//   - updated_at 自动更新触发器
+//   - 若从本 schema 生成迁移，需再补选中报价的外键
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// 1. 用户
+// ============================================================
+
+model User {
+  id           BigInt    @id @default(autoincrement())
+  username     String    @unique @db.VarChar(64)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  displayName  String    @map("display_name") @db.VarChar(64)
+  /// BIDDER / SOURCING / MANAGER / ADMIN
+  role         String    @default("BIDDER") @db.VarChar(16)
+  /// 1 启用，0 停用
+  status       Int       @default(1) @db.SmallInt
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  opportunities Opportunity[]
+  quotes        SupplierQuote[]
+
+  @@index([role, status])
+  @@map("sys_user")
+}
+
+// ============================================================
+// 2. 商机（核心流转表）
+// ============================================================
+
+model Opportunity {
+  id              BigInt    @id @default(autoincrement())
+  title           String    @db.Text
+  projectCode     String?   @map("project_code") @db.VarChar(128)
+  /// 采集源：ccgp / ggzy / 省平台 code
+  source          String    @db.VarChar(32)
+  sourceUrl       String?   @map("source_url") @db.Text
+  /// 平台侧公告 ID，用于去重
+  externalId      String?   @map("external_id") @db.VarChar(128)
+  purchaser       String?   @db.VarChar(255)
+  agency          String?   @db.VarChar(255)
+  regionCode      String?   @map("region_code") @db.VarChar(32)
+  budgetAmount    Decimal?  @map("budget_amount") @db.Decimal(18, 2)
+  publishAt       DateTime? @map("publish_at") @db.Timestamptz(3)
+  signupDeadline  DateTime? @map("signup_deadline") @db.Timestamptz(3)
+  bidDeadline     DateTime? @map("bid_deadline") @db.Timestamptz(3)
+  openAt          DateTime? @map("open_at") @db.Timestamptz(3)
+  depositRequired Boolean?  @map("deposit_required")
+  caRequired      Boolean?  @map("ca_required")
+  categoryCode    String?   @map("category_code") @db.VarChar(64)
+
+  /// PENDING / MATCHED / UNMATCHED / IGNORED
+  matchStatus String @default("PENDING") @map("match_status") @db.VarChar(16)
+  /// NEW/SHORTLISTED/SOURCING/QUOTED/SUPPLIER_SELECTED/VERIFIED/PRICED/DOC_READY/SUBMITTED/WON/LOST/ABANDONED/FAILED
+  stage       String @default("NEW") @db.VarChar(24)
+
+  ownerId   BigInt?   @map("owner_id")
+  nextDueAt DateTime? @map("next_due_at") @db.Timestamptz(3)
+
+  /// [{name,type,path,size}]
+  files           Json      @default("[]")
+  rawText         String?   @map("raw_text") @db.Text
+  parsedJson      Json?     @map("parsed_json")
+  parsedAt        DateTime? @map("parsed_at") @db.Timestamptz(3)
+  parseModel      String?   @map("parse_model") @db.VarChar(64)
+  parseConfidence Decimal?  @map("parse_confidence") @db.Decimal(5, 4)
+  aiMissing       Json?     @map("ai_missing")
+
+  selectedQuoteId BigInt?   @map("selected_quote_id")
+  bidPrice        Decimal?  @map("bid_price") @db.Decimal(18, 2)
+  bidFiles        Json      @default("[]") @map("bid_files")
+  /// WON / LOST / ABANDONED / FAILED
+  bidResult       String?   @map("bid_result") @db.VarChar(16)
+  bidAt           DateTime? @map("bid_at") @db.Timestamptz(3)
+
+  remark    String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner  User?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  quotes SupplierQuote[]
+
+  @@index([matchStatus])
+  @@index([stage, bidDeadline])
+  @@index([ownerId, stage])
+  @@index([projectCode])
+  @@map("opportunity")
+}
+
+// ============================================================
+// 3. 供应商
+// ============================================================
+
+model Supplier {
+  id           BigInt  @id @default(autoincrement())
+  name         String  @db.VarChar(255)
+  shortName    String? @map("short_name") @db.VarChar(64)
+  /// MANUFACTURER / TRADER / AGENT / OTHER
+  supplierType String  @default("TRADER") @map("supplier_type") @db.VarChar(16)
+  creditCode   String? @map("credit_code") @db.VarChar(32)
+  regionCode   String? @map("region_code") @db.VarChar(32)
+  address      String? @db.Text
+  contactName  String? @map("contact_name") @db.VarChar(64)
+  contactPhone String? @map("contact_phone") @db.VarChar(32)
+
+  /// 匹配必需：[{code,name}]
+  categories   Json     @default("[]")
+  regions      String[] @default([])
+  capacity     Decimal? @db.Decimal(18, 4)
+  moq          Decimal? @db.Decimal(18, 4)
+  paymentTerms String?  @map("payment_terms") @db.VarChar(128)
+
+  /// [{type,file_path,number,expires_at,verified_at}]
+  qualifications Json @default("[]")
+
+  quoteCount  Int      @default(0) @map("quote_count")
+  dealCount   Int      @default(0) @map("deal_count")
+  rating      Decimal? @db.Decimal(3, 2)
+  blacklisted Boolean  @default(false)
+  /// ACTIVE / INACTIVE / BLACKLISTED
+  status      String   @default("ACTIVE") @db.VarChar(16)
+  remark      String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  quotes SupplierQuote[]
+
+  @@index([regionCode, status])
+  @@index([blacklisted])
+  @@index([name])
+  @@map("supplier")
+}
+
+// ============================================================
+// 4. 供应商报价
+// ============================================================
+
+model SupplierQuote {
+  id            BigInt @id @default(autoincrement())
+  opportunityId BigInt @map("opportunity_id")
+  supplierId    BigInt @map("supplier_id")
+  /// 支持多轮询价
+  round         Int    @default(1)
+
+  currency        String  @default("CNY") @db.VarChar(8)
+  taxIncluded     Boolean @default(false) @map("tax_included")
+  freightIncluded Boolean @default(false) @map("freight_included")
+
+  goodsCost   Decimal @default(0) @map("goods_cost") @db.Decimal(18, 2)
+  freightCost Decimal @default(0) @map("freight_cost") @db.Decimal(18, 2)
+  taxCost     Decimal @default(0) @map("tax_cost") @db.Decimal(18, 2)
+  otherCost   Decimal @default(0) @map("other_cost") @db.Decimal(18, 2)
+  /// 含税含运落地成本，比价只看这个
+  finalCost   Decimal @default(0) @map("final_cost") @db.Decimal(18, 2)
+
+  /// 明细留档，不参与比价查询
+  /// [{line_no,name,spec,unit,qty,unit_price,amount,lead_days}]
+  items Json @default("[]")
+
+  validUntil   DateTime? @map("valid_until") @db.Date
+  leadDays     Int?      @map("lead_days")
+  paymentTerms String?   @map("payment_terms") @db.VarChar(128)
+  rawFilePath  String?   @map("raw_file_path") @db.Text
+  /// DRAFT / RECEIVED / NORMALIZED / INVALID
+  status       String    @default("RECEIVED") @db.VarChar(16)
+
+  isSelected      Boolean   @default(false) @map("is_selected")
+  selectedAt      DateTime? @map("selected_at") @db.Timestamptz(3)
+  selectionReason String?   @map("selection_reason") @db.Text
+
+  enteredBy BigInt?  @map("entered_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  opportunity   Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  supplier      Supplier    @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  enteredByUser User?       @relation(fields: [enteredBy], references: [id], onDelete: SetNull)
+
+  @@unique([opportunityId, supplierId, round])
+  @@index([opportunityId, finalCost])
+  @@index([supplierId, createdAt])
+  @@map("supplier_quote")
+}
+
+// ============================================================
+// 5. 操作日志（只追加）
+// ============================================================
+
+model OperationLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     BigInt?  @map("user_id")
+  /// 快照，用户改名后仍可追溯
+  userName   String?  @map("user_name") @db.VarChar(64)
+  /// opportunity.stage_change / quote.update / supplier.create ...
+  action     String   @db.VarChar(64)
+  /// OPPORTUNITY / SUPPLIER / QUOTE / USER
+  bizType    String   @map("biz_type") @db.VarChar(32)
+  bizId      BigInt?  @map("biz_id")
+  summary    String?  @db.Text
+  beforeJson Json?    @map("before_json")
+  afterJson  Json?    @map("after_json")
+  ip         String?  @db.VarChar(64)
+  userAgent  String?  @map("user_agent") @db.Text
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([bizType, bizId, createdAt])
+  @@index([userId, createdAt])
+  @@map("operation_log")
+}

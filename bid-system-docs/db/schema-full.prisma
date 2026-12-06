@@ -1,0 +1,1092 @@
+// BidOps P0 数据库模型
+// 目标：PostgreSQL 16 + Prisma
+// 约定：
+// 1) 业务主键用 cuid 字符串，日志类用自增 BigInt；
+// 2) 金额用 Decimal，单价保留 4 位，金额保留 2 位；
+// 3) 时间统一 timestamptz，应用层按 Asia/Shanghai 展示；
+// 4) 审计日志只追加，不提供 update/delete；
+// 5) 操作人字段（createdBy/verifiedBy 等）保留为标量，避免关系膨胀，由服务层校验。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// 枚举
+// ============================================================
+
+enum UserRole {
+  BIDDER // 业务员/投标专员
+  SOURCING // 寻源/采购
+  MANAGER // 负责人
+  ADMIN // 管理员
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum SourcePolicy {
+  ALLOWED // 允许自动采集
+  RISK_ACCEPTED // 评估后接受，需 legalRef
+  MANUAL_ONLY // 仅人工导入
+}
+
+enum CrawlRunStatus {
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+  STOPPED
+}
+
+enum NoticeType {
+  PROCUREMENT // 采购/招标公告
+  CORRECTION // 更正公告
+  TERMINATION // 终止/废标
+  RESULT // 结果公告
+  OTHER
+}
+
+enum NoticeStatus {
+  NEW
+  SHORTLISTED
+  IGNORED
+  PROJECT_CREATED
+}
+
+enum NoticeClassification {
+  SIMPLE
+  COMPLEX
+  UNKNOWN
+}
+
+enum CaseStatus {
+  PROJECTED
+  NEEDS_CONFIRMED
+  SOURCING
+  QUOTED
+  SUPPLIER_SELECTED
+  VERIFIED
+  PRICED
+  DOC_PREPARING
+  READY_TO_SUBMIT
+  SUBMITTED
+  WON
+  LOST
+  ABANDONED
+  FAILED
+  TERMINATED
+}
+
+enum RequirementStatus {
+  DRAFT
+  CONFIRMED
+}
+
+enum SupplierType {
+  MANUFACTURER
+  TRADER
+  AGENT
+  OTHER
+}
+
+enum SupplierStatus {
+  ACTIVE
+  INACTIVE
+  BLACKLISTED
+}
+
+enum CredentialType {
+  BUSINESS_LICENSE
+  STORE_PHOTO
+  TAX_CERT
+  FACTORY_PHOTO
+  OTHER
+}
+
+enum CredentialStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+  REJECTED
+}
+
+enum InquiryStatus {
+  DRAFT
+  SENT
+  CLOSED
+}
+
+enum RecipientStatus {
+  PENDING
+  SENT
+  REPLIED
+  DECLINED
+  NO_RESPONSE
+}
+
+enum QuoteStatus {
+  DRAFT
+  RECEIVED
+  NORMALIZED
+  INVALID
+}
+
+enum CostSheetStatus {
+  DRAFT
+  SIGNED
+  VOIDED
+}
+
+enum CostType {
+  GOODS
+  FREIGHT
+  TAX
+  OTHER
+}
+
+enum VerificationStatus {
+  PENDING
+  PASSED
+  FAILED
+}
+
+enum VerificationResult {
+  MATCH
+  DEVIATION
+  MISSING
+}
+
+enum DocType {
+  PRICE_SHEET
+  QUALIFICATION
+  PERFORMANCE
+  RESPONSE_TABLE
+  DEVIATION_TABLE
+  OTHER
+}
+
+enum DocStatus {
+  DRAFT
+  REVIEWED
+  APPROVED
+  SUBMITTED
+  VOID
+}
+
+enum SubmissionStatus {
+  PENDING
+  SUBMITTED
+  CONFIRMED
+  FAILED
+}
+
+enum TaskType {
+  NOTICE_REVIEW
+  REQUIREMENT_FILL
+  INQUIRY_SEND
+  QUOTE_CHASE
+  UNMATCHED_SUPPLIER
+  VERIFY
+  COST_SIGN
+  PRICE_APPROVE
+  DOC_GENERATE
+  COMPLIANCE_CHECK
+  SUBMIT
+  CREDENTIAL_EXPIRY
+  NOTICE_CHANGED
+  AI_REVIEW
+  OTHER
+}
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+  CANCELLED
+  ESCALATED
+}
+
+enum Channel {
+  WEB
+  IMPORT
+  SYSTEM
+  EMAIL
+  WECOM
+}
+
+enum AttachmentOwner {
+  NOTICE
+  CASE
+  SUPPLIER
+  CREDENTIAL
+  QUOTE
+  COST_SHEET
+  VERIFICATION
+  DOCUMENT
+  SUBMISSION
+}
+
+enum AiTaskType {
+  EXTRACT
+  CLASSIFY
+  REQUIREMENT
+  MATCH
+  MESSAGE
+  QUOTE_NORMALIZE
+  RECOMMEND_REASON
+  CLAUSE_EXTRACT
+  RESPONSE_DRAFT
+  CHANGE_ANALYSIS
+  QUALIFICATION_CHECK
+}
+
+enum AiRunStatus {
+  SUCCESS
+  FAILED
+  FALLBACK
+}
+
+// ============================================================
+// 用户与字典
+// ============================================================
+
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  phone        String?    @unique
+  email        String?    @unique
+  passwordHash String
+  role         UserRole   @default(BIDDER)
+  status       UserStatus @default(ACTIVE)
+  lastLoginAt  DateTime?  @db.Timestamptz(3)
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+
+  @@index([role, status])
+}
+
+/// 通用字典：地区、单位、资质类型等
+model DictItem {
+  id       String     @id @default(cuid())
+  type     String     @db.VarChar(32)
+  code     String     @db.VarChar(64)
+  name     String
+  parentId String?
+  parent   DictItem?  @relation("DictTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children DictItem[] @relation("DictTree")
+  sort     Int        @default(0)
+  enabled  Boolean    @default(true)
+
+  @@unique([type, code])
+  @@index([type, enabled, sort])
+}
+
+/// 品类本体：供应商能力、需求行、打法卡共用
+model Category {
+  id       String     @id @default(cuid())
+  code     String     @unique
+  name     String
+  level    Int        @default(1)
+  path     String     @db.VarChar(255)
+  parentId String?
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryTree")
+  enabled  Boolean    @default(true)
+
+  notices        BidNotice[]
+  requirements   RequirementLine[]
+  capabilities   SupplierCapability[]
+  markupRules    MarkupRule[]
+  strategyCards  StrategyCard[]
+  priceHistories PriceHistory[]
+
+  @@index([parentId])
+  @@index([path])
+}
+
+// ============================================================
+// 采集
+// ============================================================
+
+/// 采集源登记表：策略、护栏参数、法务依据
+model CrawlSource {
+  id                String       @id @default(cuid())
+  code              String       @unique
+  name              String
+  domain            String       @unique
+  policy            SourcePolicy @default(MANUAL_ONLY)
+  legalRef          String?
+  enabled           Boolean      @default(false)
+  concurrency       Int          @default(1)
+  intervalMs        Int          @default(8000)
+  jitterMs          Int          @default(3000)
+  dailyCap          Int          @default(1500)
+  windowStart       String?      @db.VarChar(5)
+  windowEnd         String?      @db.VarChar(5)
+  lastRunAt         DateTime?    @db.Timestamptz(3)
+  lastSuccessAt     DateTime?    @db.Timestamptz(3)
+  consecutiveErrors Int          @default(0)
+  robotsCheckedAt   DateTime?    @db.Timestamptz(3)
+  robotsHash        String?      @db.VarChar(64)
+  ownerId           String?
+  reviewAt          DateTime?    @db.Timestamptz(3)
+  remark            String?
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @db.Timestamptz(3)
+
+  links    NoticeSourceLink[]
+  runs     CrawlRun[]
+  requests CrawlRequest[]
+}
+
+model CrawlRun {
+  id         BigInt         @id @default(autoincrement())
+  sourceId   String
+  source     CrawlSource    @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  status     CrawlRunStatus @default(RUNNING)
+  startedAt  DateTime       @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime?      @db.Timestamptz(3)
+  requests   Int            @default(0)
+  newNotices Int            @default(0)
+  matched    Int            @default(0)
+  errors     Int            @default(0)
+  note       String?
+
+  errorList CrawlError[]
+
+  @@index([sourceId, startedAt])
+}
+
+/// 请求级日志，默认保留 30 天
+model CrawlRequest {
+  id         BigInt      @id @default(autoincrement())
+  sourceId   String
+  source     CrawlSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  url        String      @db.Text
+  statusCode Int?
+  bytes      Int?
+  durationMs Int?
+  purpose    String?     @db.VarChar(32) // LIST / DETAIL / ATTACHMENT
+  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([sourceId, createdAt])
+}
+
+model CrawlError {
+  id        BigInt   @id @default(autoincrement())
+  runId     BigInt
+  run       CrawlRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  url       String?  @db.Text
+  message   String   @db.Text
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([runId])
+}
+
+// ============================================================
+// 标讯与项目
+// ============================================================
+
+model BidNotice {
+  id                   String                @id @default(cuid())
+  title                String                @db.Text
+  projectCode          String?               @db.VarChar(128)
+  noticeType           NoticeType            @default(PROCUREMENT)
+  publishedAt          DateTime?             @db.Timestamptz(3)
+  purchaser            String?
+  agency               String?
+  regionCode           String?               @db.VarChar(32)
+  budgetAmount         Decimal?              @db.Decimal(18, 2)
+  depositRequired      Boolean?
+  caRequired           Boolean?
+  signupMethod         String?
+  deadlineSignup       DateTime?             @db.Timestamptz(3)
+  deadlineBid          DateTime?             @db.Timestamptz(3)
+  bidOpenAt            DateTime?             @db.Timestamptz(3)
+  qualificationSummary String?               @db.Text
+  contentText          String?               @db.Text
+  contentHtml          String?               @db.Text
+  status               NoticeStatus          @default(NEW)
+  classification       NoticeClassification?
+  categoryId           String?
+  category             Category?             @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  aiConfidence         Decimal?              @db.Decimal(5, 4)
+  aiExtract            Json?
+  parentId             String?
+  parent               BidNotice?            @relation("NoticeCorrection", fields: [parentId], references: [id], onDelete: SetNull)
+  children             BidNotice[]           @relation("NoticeCorrection")
+  firstSeenAt          DateTime              @default(now()) @db.Timestamptz(3)
+  lastSeenAt           DateTime              @default(now()) @db.Timestamptz(3)
+  createdAt            DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime              @updatedAt @db.Timestamptz(3)
+
+  links   NoticeSourceLink[]
+  bidCase BidCase?
+
+  @@index([status, publishedAt])
+  @@index([projectCode])
+  @@index([regionCode, publishedAt])
+  @@index([categoryId, publishedAt])
+  @@index([deadlineBid])
+}
+
+/// 一个项目可能在多个平台发布，用链接表做去重与来源追踪
+model NoticeSourceLink {
+  id          String      @id @default(cuid())
+  noticeId    String
+  notice      BidNotice   @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  sourceId    String
+  source      CrawlSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  externalId  String      @db.VarChar(128)
+  url         String      @db.Text
+  rawHash     String?     @db.VarChar(64)
+  firstSeenAt DateTime    @default(now()) @db.Timestamptz(3)
+  lastSeenAt  DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([sourceId, externalId])
+  @@index([noticeId])
+}
+
+/// 投标项目：聚合根，唯一状态机
+model BidCase {
+  id             String                @id @default(cuid())
+  caseNo         String                @unique @db.VarChar(32)
+  noticeId       String?               @unique
+  notice         BidNotice?            @relation(fields: [noticeId], references: [id], onDelete: SetNull)
+  title          String                @db.Text
+  purchaser      String?
+  agency         String?
+  regionCode     String?               @db.VarChar(32)
+  budgetAmount   Decimal?              @db.Decimal(18, 2)
+  status         CaseStatus            @default(PROJECTED)
+  classification NoticeClassification?
+  currentStage   String?               @db.VarChar(32)
+  ownerId        String?
+  deadlineSignup DateTime?             @db.Timestamptz(3)
+  deadlineBid    DateTime?             @db.Timestamptz(3)
+  bidOpenAt      DateTime?             @db.Timestamptz(3)
+  riskFlags      String[]
+  remark         String?               @db.Text
+  createdBy      String?
+  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @db.Timestamptz(3)
+
+  packages      Package[]
+  requirements  RequirementLine[]
+  inquiries     Inquiry[]
+  quotes        Quote[]
+  costSheets    CostSheet[]
+  verifications Verification[]
+  documents     BidDocument[]
+  submissions   Submission[]
+  events        CaseEvent[]
+  evaluations   SupplierEvaluation[]
+
+  @@index([status, deadlineBid])
+  @@index([ownerId, status])
+  @@index([regionCode, status])
+}
+
+/// 标段/包
+model Package {
+  id           String   @id @default(cuid())
+  caseId       String
+  case         BidCase  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  packageNo    String   @db.VarChar(32)
+  name         String
+  budgetAmount Decimal? @db.Decimal(18, 2)
+  remark       String?
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  requirements RequirementLine[]
+  inquiries    Inquiry[]
+
+  @@unique([caseId, packageNo])
+}
+
+model RequirementLine {
+  id              String            @id @default(cuid())
+  caseId          String
+  case            BidCase           @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  packageId       String?
+  package         Package?          @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  seq             Int
+  categoryId      String?
+  category        Category?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  name            String
+  specification   String?           @db.Text
+  material        String?
+  standard        String?
+  unit            String            @db.VarChar(32)
+  quantity        Decimal           @db.Decimal(18, 4)
+  batchInfo       String?
+  deliveryPlace   String?
+  acceptanceTerms String?           @db.Text
+  paymentTerms    String?
+  remark          String?           @db.Text
+  sourceRef       String?           @db.VarChar(128)
+  aiConfidence    Decimal?          @db.Decimal(5, 4)
+  status          RequirementStatus @default(DRAFT)
+  createdAt       DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @db.Timestamptz(3)
+
+  quoteItems        QuoteItem[]
+  verificationItems VerificationItem[]
+
+  @@index([caseId, seq])
+  @@index([packageId])
+  @@index([categoryId])
+}
+
+// ============================================================
+// 供应商
+// ============================================================
+
+model Supplier {
+  id                      String         @id @default(cuid())
+  code                    String         @unique @db.VarChar(32)
+  name                    String
+  shortName               String?
+  type                    SupplierType   @default(TRADER)
+  status                  SupplierStatus @default(ACTIVE)
+  regionCode              String?        @db.VarChar(32)
+  address                 String?
+  unifiedSocialCreditCode String?        @db.VarChar(32)
+  contactName             String?
+  contactPhone            String?
+  paymentTerms            String?
+  rating                  Decimal?       @db.Decimal(3, 2)
+  blacklisted             Boolean        @default(false)
+  blacklistReason         String?
+  source                  String?
+  createdBy               String?
+  createdAt               DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt               DateTime       @updatedAt @db.Timestamptz(3)
+
+  capabilities      SupplierCapability[]
+  credentials       SupplierCredential[]
+  inquiryRecipients InquiryRecipient[]
+  quotes            Quote[]
+  evaluations       SupplierEvaluation[]
+  verifications     Verification[]
+  costSheets        CostSheet[]
+
+  @@index([name])
+  @@index([regionCode, status])
+  @@index([blacklisted])
+}
+
+model SupplierCapability {
+  id           String    @id @default(cuid())
+  supplierId   String
+  supplier     Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  categoryId   String
+  category     Category  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  specText     String?   @db.Text
+  regions      String[]
+  capacity     Decimal?  @db.Decimal(18, 4)
+  capacityUnit String?   @db.VarChar(32)
+  moq          Decimal?  @db.Decimal(18, 4)
+  leadDays     Int?
+  validFrom    DateTime? @db.Timestamptz(3)
+  validTo      DateTime? @db.Timestamptz(3)
+  remark       String?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([supplierId])
+  @@index([categoryId])
+}
+
+model SupplierCredential {
+  id         String           @id @default(cuid())
+  supplierId String
+  supplier   Supplier         @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  type       CredentialType
+  fileId     String?
+  number     String?
+  issuedAt   DateTime?        @db.Timestamptz(3)
+  expiresAt  DateTime?        @db.Timestamptz(3)
+  status     CredentialStatus @default(PENDING)
+  verifiedBy String?
+  verifiedAt DateTime?        @db.Timestamptz(3)
+  remark     String?
+  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@index([supplierId, type])
+  @@index([expiresAt])
+}
+
+// ============================================================
+// 询价与报价
+// ============================================================
+
+model Inquiry {
+  id        String        @id @default(cuid())
+  caseId    String
+  case      BidCase       @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  packageId String?
+  package   Package?      @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  round     Int           @default(1)
+  subject   String
+  content   String?       @db.Text
+  status    InquiryStatus @default(DRAFT)
+  sentAt    DateTime?     @db.Timestamptz(3)
+  dueAt     DateTime?     @db.Timestamptz(3)
+  createdBy String?
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+
+  recipients InquiryRecipient[]
+
+  @@index([caseId, round])
+}
+
+model InquiryRecipient {
+  id             String          @id @default(cuid())
+  inquiryId      String
+  inquiry        Inquiry         @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  supplierId     String
+  supplier       Supplier        @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  channel        Channel         @default(WECOM)
+  status         RecipientStatus @default(PENDING)
+  sentAt         DateTime?       @db.Timestamptz(3)
+  repliedAt      DateTime?       @db.Timestamptz(3)
+  reminderCount  Int             @default(0)
+  lastReminderAt DateTime?       @db.Timestamptz(3)
+  note           String?
+  quoteId        String?         @unique
+  quote          Quote?          @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@unique([inquiryId, supplierId])
+  @@index([supplierId, status])
+  @@index([status, sentAt])
+}
+
+model Quote {
+  id              String      @id @default(cuid())
+  caseId          String
+  case            BidCase     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  supplierId      String
+  supplier        Supplier    @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  status          QuoteStatus @default(DRAFT)
+  currency        String      @default("CNY") @db.VarChar(8)
+  taxIncluded     Boolean     @default(false)
+  freightIncluded Boolean     @default(false)
+  validUntil      DateTime?   @db.Timestamptz(3)
+  paymentTerms    String?
+  deliveryDays    Int?
+  totalAmount     Decimal?    @db.Decimal(18, 2)
+  rawFileId       String?
+  normalizedAt    DateTime?   @db.Timestamptz(3)
+  enteredBy       String?
+  createdAt       DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime    @updatedAt @db.Timestamptz(3)
+
+  items     QuoteItem[]
+  recipient InquiryRecipient?
+
+  @@index([caseId, supplierId])
+  @@index([caseId, status])
+}
+
+model QuoteItem {
+  id                  String          @id @default(cuid())
+  quoteId             String
+  quote               Quote           @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  requirementLineId   String
+  requirementLine     RequirementLine @relation(fields: [requirementLineId], references: [id], onDelete: Restrict)
+  alternativeNo       Int             @default(1)
+  description         String?
+  unit                String          @db.VarChar(32)
+  quantity            Decimal         @db.Decimal(18, 4)
+  unitPrice           Decimal         @db.Decimal(18, 4)
+  taxRate             Decimal         @default(0) @db.Decimal(5, 4)
+  freightUnit         Decimal?        @db.Decimal(18, 4)
+  normalizedUnitPrice Decimal?        @db.Decimal(18, 4)
+  normalizedTotal     Decimal?        @db.Decimal(18, 2)
+  moq                 Decimal?        @db.Decimal(18, 4)
+  leadDays            Int?
+  remark              String?
+  createdAt           DateTime        @default(now()) @db.Timestamptz(3)
+
+  verificationItems VerificationItem[]
+
+  @@unique([quoteId, requirementLineId, alternativeNo])
+  @@index([requirementLineId])
+}
+
+// ============================================================
+// 核实与成本
+// ============================================================
+
+model CostSheet {
+  id            String          @id @default(cuid())
+  caseId        String
+  case          BidCase         @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  version       Int
+  status        CostSheetStatus @default(DRAFT)
+  supplierId    String?
+  supplier      Supplier?       @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  currency      String          @default("CNY") @db.VarChar(8)
+  goodsAmount   Decimal         @default(0) @db.Decimal(18, 2)
+  freightAmount Decimal         @default(0) @db.Decimal(18, 2)
+  taxAmount     Decimal         @default(0) @db.Decimal(18, 2)
+  otherAmount   Decimal         @default(0) @db.Decimal(18, 2)
+  landedCost    Decimal         @default(0) @db.Decimal(18, 2)
+  targetPrice   Decimal?        @db.Decimal(18, 2)
+  marginRate    Decimal?        @db.Decimal(6, 4)
+  remark        String?
+  signedBy      String?
+  signedAt      DateTime?       @db.Timestamptz(3)
+  createdBy     String?
+  createdAt     DateTime        @default(now()) @db.Timestamptz(3)
+
+  items CostItem[]
+
+  @@unique([caseId, version])
+  @@index([caseId, status])
+}
+
+model CostItem {
+  id          String    @id @default(cuid())
+  costSheetId String
+  costSheet   CostSheet @relation(fields: [costSheetId], references: [id], onDelete: Cascade)
+  type        CostType
+  description String
+  amount      Decimal   @db.Decimal(18, 2)
+  remark      String?
+  sort        Int       @default(0)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([costSheetId, sort])
+}
+
+model Verification {
+  id         String             @id @default(cuid())
+  caseId     String
+  case       BidCase            @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  supplierId String
+  supplier   Supplier           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  status     VerificationStatus @default(PENDING)
+  conclusion String?            @db.Text
+  verifiedBy String?
+  verifiedAt DateTime?          @db.Timestamptz(3)
+  createdAt  DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime           @updatedAt @db.Timestamptz(3)
+
+  items VerificationItem[]
+
+  @@index([caseId, supplierId])
+}
+
+model VerificationItem {
+  id                String             @id @default(cuid())
+  verificationId    String
+  verification      Verification       @relation(fields: [verificationId], references: [id], onDelete: Cascade)
+  requirementLineId String
+  requirementLine   RequirementLine    @relation(fields: [requirementLineId], references: [id], onDelete: Restrict)
+  quoteItemId       String?
+  quoteItem         QuoteItem?         @relation(fields: [quoteItemId], references: [id], onDelete: SetNull)
+  expected          String?            @db.Text
+  actual            String?            @db.Text
+  diff              String?            @db.Text
+  result            VerificationResult @default(MATCH)
+  remark            String?
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@index([verificationId])
+}
+
+// ============================================================
+// 投标文件与递交
+// ============================================================
+
+model BidDocument {
+  id        String   @id @default(cuid())
+  caseId    String
+  case      BidCase  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  type      DocType
+  name      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  versions BidDocumentVersion[]
+
+  @@index([caseId, type])
+}
+
+model BidDocumentVersion {
+  id          String      @id @default(cuid())
+  documentId  String
+  document    BidDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  version     Int
+  fileId      String
+  sha256      String      @db.VarChar(64)
+  status      DocStatus   @default(DRAFT)
+  generatedBy String?
+  generatedAt DateTime    @default(now()) @db.Timestamptz(3)
+  reviewedBy  String?
+  reviewedAt  DateTime?   @db.Timestamptz(3)
+  approvedBy  String?
+  approvedAt  DateTime?   @db.Timestamptz(3)
+  remark      String?
+
+  submissions Submission[]
+
+  @@unique([documentId, version])
+}
+
+model Submission {
+  id                String             @id @default(cuid())
+  caseId            String
+  case              BidCase            @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  documentVersionId String
+  documentVersion   BidDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  submittedAt       DateTime           @default(now()) @db.Timestamptz(3)
+  accountName       String?
+  amount            Decimal?           @db.Decimal(18, 2)
+  operatorId        String?
+  receiptFileId     String?
+  status            SubmissionStatus   @default(SUBMITTED)
+  note              String?
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+
+  @@index([caseId, submittedAt])
+}
+
+/// 推荐评分快照：谁在什么规则下推荐了谁
+model SupplierEvaluation {
+  id           String   @id @default(cuid())
+  caseId       String
+  case         BidCase  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  supplierId   String
+  supplier     Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  scores       Json
+  totalScore   Decimal  @db.Decimal(6, 2)
+  rank         Int?
+  recommended  Boolean  @default(false)
+  selected     Boolean  @default(false)
+  reason       String?  @db.Text
+  calculatedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([caseId, supplierId])
+  @@index([caseId, totalScore])
+}
+
+// ============================================================
+// 规则、模板、知识库
+// ============================================================
+
+model MarkupRule {
+  id         String    @id @default(cuid())
+  name       String
+  categoryId String?
+  category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  regionCode String?   @db.VarChar(32)
+  minAmount  Decimal?  @db.Decimal(18, 2)
+  maxAmount  Decimal?  @db.Decimal(18, 2)
+  rate       Decimal   @db.Decimal(5, 4)
+  minRate    Decimal?  @db.Decimal(5, 4)
+  maxRate    Decimal?  @db.Decimal(5, 4)
+  priority   Int       @default(100)
+  enabled    Boolean   @default(true)
+  remark     String?
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([categoryId, regionCode, enabled, priority])
+}
+
+model DocumentTemplate {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  type      DocType
+  fileId    String
+  version   Int      @default(1)
+  enabled   Boolean  @default(true)
+  remark    String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
+/// 打法卡：地区 × 品类 → 投标策略（P1）
+model StrategyCard {
+  id         String    @id @default(cuid())
+  regionCode String?   @db.VarChar(32)
+  categoryId String?
+  category   Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  title      String
+  content    String    @db.Text
+  tags       String[]
+  enabled    Boolean   @default(true)
+  createdBy  String?
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([regionCode, categoryId, enabled])
+}
+
+/// 历史价格库（P1）
+model PriceHistory {
+  id           String    @id @default(cuid())
+  categoryId   String?
+  category     Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  regionCode   String?   @db.VarChar(32)
+  projectName  String?
+  purchaser    String?
+  budgetAmount Decimal?  @db.Decimal(18, 2)
+  winningPrice Decimal?  @db.Decimal(18, 2)
+  bidDate      DateTime? @db.Timestamptz(3)
+  source       String?
+  createdBy    String?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([categoryId, regionCode, bidDate])
+}
+
+// ============================================================
+// 任务、时间线、审计、AI
+// ============================================================
+
+model Task {
+  id           String     @id @default(cuid())
+  type         TaskType
+  title        String
+  description  String?    @db.Text
+  status       TaskStatus @default(OPEN)
+  priority     Int        @default(3)
+  assigneeRole UserRole?
+  assigneeId   String?
+  caseId       String?
+  objectType   String?    @db.VarChar(32)
+  objectId     String?
+  dueAt        DateTime?  @db.Timestamptz(3)
+  slaHours     Int?
+  escalatedAt  DateTime?  @db.Timestamptz(3)
+  completedAt  DateTime?  @db.Timestamptz(3)
+  completedBy  String?
+  metadata     Json?
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+
+  @@index([assigneeId, status, dueAt])
+  @@index([caseId, status])
+  @@index([status, dueAt])
+}
+
+/// 业务时间线：给业务看，长期保留
+model CaseEvent {
+  id         BigInt   @id @default(autoincrement())
+  caseId     String
+  case       BidCase  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  eventType  String   @db.VarChar(48)
+  actorId    String?
+  actorName  String?
+  summary    String
+  payload    Json?
+  occurredAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([caseId, occurredAt])
+}
+
+/// 审计日志：只追加，不提供更新/删除
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  requestId   String?  @db.VarChar(64)
+  userId      String?
+  userName    String?
+  role        String?  @db.VarChar(24)
+  action      String   @db.VarChar(64)
+  objectType  String   @db.VarChar(32)
+  objectId    String   @db.VarChar(64)
+  beforeJson  Json?
+  afterJson   Json?
+  diffSummary String?  @db.Text
+  result      String   @default("success") @db.VarChar(16)
+  failReason  String?  @db.Text
+  ip          String?  @db.VarChar(64)
+  channel     Channel  @default(WEB)
+  aiRunId     BigInt?
+  occurredAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([objectType, objectId, occurredAt])
+  @@index([userId, occurredAt])
+  @@index([action, occurredAt])
+}
+
+/// AI 调用留痕
+model AiRun {
+  id            BigInt      @id @default(autoincrement())
+  taskType      AiTaskType
+  model         String      @db.VarChar(64)
+  promptVersion String      @db.VarChar(32)
+  inputHash     String?     @db.VarChar(64)
+  inputRef      String?     @db.Text
+  outputJson    Json?
+  confidence    Decimal?    @db.Decimal(5, 4)
+  latencyMs     Int?
+  costUsd       Decimal?    @db.Decimal(10, 6)
+  status        AiRunStatus @default(SUCCESS)
+  error         String?     @db.Text
+  objectType    String?     @db.VarChar(32)
+  objectId      String?     @db.VarChar(64)
+  createdBy     String?
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([taskType, createdAt])
+  @@index([objectType, objectId])
+}
+
+/// 门禁强制放行记录
+model GateOverride {
+  id         String   @id @default(cuid())
+  caseId     String
+  gateKey    String   @db.VarChar(48)
+  fromStatus String   @db.VarChar(32)
+  toStatus   String   @db.VarChar(32)
+  reason     String   @db.Text
+  approvedBy String
+  approvedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([caseId, gateKey])
+}
+
+/// 全局参数：门禁阈值、推荐权重、加成区间等
+model SystemSetting {
+  key         String   @id @db.VarChar(64)
+  value       Json
+  description String?
+  updatedBy   String?
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+}
+
+// ============================================================
+// 附件（多态）
+// ============================================================
+
+model Attachment {
+  id         String          @id @default(cuid())
+  ownerType  AttachmentOwner
+  ownerId    String
+  filename   String
+  mimeType   String?
+  sizeBytes  BigInt?
+  bucket     String
+  objectKey  String
+  sha256     String?         @db.VarChar(64)
+  uploadedBy String?
+  createdAt  DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@index([ownerType, ownerId])
+  @@index([sha256])
+}

@@ -1,0 +1,1172 @@
+/**
+ * Demo 数据层公共类型（前后端共用）。
+ * 约定：
+ * - 主键在 DTO 里统一转成十进制字符串，方便直接用于 URL / JSON；
+ * - 金额统一 number（元），只用于展示，计算在服务端；
+ * - 时间统一 ISO 字符串（UTC），展示时前端转 Asia/Shanghai。
+ */
+
+export type ActionResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; code?: string };
+
+export interface ListResult<T> {
+  items: T[];
+  total: number;
+}
+
+/** 商机阶段（与 docs/demo-contracts.md 第 6 节一致） */
+export type Stage =
+  | "NEW"
+  | "SHORTLISTED"
+  | "SOURCING"
+  | "QUOTED"
+  | "SUPPLIER_SELECTED"
+  | "VERIFIED"
+  | "PRICED"
+  | "DOC_READY"
+  | "SUBMITTED"
+  | "WON"
+  | "LOST"
+  | "ABANDONED"
+  | "FAILED";
+
+/** 标讯是否已立项（存于 parsedJson.notice.status，不新增列） */
+export type NoticeStatus =
+  | "NEW"
+  | "PROJECT_PENDING"
+  | "PROJECT_CREATED"
+  | "PROJECT_REJECTED"
+  | "IGNORED";
+
+/** 用户角色 */
+export type Role = "BIDDER" | "SOURCING" | "BID_LEAD" | "MANAGER" | "ADMIN";
+
+/** 报价状态 */
+export type QuoteStatus = "DRAFT" | "RECEIVED" | "NORMALIZED" | "INVALID";
+
+/** 标讯分类结果 */
+export type Classification = "SIMPLE" | "COMPLEX" | "UNKNOWN";
+
+export type BizType = "OPPORTUNITY" | "SUPPLIER" | "QUOTE" | "USER" | "SKILL" | "SYSTEM";
+
+// ------------------------------------------------------------
+// 标讯解析结果（opportunity.parsed_json）
+// ------------------------------------------------------------
+
+export interface ParsedFields {
+  projectLocation?: string | null;
+  product?: string | null;
+  specification?: string | null;
+  unit?: string | null;
+  quantity?: number | null;
+  batch?: string | null;
+  delivery?: string | null;
+  acceptance?: string | null;
+  payment?: string | null;
+}
+
+/** 需求行：存于 parsedJson.requirements，由 updateRequirements 维护 */
+export interface RequirementLine {
+  lineNo: number;
+  name: string;
+  spec: string;
+  unit: string;
+  qty: number;
+  unitPrice?: number | null;
+  amount?: number | null;
+  leadDays?: number | null;
+  remark?: string | null;
+}
+
+/** updateRequirements 入参：允许只传部分字段，服务端补齐并重算金额 */
+export interface RequirementDraft {
+  lineNo?: number;
+  name?: string;
+  spec?: string;
+  unit?: string;
+  qty?: number;
+  unitPrice?: number | null;
+  amount?: number | null;
+  leadDays?: number | null;
+  remark?: string | null;
+}
+
+/** 标讯侧演示状态，存于 parsedJson.notice */
+export interface ParsedNoticeMeta {
+  status?: NoticeStatus;
+  caseNo?: string | null;
+  previousProjectCode?: string | null;
+  convertedAt?: string | null;
+  convertedBy?: string | null;
+  rejectedReason?: string | null;
+}
+
+export interface ParsedNotice {
+  classification: Classification;
+  classificationReason?: string;
+  confidence?: number;
+  /** 人工/AI 筛选结论；缺省时按分类与置信度推导 */
+  aiScreening?: "PASSED" | "FAILED";
+  model?: string;
+  parsedAt?: string;
+  fields: ParsedFields;
+  missing: string[];
+  requirements?: RequirementLine[];
+  notice?: ParsedNoticeMeta;
+}
+
+/** opportunity.files / bid_files 元素 */
+export interface DemoFile {
+  name: string;
+  type: "TENDER" | "QUOTE" | "BID_DOC" | "TEMPLATE" | "OTHER";
+  path: string;
+  size: number;
+}
+
+/** supplier.categories 元素 */
+export interface SupplierCategory {
+  code: string;
+  name: string;
+}
+
+/** supplier.photos 元素：实体证明照片 */
+export interface SupplierPhoto {
+  name: string;
+  path: string;
+  size: number;
+}
+
+/** supplier.qualifications 元素 */
+export interface SupplierQualification {
+  type: string;
+  file_path?: string | null;
+  number?: string | null;
+  expires_at?: string | null;
+  verified_at?: string | null;
+}
+
+// ------------------------------------------------------------
+// 列表 / 详情 DTO
+// ------------------------------------------------------------
+
+export interface NoticeListItem {
+  id: string;
+  externalId: string | null;
+  title: string;
+  projectCode: string | null;
+  /** 采集源 code：ccgp / ggzy / gd_zfcg ... */
+  source: string;
+  /** 采集源展示名：中国政府采购网 / 全国公共资源交易平台 ... */
+  sourceLabel: string;
+  purchaser: string | null;
+  agency: string | null;
+  regionCode: string | null;
+  regionName: string | null;
+  categoryCode: string | null;
+  categoryName: string | null;
+  budgetAmount: number | null;
+  bidDeadline: string | null;
+  /** 距截止剩余天数，已截止为负数 */
+  daysLeft: number | null;
+  stage: Stage;
+  stageLabel: string;
+  noticeStatus: NoticeStatus;
+  classification: Classification | null;
+  confidence: number | null;
+  aiScreening: "PASSED" | "FAILED";
+  isCore: boolean;
+  hasFiles: boolean;
+  updatedAt: string;
+}
+
+export interface NoticeDetail extends NoticeListItem {
+  sourceUrl: string | null;
+  publishAt: string | null;
+  signupDeadline: string | null;
+  openAt: string | null;
+  depositRequired: boolean | null;
+  caRequired: boolean | null;
+  files: DemoFile[];
+  parsed: ParsedNotice | null;
+  aiMissing: string[];
+  requirements: RequirementLine[];
+  rawText: string | null;
+  parseModel: string | null;
+  parsedAt: string | null;
+  /** 立项后与标讯是同一条记录，这里回填同一个 id，前端可直接跳转 */
+  opportunityId: string | null;
+  caseNo: string | null;
+  ownerId: string | null;
+  ownerName: string | null;
+  quoteCount: number;
+  createdAt: string;
+}
+
+export interface SelectedQuoteBrief {
+  id: string;
+  quoteNo: string | null;
+  supplierId: string;
+  supplierName: string;
+  finalCost: number;
+  leadDays: number | null;
+}
+
+// ------------------------------------------------------------
+// 成本卡 / 报价文件 / 合规自检 DTO
+// ------------------------------------------------------------
+
+/** getCost / saveCost 返回：金额均为元，计算在服务端完成。 */
+export interface CostSheet {
+  opportunityId: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  quoteId: string | null;
+  goodsCost: number;
+  freightCost: number;
+  taxCost: number;
+  otherCost: number;
+  /** 货值 + 运费 + 税费 + 其他 */
+  landedCost: number;
+  /** 目标毛利率 0 ~ 0.9 */
+  targetMargin: number;
+  /** landedCost / (1 - targetMargin)，保留 2 位 */
+  suggestedPrice: number;
+  signedAt: string | null;
+  signedBy: string | null;
+  /** 是否已落库；false 表示由选中报价临时推算，提交核价前需先保存 */
+  persisted: boolean;
+  /** 待审批的最终核价单 ID；有值时成本卡只读 */
+  pendingApprovalId: string | null;
+}
+
+/** 合规自检单项 */
+export interface ComplianceItem {
+  key: string;
+  label: string;
+  pass: boolean;
+  hint?: string;
+}
+
+/** getDocuments 返回：文件 + 自检结果 */
+export interface DocumentState {
+  files: DemoFile[];
+  compliance: ComplianceItem[];
+  passed: boolean;
+}
+
+
+export interface OpportunityDetail {
+  id: string;
+  title: string;
+  /** 立项后为 BID-YYYYMMDD-0001，未立项为标讯业务编号 */
+  projectCode: string | null;
+  caseNo: string | null;
+  externalId: string | null;
+  source: string;
+  purchaser: string | null;
+  agency: string | null;
+  regionCode: string | null;
+  regionName: string | null;
+  categoryCode: string | null;
+  categoryName: string | null;
+  budgetAmount: number | null;
+  bidDeadline: string | null;
+  daysLeft: number | null;
+  publishAt: string | null;
+  stage: Stage;
+  stageLabel: string;
+  noticeStatus: NoticeStatus;
+  classification: Classification | null;
+  confidence: number | null;
+  files: DemoFile[];
+  parsed: ParsedNotice | null;
+  requirements: RequirementLine[];
+  ownerId: string | null;
+  ownerName: string | null;
+  nextDueAt: string | null;
+  selectedQuoteId: string | null;
+  selectedQuote: SelectedQuoteBrief | null;
+  bidPrice: number | null;
+  /** 报价总数 / 有效报价数（RECEIVED + NORMALIZED） */
+  quoteCount: number;
+  validQuoteCount: number;
+  remark: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ------------------------------------------------------------
+// 日志 DTO
+// ------------------------------------------------------------
+
+export interface LogItem {
+  id: string;
+  userId: string | null;
+  userName: string | null;
+  action: string;
+  bizType: BizType | string;
+  bizId: string | null;
+  summary: string | null;
+  /** 已 parse 的快照，便于前端直接渲染 */
+  before: unknown;
+  after: unknown;
+  /** 原始 JSON 字符串，便于排查 */
+  beforeJson: string | null;
+  afterJson: string | null;
+  createdAt: string;
+}
+
+// ------------------------------------------------------------
+// 供应商匹配 DTO（matchSuppliers 返回元素）
+// ------------------------------------------------------------
+
+export interface SupplierMatch {
+  supplierId: string;
+  supplierCode: string | null;
+  name: string;
+  /** 品类名称列表，已从 supplier.categories 解析 */
+  categories: string[];
+  /** 覆盖地区码列表，已从 supplier.regions 解析 */
+  regions: string[];
+  /** 脱敏手机号 / 座机：020****0001 */
+  contactPhoneMasked: string | null;
+  rating: number | null;
+  quoteCount: number;
+  dealCount: number;
+  /** 0-100，规则算出，越大越匹配 */
+  matchScore: number;
+  /** 中文匹配理由，如「品类匹配：劳保用品」「覆盖广州」 */
+  reasons: string[];
+  /** 中文缺失项，如「不覆盖深圳」「资质已过期」 */
+  missing: string[];
+  blacklisted: boolean;
+  credentialExpired: boolean;
+}
+
+// ------------------------------------------------------------
+// 供应商管理 DTO（/suppliers 列表 + 新增/编辑弹窗）
+// ------------------------------------------------------------
+
+/** 供应商类型 */
+export type SupplierType = "MANUFACTURER" | "TRADER" | "AGENT" | "OTHER";
+
+/** 供应商状态 */
+export type SupplierStatus = "ACTIVE" | "INACTIVE" | "BLACKLISTED";
+
+/** listSuppliers 返回元素 */
+export interface SupplierListItem {
+  id: string;
+  supplierCode: string | null;
+  name: string;
+  shortName: string | null;
+  supplierType: SupplierType;
+  regionCode: string | null;
+  regionName: string | null;
+  contactName: string | null;
+  contactPhone: string | null;
+  /** 自由文本：微信号、微信昵称、绑定手机等 */
+  wechat: string | null;
+  /** 实体证明照片，最多 10 张 */
+  photos: SupplierPhoto[];
+  /** supplier.categories 解析结果 */
+  categories: SupplierCategory[];
+  /** supplier.regions 解析结果（地区码） */
+  regions: string[];
+  quoteCount: number;
+  dealCount: number;
+  rating: number | null;
+  blacklisted: boolean;
+  status: SupplierStatus;
+  remark: string | null;
+  /** 有资质记录且任一条 expires_at 已过期 */
+  credentialExpired: boolean;
+}
+
+/** getSupplier 返回：列表字段 + 详情字段 */
+export interface SupplierDetail extends SupplierListItem {
+  creditCode: string | null;
+  address: string | null;
+  paymentTerms: string | null;
+  capacity: number | null;
+  moq: number | null;
+  qualifications: SupplierQualification[];
+  createdAt: string;
+}
+
+// ------------------------------------------------------------
+// 报价 DTO（listQuotes 返回元素）
+// ------------------------------------------------------------
+
+/** 报价行项目：对前端输出的驼峰形状 */
+export interface QuoteItem {
+  name: string;
+  spec: string;
+  qty: number;
+  unitPrice: number;
+  amount: number;
+}
+
+export interface QuoteRecommendationItem extends QuoteSummary {
+  score: number;
+  reasons: string[];
+  recommended: boolean;
+}
+
+export type QuoteAdviceSource = "AI" | "RULE";
+
+export interface QuoteAdviceItem {
+  quoteId: string;
+  /** AI 对该报价的判断：优势、适用场景 */
+  reason: string;
+  /** 风险或需要确认的点 */
+  risk: string | null;
+}
+
+export interface QuoteAdvice {
+  opportunityId: string;
+  recommendedQuoteId: string | null;
+  summary: string;
+  items: QuoteAdviceItem[];
+  source: QuoteAdviceSource;
+  model: string | null;
+  generatedAt: string;
+}
+
+export interface GenerateQuoteAdviceInput {
+  opportunityId: IdInput;
+  actorId?: IdInput;
+}
+
+export interface QuoteSummary {
+  id: string;
+  quoteNo: string | null;
+  supplierId: string;
+  supplierName: string;
+  /** 含税含运落地成本，比价只看这个 */
+  finalCost: number;
+  goodsCost: number;
+  freightCost: number;
+  taxCost: number;
+  otherCost: number;
+  leadDays: number | null;
+  validUntil: string | null;
+  status: QuoteStatus;
+  isSelected: boolean;
+  items: QuoteItem[];
+}
+
+/** upsertQuote 的报价行入参：兼容驼峰与种子数据的下划线命名 */
+export interface QuoteItemInput {
+  lineNo?: number;
+  line_no?: number;
+  name: string;
+  spec?: string | null;
+  unit?: string | null;
+  qty?: number;
+  unitPrice?: number;
+  unit_price?: number;
+  amount?: number;
+  leadDays?: number;
+  lead_days?: number;
+}
+
+// ------------------------------------------------------------
+// 询价沟通清单（AI 生成）
+// ------------------------------------------------------------
+
+export type InquiryChecklistPriority = "HIGH" | "MEDIUM" | "LOW";
+export type InquiryChecklistSource = "AI" | "RULE";
+
+export interface InquiryChecklistItem {
+  id: string;
+  /** 确认维度：规格型号 / 数量单位 / 交付 / 验收 / 价格税费 / 包装运输 / 质保售后 / 资质文件 */
+  category: string;
+  title: string;
+  /** 为什么需要确认、未确认的风险 */
+  detail: string;
+  /** 可直接复制发给供应商的询问话术 */
+  question: string;
+  priority: InquiryChecklistPriority;
+}
+
+export interface InquiryChecklist {
+  opportunityId: string;
+  summary: string | null;
+  items: InquiryChecklistItem[];
+  source: InquiryChecklistSource;
+  model: string | null;
+  generatedAt: string;
+}
+
+export interface GenerateInquiryChecklistInput {
+  opportunityId: IdInput;
+  actorId?: IdInput;
+}
+
+// ------------------------------------------------------------
+// Action 入参
+// ------------------------------------------------------------
+
+export type IdInput = string | number | bigint;
+
+export interface ListNoticesParams {
+  keyword?: string | null;
+  /** 2 位省前缀或 6 位地区码（440000 / 44） */
+  region?: string | null;
+  /** 数据来源 code：ccgp / ggzy / gd_zfcg / crccep / crecgec / daqihui / demo */
+  source?: string | null;
+  stage?: Stage | "ALL" | null;
+  /** AI 分类：SIMPLE / COMPLEX / UNKNOWN */
+  classification?: Classification | "ALL" | null;
+  /** 截止状态：ACTIVE（默认，未截止）/ EXPIRED / ALL */
+  deadline?: NoticeDeadlineFilter | null;
+  page?: number | null;
+  pageSize?: number | null;
+}
+
+export type NoticeDeadlineFilter = "ACTIVE" | "EXPIRED" | "ALL";
+
+/** 标讯详情人工编辑入参：只传需要修改的字段 */
+/** AI执行列表项：从入围到文件就绪，且投标截止未过 */
+export interface ActiveBidListItem {
+  id: string;
+  title: string;
+  projectCode: string | null;
+  externalId: string | null;
+  purchaser: string | null;
+  regionCode: string | null;
+  regionName: string | null;
+  stage: Stage;
+  stageLabel: string;
+  bidDeadline: string;
+  daysLeft: number;
+  ownerName: string | null;
+  quoteCount: number;
+  validQuoteCount: number;
+  selectedSupplierName: string | null;
+  bidPrice: number | null;
+  updatedAt: string;
+}
+
+export type BidHistoryStatus =
+  | "SUBMITTED"
+  | "WON"
+  | "LOST"
+  | "EXPIRED"
+  | "ABANDONED"
+  | "FAILED";
+
+export type BidReviewOutcome = "SUCCESS" | "FAILED" | "EXCEPTION";
+
+export interface BidReviewSummary {
+  outcome: BidReviewOutcome;
+  summary: string | null;
+  reviewedByName: string | null;
+  updatedAt: string;
+}
+
+export interface BidHistoryItem {
+  id: string;
+  title: string;
+  projectCode: string | null;
+  externalId: string | null;
+  purchaser: string | null;
+  regionCode: string | null;
+  regionName: string | null;
+  stage: Stage;
+  stageLabel: string;
+  historyStatus: BidHistoryStatus;
+  bidDeadline: string;
+  ownerName: string | null;
+  selectedSupplierName: string | null;
+  bidPrice: number | null;
+  review: BidReviewSummary | null;
+  updatedAt: string;
+}
+
+export type BidHistoryFilter = "ALL" | "COMPLETED" | BidHistoryStatus;
+
+export interface ListBidHistoryParams {
+  keyword?: string | null;
+  status?: BidHistoryFilter | null;
+  page?: number | null;
+  pageSize?: number | null;
+}
+
+export type CrawlRunStatus = "RUNNING" | "SUCCESS" | "PARTIAL" | "FAILED" | "STOPPED";
+
+export interface CrawlRunItem {
+  noticeId: string | null;
+  externalId: string | null;
+  title: string;
+  sourceUrl?: string | null;
+}
+
+export interface CrawlRunListItem {
+  id: string;
+  source: string;
+  sourceLabel: string;
+  startedAt: string;
+  finishedAt: string | null;
+  durationSeconds: number | null;
+  status: CrawlRunStatus;
+  scannedCount: number;
+  newCount: number;
+  errorMessage: string | null;
+  items: CrawlRunItem[];
+  createdAt: string;
+}
+
+export type CrawlerLoginMode = "PUBLIC" | "PASSWORD" | "SESSION";
+
+export interface CrawlerConfig {
+  source: string;
+  baseUrl: string;
+  loginMode: CrawlerLoginMode;
+  account: string | null;
+  password: string | null;
+  enabled: boolean;
+  scheduleEnabled: boolean;
+  intervalMinutes: number;
+  dailyStart: string | null;
+  dailyEnd: string | null;
+  maxItemsPerRun: number;
+  retryLimit: number;
+  note: string | null;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  updatedAt: string;
+}
+
+export interface SaveCrawlerConfigInput {
+  source: string;
+  baseUrl?: string | null;
+  loginMode: CrawlerLoginMode;
+  account?: string | null;
+  password?: string | null;
+  enabled: boolean;
+  scheduleEnabled: boolean;
+  intervalMinutes: number;
+  dailyStart?: string | null;
+  dailyEnd?: string | null;
+  maxItemsPerRun: number;
+  retryLimit: number;
+  note?: string | null;
+  actorId?: IdInput;
+}
+
+export interface OrgDailyStatPoint {
+  /** YYYY-MM-DD（上海时区） */
+  date: string;
+  bids: number;
+  quotes: number;
+  followed: number;
+}
+
+export interface OrgDailyStats {
+  days: number;
+  points: OrgDailyStatPoint[];
+  totals: { bids: number; quotes: number; followed: number };
+  today: OrgDailyStatPoint;
+  /** 每日爬虫新增，按来源拆分；counts 与 points 一一对应 */
+  crawlSources: Array<{
+    source: string;
+    label: string;
+    counts: number[];
+  }>;
+}
+
+export interface PersonalDailyPoint {
+  date: string;
+  followed: number;
+  bids: number;
+  quotes: number;
+}
+
+export interface PersonalUserStat {
+  userId: string;
+  name: string;
+  role: string;
+  points: PersonalDailyPoint[];
+  totals: { followed: number; bids: number; quotes: number };
+}
+
+export interface PersonalDailyStats {
+  days: number;
+  userCount: number;
+  totals: { followed: number; bids: number; quotes: number };
+  perCapita: { followed: number; bids: number; quotes: number };
+  users: PersonalUserStat[];
+}
+
+/** 案件维度：单个案件的阶段耗时（单位：小时，null 表示尚未到达 / 无样本） */
+export interface CaseStageDuration {
+  /** 立项审核：PROJECT_CREATE 审批等待 */
+  projectReview: number | null;
+  /** 核价审核：FINAL_PRICE 审批等待 */
+  priceReview: number | null;
+  /** 审核合计：立项审核 + 核价审核 */
+  review: number | null;
+  /** 待询价：立项通过 → 进入询价中 */
+  waiting: number | null;
+  /** 询价：进入询价中 → 收到报价 */
+  inquiry: number | null;
+  /** 报价定商：收到报价 → 选定供应商 */
+  quote: number | null;
+  /** 核实定价：选定供应商 → 已定价（含核价审批） */
+  verifyPrice: number | null;
+  /** 文件准备：已定价 → 文件就绪 */
+  docPrep: number | null;
+  /** 投标递交：文件就绪 → 已投标 */
+  bid: number | null;
+  /** 总周期：立项提交 → 已投标 */
+  total: number | null;
+}
+
+export interface CaseStageRow {
+  opportunityId: string;
+  title: string;
+  ownerName: string | null;
+  stage: string;
+  stageLabel: string;
+  /** 是否已投标 / 已进入终态 */
+  completed: boolean;
+  /** 当前阶段已停留小时数；已结束时为 null */
+  currentStageHours: number | null;
+  /** 当前阶段进入时间（ISO） */
+  currentStageSince: string | null;
+  projectSubmittedAt: string | null;
+  submittedAt: string | null;
+  durations: CaseStageDuration;
+}
+
+export interface CaseStageAverage {
+  key: string;
+  label: string;
+  hours: number | null;
+  sampleCount: number;
+}
+
+export interface CaseDimensionStats {
+  caseCount: number;
+  completedCount: number;
+  /** 四个重点指标的平均值（小时） */
+  averages: {
+    inquiry: number | null;
+    quote: number | null;
+    review: number | null;
+    bid: number | null;
+    total: number | null;
+  };
+  /** 各阶段平均耗时，用于瓶颈分析 */
+  stageAverages: CaseStageAverage[];
+  /** 当前停留最久的进行中案件 */
+  stuckCases: Array<{
+    opportunityId: string;
+    title: string;
+    stageLabel: string;
+    hours: number;
+  }>;
+  cases: CaseStageRow[];
+}
+
+export interface BigScreenStageCount {
+  stage: Stage;
+  label: string;
+  count: number;
+  /** 占全部在途项目的百分比 */
+  percent: number;
+}
+
+export interface BigScreenBidItem {
+  id: string;
+  title: string;
+  projectCode: string | null;
+  purchaser: string | null;
+  regionName: string | null;
+  stage: Stage;
+  stageLabel: string;
+  /** ISO 字符串；无截止时间时为空字符串 */
+  bidDeadline: string;
+  /** 剩余自然日；无截止时间时为 null，负数表示已逾期 */
+  daysLeft: number | null;
+  overdue: boolean;
+  ownerName: string | null;
+  quoteCount: number;
+  validQuoteCount: number;
+}
+
+export interface BigScreenStats {
+  total: number;
+  activeCount: number;
+  submittedCount: number;
+  overdueCount: number;
+  dueSoonCount: number;
+  validQuoteTotal: number;
+  stages: BigScreenStageCount[];
+  bids: BigScreenBidItem[];
+  generatedAt: string;
+}
+
+export interface ListCrawlRunsParams {
+  actorId: IdInput;
+  source?: string | null;
+  status?: CrawlRunStatus | "ALL" | null;
+  page?: number | null;
+  pageSize?: number | null;
+}
+
+export interface UserListItem {
+  id: string;
+  username: string;
+  displayName: string;
+  role: string;
+  status: number;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ListUsersParams {
+  actorId: IdInput;
+  keyword?: string | null;
+  role?: string | null;
+  status?: "ALL" | "ACTIVE" | "DISABLED" | null;
+  page?: number | null;
+  pageSize?: number | null;
+}
+
+export interface CreateUserInput {
+  actorId: IdInput;
+  username: string;
+  displayName: string;
+  role: string;
+  password: string;
+  status?: number;
+}
+
+export interface UpdateUserInput {
+  actorId: IdInput;
+  id: IdInput;
+  username?: string;
+  displayName?: string;
+  role?: string;
+  status?: number;
+}
+
+export interface ResetPasswordInput {
+  actorId: IdInput;
+  id: IdInput;
+  password: string;
+}
+
+export interface DeleteUserInput {
+  actorId: IdInput;
+  id: IdInput;
+}
+
+export interface ListActiveBidsParams {
+  keyword?: string | null;
+  stage?: Stage | "ALL" | null;
+  page?: number | null;
+  pageSize?: number | null;
+}
+
+export interface UpdateNoticeInput {
+  id: IdInput;
+  title?: string;
+  projectCode?: string | null;
+  purchaser?: string | null;
+  agency?: string | null;
+  regionCode?: string | null;
+  budgetAmount?: number | null;
+  publishAt?: string | null;
+  signupDeadline?: string | null;
+  bidDeadline?: string | null;
+  openAt?: string | null;
+  depositRequired?: boolean | null;
+  caRequired?: boolean | null;
+  categoryCode?: string | null;
+  classification?: Classification;
+  classificationReason?: string | null;
+  fields?: Partial<ParsedFields>;
+  missing?: string[];
+  requirements?: RequirementDraft[];
+  actorId?: IdInput;
+}
+
+/** writeLog 入参：所有写操作都要落一条 operation_log */
+export interface LogEntryInput {
+  userId?: IdInput | null;
+  userName?: string | null;
+  action: string;
+  bizType: BizType;
+  bizId?: IdInput | null;
+  summary?: string | null;
+  before?: unknown;
+  after?: unknown;
+  ip?: string | null;
+  userAgent?: string | null;
+}
+
+export interface Actor {
+  id: string | null;
+  name: string;
+}
+
+/** createCaseFromNotice 返回 */
+export interface CreateCaseResult {
+  /** PENDING：已提交投标负责人审批；APPROVED：已存在项目 */
+  status: "PENDING" | "APPROVED";
+  approvalId?: string;
+  opportunityId?: string;
+  caseNo?: string;
+  created?: boolean;
+}
+
+export type ApprovalType = "PROJECT_CREATE" | "FINAL_PRICE";
+export type ApprovalStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+export interface ApprovalListItem {
+  id: string;
+  opportunityId: string;
+  type: ApprovalType;
+  status: ApprovalStatus;
+  title: string;
+  purchaser: string | null;
+  requestedByName: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  payload: unknown;
+}
+
+export interface ListApprovalsParams {
+  actorId: IdInput;
+  type?: ApprovalType | "ALL" | null;
+  status?: ApprovalStatus | "ALL" | null;
+  page?: number | null;
+  pageSize?: number | null;
+}
+
+export interface ListLogsParams {
+  bizType?: BizType | string | null;
+  bizId?: IdInput | null;
+  userId?: IdInput | null;
+  action?: string | null;
+  keyword?: string | null;
+  page?: number | null;
+  pageSize?: number | null;
+}
+
+// ------------------------------------------------------------
+// 供应商管理 Action 入参 / 出参
+// ------------------------------------------------------------
+
+export interface ListSuppliersParams {
+  /** 匹配 name / shortName / supplierCode / contactName */
+  keyword?: string | null;
+  status?: SupplierStatus | "ALL" | null;
+  page?: number | null;
+  pageSize?: number | null;
+}
+
+/** createSupplier / updateSupplier 入参主体 */
+export interface SupplierInput {
+  name: string;
+  shortName?: string | null;
+  supplierType: SupplierType;
+  creditCode?: string | null;
+  regionCode?: string | null;
+  address?: string | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  wechat?: string | null;
+  photos?: SupplierPhoto[];
+  categories: SupplierCategory[];
+  regions: string[];
+  capacity?: number | null;
+  moq?: number | null;
+  paymentTerms?: string | null;
+  quoteCount?: number | null;
+  dealCount?: number | null;
+  rating?: number | null;
+  remark?: string | null;
+}
+
+/** updateSupplier({ id, ...input }) */
+export interface SupplierInputWithId extends SupplierInput {
+  id: IdInput;
+  actorId?: IdInput;
+}
+
+export interface SetSupplierBlacklistInput {
+  id: IdInput;
+  blacklisted: boolean;
+  /** 非空时追加到 remark（保留历史） */
+  reason?: string | null;
+  actorId?: IdInput;
+}
+
+export interface DeleteSupplierInput {
+  id: IdInput;
+  actorId?: IdInput;
+}
+
+/** listSuppliers 返回 */
+export type ListSuppliersResult = ListResult<SupplierListItem>;
+
+/** createSupplier 返回（编号可用 getSupplier 回查） */
+export interface CreateSupplierResult {
+  id: string;
+}
+
+/** updateSupplier 返回 */
+export interface UpdateSupplierResult {
+  id: string;
+}
+
+/** setSupplierBlacklist 返回 */
+export interface SetSupplierBlacklistResult {
+  id: string;
+  blacklisted: boolean;
+  status: SupplierStatus;
+}
+
+/** deleteSupplier 返回 */
+export interface DeleteSupplierResult {
+  id: string;
+}
+
+// ------------------------------------------------------------
+// 匹配 / 询价 / 报价 Action 入参与出参
+// ------------------------------------------------------------
+
+export interface MatchSuppliersInput {
+  opportunityId: IdInput;
+  actorId?: IdInput;
+}
+
+export interface CreateInquiryInput {
+  opportunityId: IdInput;
+  supplierIds: IdInput[];
+  reason?: string | null;
+  actorId?: IdInput;
+}
+
+export interface ListQuotesInput {
+  opportunityId: IdInput;
+}
+
+export interface UpsertQuoteInput {
+  opportunityId: IdInput;
+  supplierId: IdInput;
+  goodsCost: number;
+  freightCost: number;
+  taxCost: number;
+  otherCost: number;
+  leadDays?: number | null;
+  validUntil?: string | Date | null;
+  paymentTerms?: string | null;
+  items?: QuoteItemInput[] | null;
+  status?: QuoteStatus | null;
+  /** 询价轮次，默认 1 */
+  round?: number | null;
+  actorId?: IdInput;
+}
+
+export interface SelectQuoteInput {
+  opportunityId: IdInput;
+  quoteId: IdInput;
+  reason?: string | null;
+  actorId?: IdInput;
+}
+
+export interface TransitionInput {
+  opportunityId: IdInput;
+  to: Stage;
+  reason?: string | null;
+  actorId?: IdInput;
+}
+
+export interface AdvanceToSourcingInput {
+  opportunityId: IdInput;
+  actorId?: IdInput;
+}
+
+// ------------------------------------------------------------
+// 成本卡 / 报价文件 Action 入参与出参
+// ------------------------------------------------------------
+
+export interface GetCostInput {
+  opportunityId: IdInput;
+  actorId?: IdInput;
+}
+
+export interface SaveCostInput {
+  opportunityId: IdInput;
+  goodsCost: number;
+  freightCost: number;
+  taxCost: number;
+  otherCost: number;
+  /** 0 ~ 0.9 */
+  targetMargin: number;
+  actorId?: IdInput;
+}
+
+export interface SignCostInput {
+  opportunityId: IdInput;
+  actorId?: IdInput;
+}
+
+export interface SignCostResult {
+  stage: Stage;
+  /** 签署时间 ISO 字符串 */
+  signedAt: string;
+}
+
+export interface GenerateDocumentInput {
+  opportunityId: IdInput;
+  actorId?: IdInput;
+}
+
+export interface GenerateDocumentResult {
+  fileUrl: string;
+  fileName: string;
+  generatedAt: string;
+}
+
+export interface RunComplianceInput {
+  opportunityId: IdInput;
+}
+
+export interface RunComplianceResult {
+  items: ComplianceItem[];
+  passed: boolean;
+}
+
+export interface GetDocumentsInput {
+  opportunityId: IdInput;
+}
+
+/** getDocuments 出参：files + compliance + passed */
+export type GetDocumentsResult = DocumentState;
+
+export interface CreateInquiryResult {
+  inquiryCount: number;
+  stage: Stage;
+}
+
+export interface SelectQuoteResult {
+  stage: Stage;
+  selectedQuoteId: string;
+}
+
+export interface UpsertQuoteResult {
+  quoteId: string;
+}
+
+export interface TransitionResult {
+  stage: Stage;
+}

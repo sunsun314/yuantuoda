@@ -1,0 +1,463 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button, buttonClass } from "@/components/button";
+import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { EmptyState } from "@/components/empty-state";
+import { ErrorState } from "@/components/error-state";
+import { InquiryChecklistPanel } from "@/components/inquiry-checklist";
+import { formatDate } from "@/components/format";
+import { Money } from "@/components/money";
+import { readDemoUser } from "@/components/demo-user";
+import { QuoteEntryDialog } from "@/components/quote-entry-dialog";
+import {
+  fetchSupplierOptions,
+  listQuotes,
+  toQuoteSummary,
+  type SupplierOption,
+} from "@/components/quote-data";
+import { isEffectiveQuote, type QuoteSummary } from "@/components/quote-types";
+import { StatusTag } from "@/components/status-tag";
+import { useToast } from "@/components/toast";
+import { Tooltip } from "@/components/tooltip";
+import { getOpportunity } from "@/lib/actions/opportunity";
+import { startQuoteRecommendation } from "@/lib/actions/quote";
+import { isModuleUnlocked, moduleLockHint } from "@/lib/flow";
+
+/** 定商门禁：有效报价 ≥ 3 家 */
+const MIN_EFFECTIVE_QUOTES = 3;
+
+function moneyText(value: number): string {
+  return new Intl.NumberFormat("zh-CN", {
+    style: "currency",
+    currency: "CNY",
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+function quoteLabel(quote: QuoteSummary): string {
+  return quote.quoteNo ? `${quote.quoteNo}（${quote.supplierName}）` : quote.supplierName;
+}
+
+export default function QuotesPage() {
+  const params = useParams<{ id: string }>();
+  const id = Array.isArray(params?.id) ? params.id[0] : (params?.id ?? "");
+  const router = useRouter();
+  const { show } = useToast();
+
+  const [quotes, setQuotes] = useState<QuoteSummary[] | null>(null);
+  const [stage, setStage] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
+  const [dialog, setDialog] = useState<{
+    open: boolean;
+    initial: QuoteSummary | null;
+  }>({ open: false, initial: null });
+  const [entering, setEntering] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+
+    const quotesTask = listQuotes({ opportunityId: id });
+    const opportunityTask = getOpportunity({ id }).catch(() => null);
+
+    Promise.all([quotesTask, opportunityTask])
+      .then(([quotesResult, opportunityResult]) => {
+        if (!alive) return;
+
+        if (quotesResult.ok) {
+          setQuotes(
+            quotesResult.data
+              .map(toQuoteSummary)
+              .sort((a, b) => {
+                const aDraft = a.status === "DRAFT" ? 1 : 0;
+                const bDraft = b.status === "DRAFT" ? 1 : 0;
+                if (aDraft !== bDraft) return aDraft - bDraft;
+                return a.finalCost - b.finalCost;
+              }),
+          );
+        } else {
+          setQuotes(null);
+          setError(quotesResult.error);
+        }
+
+        if (opportunityResult && opportunityResult.ok) {
+          setStage(opportunityResult.data.stage);
+        }
+      })
+      .catch(() => {
+        if (alive) {
+          setQuotes(null);
+          setError("报价加载失败，请稍后重试");
+        }
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, [id, reloadToken]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchSupplierOptions().then((result) => {
+      if (alive && result.ok) setSuppliers(result.data);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const rows = useMemo(() => quotes ?? [], [quotes]);
+  const validCount = rows.filter((quote) => isEffectiveQuote(quote.status)).length;
+  const selectedQuote = rows.find((quote) => quote.isSelected) ?? null;
+  const effectiveRows = rows.filter((quote) => isEffectiveQuote(quote.status));
+  const lowestCost =
+    effectiveRows.length > 0
+      ? Math.min(...effectiveRows.map((quote) => quote.finalCost))
+      : null;
+  const quotedSupplierIds = new Set(rows.map((quote) => quote.supplierId));
+  const unquotedSuppliers = suppliers.filter(
+    (supplier) => !quotedSupplierIds.has(supplier.id),
+  );
+  const enoughQuotes = validCount >= MIN_EFFECTIVE_QUOTES;
+  const quoteEditable =
+    stage === null || stage === "SOURCING" || stage === "QUOTED";
+  const costUnlocked = isModuleUnlocked("cost", {
+    stage: stage ?? "SOURCING",
+    validQuoteCount: validCount,
+  });
+  const canEnterCost =
+    costUnlocked || (stage === "SOURCING" && enoughQuotes);
+
+  const reload = useCallback(() => setReloadToken((token) => token + 1), []);
+
+  const openCreateDialog = useCallback(() => {
+    if (unquotedSuppliers.length === 0) {
+      show(
+        suppliers.length === 0
+          ? "没有可用供应商，请先在供应商管理中添加"
+          : "所有候选供应商都已发送询价，请直接在记录上录入",
+        "error",
+      );
+      return;
+    }
+    setDialog({ open: true, initial: null });
+  }, [show, suppliers.length, unquotedSuppliers.length]);
+
+  const openEditDialog = useCallback((quote: QuoteSummary) => {
+    if (quote.isSelected) {
+      show("已选定的报价不能直接修改，请先重新定商", "error");
+      return;
+    }
+    setDialog({ open: true, initial: quote });
+  }, [show]);
+
+  const closeDialog = useCallback(() => {
+    setDialog({ open: false, initial: null });
+  }, []);
+
+  const handleQuoteSaved = useCallback(() => {
+    closeDialog();
+    reload();
+    router.refresh();
+  }, [closeDialog, reload, router]);
+
+  const handleEnterCost = useCallback(async () => {
+    setEntering(true);
+    try {
+      const user = readDemoUser();
+      const result = await startQuoteRecommendation({
+        opportunityId: id,
+        actorId: user?.id,
+      });
+      if (result.ok) {
+        router.push(`/opportunities/${id}/cost`);
+      } else {
+        show(result.error, "error");
+      }
+    } catch {
+      show("进入报价推荐失败，请稍后重试", "error");
+    } finally {
+      setEntering(false);
+    }
+  }, [id, router, show]);
+
+  const columns: DataTableColumn<QuoteSummary>[] = [
+    {
+      key: "supplier",
+      header: "供应商",
+      width: "min-w-[150px]",
+      render: (quote) => (
+        <div className="min-w-0">
+          <div className="truncate text-[13px] font-medium text-ink" title={quote.supplierName}>
+            {quote.supplierName}
+          </div>
+          {quote.isSelected ? (
+            <div className="mt-0.5 text-[11px] font-medium text-status-ok">已选定</div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: "quoteNo",
+      header: "报价单号",
+      width: "min-w-[80px]",
+      render: (quote) => (
+        <span className="tabular-nums text-[12px] text-ink-muted">{quote.quoteNo ?? "—"}</span>
+      ),
+    },
+    {
+      key: "costs",
+      header: "成本构成",
+      width: "min-w-[150px]",
+      render: (quote) =>
+        quote.status === "DRAFT" ? (
+          <span className="text-[12px] text-ink-faint">待录入</span>
+        ) : (
+          <div className="space-y-0.5 text-[11px] leading-4 text-ink-muted">
+            <div className="flex justify-between gap-2">
+              <span>货值</span>
+              <Money value={quote.goodsCost} className="text-[11px] text-ink" />
+            </div>
+            <div className="flex justify-between gap-2">
+              <span>运费 / 税费</span>
+              <span className="tabular-nums text-ink">
+                {moneyText(quote.freightCost)} / {moneyText(quote.taxCost)}
+              </span>
+            </div>
+            {quote.otherCost ? (
+              <div className="flex justify-between gap-2">
+                <span>其他</span>
+                <Money value={quote.otherCost} className="text-[11px] text-ink" />
+              </div>
+            ) : null}
+          </div>
+        ),
+    },
+    {
+      key: "finalCost",
+      header: "落地成本",
+      align: "right",
+      width: "min-w-[110px]",
+      className: "bg-surface/40",
+      render: (quote) => {
+        if (quote.status === "DRAFT") {
+          return <span className="text-[12px] text-ink-faint">待录入</span>;
+        }
+        const isLowest = lowestCost !== null && quote.finalCost === lowestCost;
+        return (
+          <span className="inline-flex items-center justify-end gap-1.5">
+            <Money
+              value={quote.finalCost}
+              className={
+                isLowest ? "text-[13px] font-semibold text-status-ok" : "text-[13px] font-semibold text-ink"
+              }
+            />
+            {isLowest ? (
+              <span className="rounded bg-status-ok/10 px-1 py-0.5 text-[11px] leading-4 text-status-ok">
+                最低
+              </span>
+            ) : null}
+          </span>
+        );
+      },
+    },
+    {
+      key: "leadDays",
+      header: "交期",
+      width: "min-w-[60px]",
+      render: (quote) => (
+        <span className="tabular-nums text-[12px] text-ink">
+          {quote.leadDays === null ? "—" : `${quote.leadDays} 天`}
+        </span>
+      ),
+    },
+    {
+      key: "validUntil",
+      header: "有效期",
+      width: "min-w-[85px]",
+      render: (quote) => (
+        <span className="tabular-nums text-[12px] text-ink-muted">{formatDate(quote.validUntil)}</span>
+      ),
+    },
+    {
+      key: "status",
+      header: "状态",
+      width: "min-w-[80px]",
+      render: (quote) => <StatusTag kind="quote" value={quote.isSelected ? "SELECTED" : quote.status} />,
+    },
+    {
+      key: "actions",
+      header: "操作",
+      align: "right",
+      width: "min-w-[80px]",
+      render: (quote) =>
+        quote.isSelected ? (
+          <span className="text-[12px] font-medium text-status-ok">已选定</span>
+        ) : (
+          <Button size="sm" variant="secondary" onClick={() => openEditDialog(quote)}>
+            {quote.status === "DRAFT" ? "录入" : "编辑"}
+          </Button>
+        ),
+    },
+  ];
+
+  return (
+    <>
+      <section className="card mb-4 flex flex-wrap items-start justify-between gap-3 px-5 py-3.5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            {stage ? <StatusTag kind="stage" value={stage} /> : null}
+            <span className="text-[13px] font-medium text-ink">
+              有效报价 {validCount} 家
+              <span className="mx-1 text-ink-faint">/</span>
+              <span className="text-[12px] font-normal text-ink-muted">
+                至少 {MIN_EFFECTIVE_QUOTES} 家可定商
+              </span>
+            </span>
+            {enoughQuotes ? (
+              <span className="inline-flex h-6 items-center gap-1 rounded-md bg-status-ok/10 px-2 text-[12px] font-medium leading-none text-status-ok">
+                <span className="h-1.5 w-1.5 rounded-full bg-status-ok" />
+                可进入报价推荐
+              </span>
+            ) : (
+              <span className="inline-flex h-6 items-center gap-1 rounded-md bg-status-warn/10 px-2 text-[12px] font-medium leading-none text-status-warn">
+                <span className="h-1.5 w-1.5 rounded-full bg-status-warn" />
+                还差 {Math.max(MIN_EFFECTIVE_QUOTES - validCount, 0)} 家有效报价
+              </span>
+            )}
+          </div>
+          <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
+            比价口径：落地成本 = 货值 + 运费 + 税费 + 其他，按落地成本升序排列，最低价高亮；
+            有效报价指已收到且已完成归一化的报价。
+          </p>
+          {selectedQuote ? (
+            <p className="mt-1 text-[12px] leading-5 text-status-ok">
+              已选定 {selectedQuote.quoteNo ?? "—"} · {selectedQuote.supplierName} ·{" "}
+              {moneyText(selectedQuote.finalCost)}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="secondary" size="sm" onClick={reload} disabled={loading}>
+            刷新
+          </Button>
+          {quoteEditable ? (
+            <>
+              <Button variant="secondary" size="sm" onClick={openCreateDialog}>
+                录入报价
+              </Button>
+              <Link
+                href={`/opportunities/${id}/match`}
+                className={buttonClass({ variant: "secondary" })}
+              >
+                询价供应商
+              </Link>
+            </>
+          ) : null}
+          {canEnterCost ? (
+            <Button onClick={handleEnterCost} disabled={entering || loading}>
+              {entering ? "进入中…" : "下一步：报价推荐"}
+            </Button>
+          ) : (
+            <Tooltip
+              content={moduleLockHint("cost", {
+                stage: stage ?? "SOURCING",
+                validQuoteCount: validCount,
+              })}
+            >
+              <span className="inline-flex">
+                <Button disabled>下一步：报价推荐</Button>
+              </span>
+            </Tooltip>
+          )}
+        </div>
+      </section>
+
+      <InquiryChecklistPanel opportunityId={id} compact />
+
+      {error ? (
+        <div className="card">
+          <ErrorState
+            title="报价加载失败"
+            description={error}
+            action={
+              <>
+                <Button variant="secondary" onClick={reload}>
+                  重试
+                </Button>
+                <Link href={`/opportunities/${id}`} className={buttonClass({ variant: "ghost" })}>
+                  返回商机详情
+                </Link>
+              </>
+            }
+          />
+        </div>
+      ) : !loading && rows.length === 0 ? (
+        <div className="card">
+          <EmptyState
+            title="还没有报价，先标记已发送询价"
+            description="在供应商匹配页选中候选供应商并点击「已发送询价」，收到 ≥ 3 家有效报价后即可在比价表中选定供应商。"
+            action={
+              <>
+                <Link href={`/opportunities/${id}/match`} className={buttonClass()}>
+                  去匹配供应商
+                </Link>
+                <Button variant="secondary" onClick={reload}>
+                  刷新
+                </Button>
+              </>
+            }
+          />
+        </div>
+      ) : (
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(quote) => quote.id}
+          loading={loading}
+          loadingRows={3}
+          rowClassName={(quote) => (quote.isSelected ? "bg-brand-soft/50" : undefined)}
+          empty={
+            <EmptyState
+              title="还没有报价，先标记已发送询价"
+              description="在供应商匹配页标记「已发送询价」后，报价会以落地成本口径汇总到这里。"
+              action={
+                <Link href={`/opportunities/${id}/match`} className={buttonClass()}>
+                  去匹配供应商
+                </Link>
+              }
+            />
+          }
+        />
+      )}
+
+      {!loading && !error && rows.length > 0 ? (
+        <p className="mt-3 text-[12px] leading-5 text-ink-muted">
+          定商后阶段推进为「已定商」，可在商机详情查看选定结果；如需更换供应商，需在正式版中先取消选定。
+        </p>
+      ) : null}
+
+      {dialog.open ? (
+        <QuoteEntryDialog
+          mode={dialog.initial ? "edit" : "create"}
+          opportunityId={id}
+          initial={dialog.initial}
+          suppliers={dialog.initial ? suppliers : unquotedSuppliers}
+          onClose={closeDialog}
+          onSaved={handleQuoteSaved}
+        />
+      ) : null}
+    </>
+  );
+}

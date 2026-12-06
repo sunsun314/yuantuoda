@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    @apply bg-surface text-ink text-base antialiased;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  }
+
+  a {
+    @apply text-inherit no-underline;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-card border border-line bg-white shadow-card;
+  }
+
+  .input {
+    @apply h-9 w-full rounded-md border border-line bg-white px-3 text-table text-ink
+      placeholder:text-ink-faint focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/10;
+  }
+
+  .select {
+    @apply h-9 rounded-md border border-line bg-white pl-3 pr-8 text-table text-ink
+      focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/10;
+  }
+
+  .link {
+    @apply text-brand underline-offset-2 hover:text-brand-dark hover:underline;
+  }
+}

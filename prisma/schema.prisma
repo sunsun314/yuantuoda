@@ -1,0 +1,443 @@
+// BidOps 团队协同数据模型（MySQL 版）
+//
+// 部署目标：阿里云 ECS 自建 MySQL + ECS 数据盘文件存储。
+// 说明：
+// 1) JSON 字段仍以 String 存 JSON 文本，长文本统一使用 @db.LongText / @db.Text；
+// 2) 被索引/唯一的短字段保留 VARCHAR（Prisma 默认 191），避免 MySQL 索引长度问题；
+// 3) 金额使用 Decimal，计算只在服务端做；
+// 4) 时间统一 DateTime（UTC），展示时转 Asia/Shanghai；
+// 5) 主键使用 Int 自增。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// 1. 用户
+// ============================================================
+
+model User {
+  id           Int       @id @default(autoincrement())
+  username     String    @unique
+  passwordHash String    @map("password_hash")
+  displayName  String    @map("display_name")
+  /// BIDDER / SOURCING / MANAGER / ADMIN
+  role         String    @default("BIDDER")
+  /// 1 启用，0 停用
+  status       Int       @default(1)
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  opportunities Opportunity[]
+  quotes        SupplierQuote[]
+
+  @@index([role, status])
+  @@map("sys_user")
+}
+
+// ============================================================
+// 2. 商机（标讯进来后原地立项，一条记录既是标讯也是投标项目）
+// ============================================================
+
+model Opportunity {
+  id              Int       @id @default(autoincrement())
+  title           String    @db.Text
+  projectCode     String?   @map("project_code")
+  /// 采集源：demo（演示数据统一标记）
+  source          String
+  sourceUrl       String?   @map("source_url") @db.Text
+  /// 平台侧公告 ID / 演示业务编号（DEMO-001、BG-001 ...）
+  externalId      String?   @map("external_id")
+  purchaser       String?   @db.Text
+  agency          String?   @db.Text
+  regionCode      String?   @map("region_code")
+  budgetAmount    Decimal?  @map("budget_amount")
+  publishAt       DateTime? @map("publish_at")
+  signupDeadline  DateTime? @map("signup_deadline")
+  bidDeadline     DateTime? @map("bid_deadline")
+  openAt          DateTime? @map("open_at")
+  depositRequired Boolean?  @map("deposit_required")
+  caRequired      Boolean?  @map("ca_required")
+  categoryCode    String?   @map("category_code")
+
+  /// 演示核心标讯，列表置顶
+  isCore      Boolean @default(false) @map("is_core")
+  /// NEW / SHORTLISTED / SOURCING / QUOTED / SUPPLIER_SELECTED / VERIFIED /
+  /// PRICED / DOC_READY / SUBMITTED / WON / LOST / ABANDONED / FAILED
+  stage       String  @default("NEW")
+
+  ownerId   Int?      @map("owner_id")
+  nextDueAt DateTime? @map("next_due_at")
+
+  /// JSON 字符串：[{name,type,path,size}]
+  files                 String    @default(dbgenerated("('[]')")) @db.LongText
+  rawText               String?   @map("raw_text") @db.LongText
+  /// JSON 字符串：{classification,classificationReason,confidence,fields,missing,...}
+  parsedJson            String?   @map("parsed_json") @db.LongText
+  parsedAt              DateTime? @map("parsed_at")
+  parseModel            String?   @map("parse_model")
+  parseConfidence       Decimal?  @map("parse_confidence")
+  /// JSON 字符串：string[]
+  aiMissing             String?   @map("ai_missing") @db.LongText
+  /// JSON 字符串：询价沟通清单 {summary,items,source,model,generatedAt}
+  inquiryChecklistJson  String?   @map("inquiry_checklist_json") @db.LongText
+  inquiryChecklistAt    DateTime? @map("inquiry_checklist_at")
+  inquiryChecklistModel String?   @map("inquiry_checklist_model")
+  /// JSON 字符串：AI 报价建议 {recommendedQuoteId,summary,items,source,model,generatedAt}
+  quoteAdviceJson       String?   @map("quote_advice_json") @db.LongText
+  quoteAdviceAt         DateTime? @map("quote_advice_at")
+  quoteAdviceModel      String?   @map("quote_advice_model")
+
+  selectedQuoteId Int?      @map("selected_quote_id")
+  bidPrice        Decimal?  @map("bid_price")
+  /// JSON 字符串：成本卡 {goodsCost,freightCost,taxCost,otherCost,landedCost,targetMargin,suggestedPrice,signedAt,signedBy}
+  costJson        String?   @map("cost_json") @db.Text
+  /// JSON 字符串：[{name,type,path,size}]
+  bidFiles        String    @default(dbgenerated("('[]')")) @map("bid_files") @db.LongText
+  /// WON / LOST / ABANDONED / FAILED
+  bidResult       String?   @map("bid_result")
+  bidAt           DateTime? @map("bid_at")
+
+  remark    String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  owner       User?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  quotes      SupplierQuote[]
+  aiParseJobs AiParseJob[]
+  approvals   Approval[]
+  review      BidReview?
+
+  @@unique([source, externalId])
+  @@index([isCore, bidDeadline])
+  @@index([stage, bidDeadline])
+  @@index([ownerId, stage])
+  @@index([projectCode])
+  @@map("opportunity")
+}
+
+// ============================================================
+// 3. 供应商
+// ============================================================
+
+model Supplier {
+  id           Int     @id @default(autoincrement())
+  /// 演示业务编号 SUP-001 ~ SUP-010
+  supplierCode String? @unique @map("supplier_code")
+  name         String
+  shortName    String? @map("short_name") @db.Text
+  /// MANUFACTURER / TRADER / AGENT / OTHER
+  supplierType String  @default("TRADER") @map("supplier_type")
+  creditCode   String? @map("credit_code") @db.Text
+  regionCode   String? @map("region_code")
+  address      String? @db.Text
+  contactName  String? @map("contact_name") @db.Text
+  contactPhone String? @map("contact_phone") @db.Text
+  /// 自由文本：微信号、微信昵称、绑定手机等，不格式化
+  wechat       String? @db.Text
+
+  /// JSON 字符串：[{code,name}]
+  categories String @default(dbgenerated("('[]')")) @db.LongText
+  /// JSON 字符串：["440100","440300"]
+  regions    String @default(dbgenerated("('[]')")) @db.LongText
+
+  capacity     Decimal? @map("capacity")
+  moq          Decimal?
+  paymentTerms String?  @map("payment_terms") @db.Text
+
+  /// JSON 字符串：[{type,file_path,number,expires_at,verified_at}]
+  qualifications String @default(dbgenerated("('[]')")) @db.LongText
+
+  /// JSON 字符串：[{name,path,size}] 实体证明照片，最多 10 张
+  photos String @default(dbgenerated("('[]')")) @db.LongText
+
+  quoteCount  Int      @default(0) @map("quote_count")
+  dealCount   Int      @default(0) @map("deal_count")
+  rating      Decimal?
+  blacklisted Boolean  @default(false)
+  /// ACTIVE / INACTIVE / BLACKLISTED
+  status      String   @default("ACTIVE")
+  remark      String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+
+  quotes SupplierQuote[]
+
+  @@index([regionCode, status])
+  @@index([blacklisted])
+  @@index([name])
+  @@map("supplier")
+}
+
+// ============================================================
+// 4. 供应商报价
+// ============================================================
+
+model SupplierQuote {
+  id            Int     @id @default(autoincrement())
+  /// 演示业务编号 QUOTE-001 ~ QUOTE-003
+  quoteNo       String? @unique @map("quote_no")
+  opportunityId Int     @map("opportunity_id")
+  supplierId    Int     @map("supplier_id")
+  /// 支持多轮询价
+  round         Int     @default(1)
+
+  currency        String  @default("CNY")
+  taxIncluded     Boolean @default(false) @map("tax_included")
+  freightIncluded Boolean @default(false) @map("freight_included")
+
+  goodsCost   Decimal @default(0) @map("goods_cost")
+  freightCost Decimal @default(0) @map("freight_cost")
+  taxCost     Decimal @default(0) @map("tax_cost")
+  otherCost   Decimal @default(0) @map("other_cost")
+  /// 含税含运落地成本，比价只看这个
+  finalCost   Decimal @default(0) @map("final_cost")
+
+  /// JSON 字符串：[{line_no,name,spec,unit,qty,unit_price,amount,lead_days}]
+  items String @default(dbgenerated("('[]')")) @db.LongText
+
+  validUntil   DateTime? @map("valid_until")
+  leadDays     Int?      @map("lead_days")
+  paymentTerms String?   @map("payment_terms") @db.Text
+  rawFilePath  String?   @map("raw_file_path") @db.Text
+  /// DRAFT / RECEIVED / NORMALIZED / INVALID
+  status       String    @default("RECEIVED")
+
+  isSelected      Boolean   @default(false) @map("is_selected")
+  selectedAt      DateTime? @map("selected_at")
+  selectionReason String?   @map("selection_reason") @db.Text
+
+  enteredBy Int?     @map("entered_by")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  opportunity   Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  supplier      Supplier    @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  enteredByUser User?       @relation(fields: [enteredBy], references: [id], onDelete: SetNull)
+
+  @@unique([opportunityId, supplierId, round])
+  @@index([opportunityId, finalCost])
+  @@index([supplierId, createdAt])
+  @@map("supplier_quote")
+}
+
+// ============================================================
+// 爬虫运行记录
+// ============================================================
+
+model CrawlRun {
+  id           Int       @id @default(autoincrement())
+  /// 采集源 code：ccgp / ggzy / gd_zfcg
+  source       String
+  startedAt    DateTime  @map("started_at")
+  finishedAt   DateTime? @map("finished_at")
+  /// SUCCESS / PARTIAL / FAILED / STOPPED / RUNNING
+  status       String    @default("SUCCESS")
+  scannedCount Int       @default(0) @map("scanned_count")
+  newCount     Int       @default(0) @map("new_count")
+  /// JSON 字符串：[{noticeId,externalId,title}]
+  itemsJson    String    @default(dbgenerated("('[]')")) @map("items_json") @db.LongText
+  errorMessage String?   @map("error_message") @db.Text
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([startedAt])
+  @@index([source, startedAt])
+  @@map("crawl_run")
+}
+
+// ============================================================
+// 爬虫配置（基础信息 + 调度）
+// ============================================================
+
+model CrawlerConfig {
+  id              Int       @id @default(autoincrement())
+  /// 采集源 code：crecgec / crccep / daqihui
+  source          String    @unique
+  /// 平台地址
+  baseUrl         String?   @map("base_url") @db.Text
+  /// PUBLIC（公开接口）/ PASSWORD（账号密码）/ SESSION（人工登录会话）
+  loginMode       String    @default("PASSWORD") @map("login_mode")
+  account         String?   @db.Text
+  /// 演示环境明文保存；正式版应加密或走密钥管理
+  password        String?   @db.Text
+  enabled         Boolean   @default(true)
+  scheduleEnabled Boolean   @default(true) @map("schedule_enabled")
+  /// 调度间隔（分钟）
+  intervalMinutes Int       @default(30) @map("interval_minutes")
+  /// 每日运行时段，HH:mm；为空表示全天
+  dailyStart      String?   @map("daily_start")
+  dailyEnd        String?   @map("daily_end")
+  /// 每轮最多入库条数
+  maxItemsPerRun  Int       @default(3) @map("max_items_per_run")
+  /// 失败重试次数
+  retryLimit      Int       @default(1) @map("retry_limit")
+  note            String?   @db.Text
+  lastRunAt       DateTime? @map("last_run_at")
+  nextRunAt       DateTime? @map("next_run_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@map("crawler_config")
+}
+
+// ============================================================
+// 审批（立项 / 最终核价）
+// ============================================================
+
+model Approval {
+  id              Int       @id @default(autoincrement())
+  opportunityId   Int       @map("opportunity_id")
+  /// PROJECT_CREATE / FINAL_PRICE
+  type            String
+  /// PENDING / APPROVED / REJECTED
+  status          String    @default("PENDING")
+  requestedBy     Int?      @map("requested_by")
+  requestedByName String?   @map("requested_by_name")
+  /// JSON 快照：立项摘要 / 成本卡与建议报价
+  payloadJson     String?   @map("payload_json") @db.LongText
+  decisionNote    String?   @map("decision_note") @db.Text
+  decidedBy       Int?      @map("decided_by")
+  decidedByName   String?   @map("decided_by_name")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  decidedAt       DateTime? @map("decided_at")
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@index([type, status, createdAt])
+  @@index([opportunityId, type])
+  @@map("approval")
+}
+
+// ============================================================
+// 成交复盘：每个已结束项目一条
+// ============================================================
+
+model BidReview {
+  id              Int      @id @default(autoincrement())
+  opportunityId   Int      @unique @map("opportunity_id")
+  /// SUCCESS / FAILED / EXCEPTION
+  outcome         String
+  summary         String?  @db.Text
+  reviewedBy      Int?     @map("reviewed_by")
+  reviewedByName  String?  @map("reviewed_by_name")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at")
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@map("bid_review")
+}
+
+// ============================================================
+// 技能包：按类型独立管理 ZIP、版本与启用状态
+// ============================================================
+
+model SkillPackage {
+  id             Int       @id @default(autoincrement())
+  /// 幂等键：builtin:NOTICE_CLASSIFY / upload:<uuid>
+  packageKey     String    @unique @map("package_key")
+  /// NOTICE_CLASSIFY / SUPPLIER_MATCH / INQUIRY_CHECKLIST / QUOTE_ADVICE / DOCUMENT_GENERATE
+  type           String
+  name           String    @db.Text
+  version        String
+  description    String?   @db.Text
+  fileName       String    @map("file_name")
+  /// storage/skills/<type>/... 下的 ZIP；内置默认为空
+  filePath       String?   @map("file_path") @db.Text
+  fileSize       Int?      @map("file_size")
+  /// JSON 字符串：解析出的 manifest / frontmatter / 元数据
+  manifestJson   String?   @map("manifest_json") @db.LongText
+  /// JSON 字符串：[{name,size}]
+  filesJson      String?   @map("files_json") @db.LongText
+  isBuiltin      Boolean   @default(false) @map("is_builtin")
+  isActive       Boolean   @default(false) @map("is_active")
+  uploadedBy     Int?      @map("uploaded_by")
+  uploadedByName String?   @map("uploaded_by_name")
+  activatedAt    DateTime? @map("activated_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([type, isActive])
+  @@index([type, createdAt])
+  @@map("skill_package")
+}
+
+// ============================================================
+// AI 异步解析任务
+// ============================================================
+
+model AiParseJob {
+  id            Int       @id @default(autoincrement())
+  opportunityId Int       @map("opportunity_id")
+  /// PENDING / RUNNING / SUCCESS / FAILED / SKIPPED
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  error         String?   @db.Text
+  model         String?
+  promptVersion String?   @map("prompt_version")
+  startedAt     DateTime? @map("started_at")
+  finishedAt    DateTime? @map("finished_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@map("ai_parse_job")
+}
+
+model AiRun {
+  id            Int      @id @default(autoincrement())
+  taskType      String   @map("task_type")
+  model         String
+  promptVersion String   @map("prompt_version")
+  inputHash     String?  @map("input_hash")
+  inputRef      String?  @map("input_ref") @db.Text
+  outputJson    String?  @map("output_json") @db.LongText
+  confidence    Decimal?
+  latencyMs     Int?     @map("latency_ms")
+  costUsd       Decimal? @map("cost_usd")
+  status        String   @default("SUCCESS")
+  error         String?  @db.Text
+  objectType    String?  @map("object_type")
+  objectId      String?  @map("object_id")
+  createdBy     Int?     @map("created_by")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([taskType, createdAt])
+  @@index([objectType, objectId])
+  @@map("ai_run")
+}
+
+// ============================================================
+// 5. 操作日志（只追加）
+// ============================================================
+
+model OperationLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int?     @map("user_id")
+  /// 快照，用户改名后仍可追溯
+  userName   String?  @map("user_name")
+  /// notice.create_case / opportunity.update_requirements ...
+  action     String
+  /// OPPORTUNITY / SUPPLIER / QUOTE / USER
+  bizType    String   @map("biz_type")
+  bizId      Int?     @map("biz_id")
+  summary    String?  @db.Text
+  /// JSON 字符串快照
+  beforeJson String?  @map("before_json") @db.LongText
+  /// JSON 字符串快照
+  afterJson  String?  @map("after_json") @db.LongText
+  ip         String?
+  userAgent  String?  @map("user_agent") @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([bizType, bizId, createdAt])
+  @@index([userId, createdAt])
+  @@map("operation_log")
+}

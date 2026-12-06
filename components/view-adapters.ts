@@ -1,0 +1,225 @@
+/**
+ * 后端 DTO → 页面视图模型。
+ *
+ * 页面在 D1 阶段是按 components/mocks/types.ts 写的，
+ * 这里把 lib/types.ts 的 Action 返回值映射成同一套形状，
+ * 避免为了接真实数据去改 10 个页面的展示代码。
+ */
+
+import type {
+  LogItem as ApiLogItem,
+  NoticeDetail as ApiNoticeDetail,
+  NoticeListItem as ApiNoticeListItem,
+  OpportunityDetail as ApiOpportunityDetail,
+  ParsedNotice as ApiParsedNotice,
+  RequirementLine as ApiRequirementLine,
+} from "@/lib/types";
+import type {
+  DemoFile,
+  NoticeDetail as ViewNoticeDetail,
+  NoticeListItem as ViewNoticeListItem,
+  OperationLogItem,
+  OpportunityDetail as ViewOpportunityDetail,
+  ParsedJson,
+  RequirementLine as ViewRequirementLine,
+} from "@/components/mocks/types";
+
+const ACTION_LABELS: Record<string, string> = {
+  "notice.create_case": "立项",
+  "notice.ignore": "忽略标讯",
+  "notice.update": "人工修正标讯",
+  "notice.update_ai_status": "修改 AI 状态",
+  "notice.submit_project": "提交立项",
+  "approval.project_approved": "立项审批通过",
+  "approval.project_rejected": "立项审批驳回",
+  "cost.submit_approval": "提交核价",
+  "approval.price_approved": "最终核价通过",
+  "approval.price_corrected": "更正核价并通过",
+  "approval.price_rejected": "最终核价驳回",
+  "opportunity.update_requirements": "修改需求",
+  "opportunity.stage_change": "阶段流转",
+  "opportunity.parse": "标书解析",
+  "quote.create": "录入报价",
+  "quote.update": "修改报价",
+  "quote.select": "选定报价",
+  "quote.create_inquiry": "已发送询价",
+  "quote.advice": "生成报价建议",
+  "inquiry.checklist": "生成询价清单",
+  "bid.submit": "完成投标",
+  "crawler.config.update": "更新爬虫配置",
+  "crawl.crecgec": "采集公告",
+  "crawl.crccep": "采集公告",
+  "skill.upload": "上传 Skill 包",
+  "skill.activate": "启用 Skill",
+  "skill.reset_default": "恢复默认 Skill",
+  "cost.save": "保存成本卡",
+  "cost.sign": "签署成本卡",
+  "document.generate": "生成报价文件",
+  "document.generate_bid": "生成标书文件",
+  "document.compliance": "合规自检",
+  "bid.review": "成交复盘",
+  "supplier.create": "新增供应商",
+  "demo.seed": "初始化演示数据",
+  "demo.reset": "重置演示数据",
+};
+
+function text(value: unknown, fallback = ""): string {
+  return typeof value === "string" && value.trim() ? value : fallback;
+}
+
+function number(value: unknown, fallback = 0): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function toFieldRecord(
+  fields: ApiParsedNotice["fields"] | undefined,
+): Record<string, string> {
+  if (!fields) return {};
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === null || value === undefined || value === "") continue;
+    result[key] = String(value);
+  }
+  return result;
+}
+
+function toParsedJson(parsed: ApiParsedNotice | null): ParsedJson {
+  if (!parsed) {
+    return {
+      classification: "UNKNOWN",
+      classificationReason: "未解析",
+      confidence: 0,
+      fields: {},
+      missing: [],
+    };
+  }
+  return {
+    classification: parsed.classification,
+    classificationReason: text(parsed.classificationReason, "AI 未给出分类理由"),
+    confidence: number(parsed.confidence, 0),
+    fields: toFieldRecord(parsed.fields),
+    missing: parsed.missing ?? [],
+  };
+}
+
+function toFiles(files: DemoFile[] | undefined): DemoFile[] {
+  return (files ?? []).map((file) => ({
+    name: file.name,
+    type: file.type,
+    path: file.path,
+    size: number(file.size, 0),
+  }));
+}
+
+function requirementView(
+  line: ApiRequirementLine,
+  index: number,
+): ViewRequirementLine {
+  return {
+    lineNo: line.lineNo ?? index + 1,
+    name: line.name,
+    spec: line.spec,
+    unit: line.unit,
+    quantity: number(line.qty, 0),
+    remark: line.remark ?? undefined,
+  };
+}
+
+export function toNoticeListItem(item: ApiNoticeListItem): ViewNoticeListItem {
+  return {
+    id: item.id,
+    externalId: item.externalId ?? item.projectCode ?? item.id,
+    source: item.source,
+    sourceLabel: item.sourceLabel,
+    projectCode: item.projectCode ?? "",
+    title: item.title,
+    purchaser: item.purchaser ?? "—",
+    agency: item.agency ?? "—",
+    region: item.regionName ?? item.regionCode ?? "—",
+    regionCode: item.regionCode ?? "",
+    category: item.categoryName ?? item.categoryCode ?? "—",
+    categoryCode: item.categoryCode ?? "",
+    budgetAmount: item.budgetAmount == null ? null : Number(item.budgetAmount),
+    publishAt: item.updatedAt,
+    signupDeadline: "",
+    bidDeadline: item.bidDeadline ?? "",
+    stage: item.stage,
+    opportunityId: item.noticeStatus === "PROJECT_CREATED" ? item.id : "",
+    noticeStatus: item.noticeStatus,
+    classification: item.classification ?? null,
+    confidence: item.confidence ?? null,
+    aiScreening: item.aiScreening,
+    hasFiles: item.hasFiles,
+  };
+}
+
+export function toNoticeDetail(item: ApiNoticeDetail): ViewNoticeDetail {
+  return {
+    ...toNoticeListItem(item),
+    sourceUrl: item.sourceUrl ?? null,
+    publishAt: item.publishAt ?? item.updatedAt,
+    description: text(item.parsed?.classificationReason, "—"),
+    procurementMethod: "公开招标",
+    openAt: item.openAt ?? "",
+    depositRequired: item.depositRequired,
+    caRequired: item.caRequired,
+    requirements: (item.requirements ?? []).map(requirementView),
+    files: toFiles(item.files),
+    parsedJson: toParsedJson(item.parsed),
+    parsedAt: item.parsedAt ?? "",
+    parseModel: item.parseModel ?? "demo-precomputed",
+    rawText: item.rawText ?? "",
+  };
+}
+
+export function toOpportunityDetail(
+  item: ApiOpportunityDetail,
+): ViewOpportunityDetail {
+  return {
+    id: item.id,
+    externalId: item.externalId ?? item.projectCode ?? item.id,
+    projectCode: item.projectCode ?? "",
+    title: item.title,
+    purchaser: item.purchaser ?? "—",
+    agency: item.agency ?? "—",
+    region: item.regionName ?? item.regionCode ?? "—",
+    regionCode: item.regionCode ?? "",
+    category: item.categoryName ?? item.categoryCode ?? "—",
+    procurementMethod: "公开招标",
+    budgetAmount: item.budgetAmount == null ? null : Number(item.budgetAmount),
+    publishAt: item.publishAt ?? "",
+    bidDeadline: item.bidDeadline ?? "",
+    stage: item.stage,
+    owner: {
+      id: item.ownerId ?? "",
+      name: item.ownerName ?? "未分配",
+      role: "BIDDER",
+    },
+    nextDueAt: item.nextDueAt,
+    description: text(item.parsed?.classificationReason, "—"),
+    requirements: (item.requirements ?? []).map(requirementView),
+    parsedFields: toFieldRecord(item.parsed?.fields),
+    files: toFiles(item.files),
+  };
+}
+
+function toPlainObject(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+export function toLogItem(item: ApiLogItem): OperationLogItem {
+  return {
+    id: item.id,
+    createdAt: item.createdAt,
+    userName: item.userName ?? "系统",
+    action: item.action,
+    actionLabel: ACTION_LABELS[item.action] ?? item.action,
+    bizType: item.bizType,
+    bizId: item.bizId ?? "",
+    summary: item.summary ?? "—",
+    beforeJson: toPlainObject(item.before),
+    afterJson: toPlainObject(item.after),
+  };
+}

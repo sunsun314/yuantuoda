@@ -1,0 +1,41 @@
+node_modules/
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+
+# local team data (SQLite + shared files)
+data/
+prisma/dev.db
+prisma/dev.db-journal
+prisma/dev.db-wal
+prisma/dev.db-shm
+
+# internal business documents (public repo security)
+contracts/
+client-docs/
+
+# test
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# env
+.env
+.env.local
+.env.*.local
+
+.DS_Store
+
+# IDE / agent local state
+.idea/
+.opencode/
+
+# crawler runtime
+.data/
+public/demo/crecgec/
+
+# crawler downloads
+storage/

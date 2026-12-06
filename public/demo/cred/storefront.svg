@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+  <rect width="800" height="600" fill="#f8fafc" />
+  <rect x="40" y="40" width="720" height="520" rx="12" fill="#e2e8f0" />
+  <rect x="70" y="70" width="660" height="300" rx="8" fill="#cbd5e1" />
+  <path d="M70 370h660v190H70z" fill="#94a3b8" />
+  <path d="M150 370V230l120-70 120 70v140" fill="#64748b" opacity="0.55" />
+  <path d="M420 370V270h180v100" fill="#64748b" opacity="0.4" />
+  <circle cx="620" cy="150" r="36" fill="#f8fafc" opacity="0.8" />
+  <text x="400" y="470" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="30" font-weight="600" fill="#fff">店面门头照片</text>
+  <text x="400" y="510" text-anchor="middle" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="18" fill="#e2e8f0">演示门店 · 招牌与门头</text>
+</svg>

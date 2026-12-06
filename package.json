@@ -1,0 +1,51 @@
+{
+  "name": "bidops-demo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:init": "prisma db push",
+    "mysql:start": "bash scripts/dev-mysql.sh start",
+    "mysql:stop": "bash scripts/dev-mysql.sh stop",
+    "mysql:status": "bash scripts/dev-mysql.sh status",
+    "storage:migrate": "tsx scripts/storage-migrate.ts",
+    "demo:seed": "tsx scripts/seed.ts",
+    "demo:reset": "tsx scripts/reset.ts",
+    "crawler:login": "tsx --env-file=.env scripts/crawler/crecgec-login.ts",
+    "crawler:crecgec": "tsx --env-file=.env scripts/crawler/crecgec.ts",
+    "crawler:crccep": "tsx --env-file=.env scripts/crawler/crccep.ts",
+    "crawler:backfill": "tsx --env-file=.env scripts/crawler/crecgec-backfill.ts",
+    "ai:worker": "tsx --env-file=.env scripts/ai/worker.ts",
+    "ai:once": "tsx --env-file=.env scripts/ai/worker.ts --once",
+    "ai:enqueue": "tsx --env-file=.env scripts/ai/enqueue.ts",
+    "test:e2e": "playwright test",
+    "health:check": "tsx --env-file=.env scripts/health-check.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.0.0",
+    "adm-zip": "^0.5.18",
+    "next": "^15.0.0",
+    "pdf-parse": "^1.1.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/adm-zip": "^0.5.8",
+    "@types/node": "^22.0.0",
+    "@types/pdf-parse": "^1.1.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "autoprefixer": "^10.4.0",
+    "postcss": "^8.4.0",
+    "prisma": "^6.0.0",
+    "tailwindcss": "^3.4.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}
