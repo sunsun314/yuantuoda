@@ -22,13 +22,21 @@ const SECTIONS = [
     description: "按来源查看采集任务、运行记录与新增标讯。",
     match: (pathname: string) => pathname.startsWith("/crawl-runs"),
   },
+  {
+    href: "/company-qualifications",
+    index: "03",
+    shortLabel: "资质与证照",
+    title: "公司资质",
+    description: "维护营业执照、体系认证与行业资质，跟踪有效期。",
+    match: (pathname: string) => pathname.startsWith("/company-qualifications"),
+  },
 ] as const;
 
 export function ManagementHubTabs() {
   const pathname = usePathname();
 
   return (
-    <div className="mb-4 grid gap-3 md:grid-cols-2">
+    <div className="mb-4 grid gap-3 md:grid-cols-3">
       {SECTIONS.map((section) => {
         const active = section.match(pathname);
         return (

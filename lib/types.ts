@@ -1175,3 +1175,73 @@ export interface UpsertQuoteResult {
 export interface TransitionResult {
   stage: Stage;
 }
+
+// ------------------------------------------------------------
+// 公司资质信息（管理智能仓）
+// ------------------------------------------------------------
+
+export type CompanyQualificationStatus = "ACTIVE" | "INACTIVE";
+
+export type CompanyQualificationValidity =
+  | "VALID"
+  | "EXPIRING"
+  | "EXPIRED"
+  | "PERMANENT";
+
+export interface CompanyQualificationItem {
+  id: string;
+  type: string;
+  typeName: string;
+  name: string;
+  number: string | null;
+  issuer: string | null;
+  issuedAt: string | null;
+  expiresAt: string | null;
+  status: CompanyQualificationStatus;
+  validity: CompanyQualificationValidity;
+  /** 距到期天数；长期有效或未设置时为空 */
+  daysLeft: number | null;
+  remark: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CompanyQualificationSummary {
+  total: number;
+  active: number;
+  valid: number;
+  expiring: number;
+  expired: number;
+  permanent: number;
+}
+
+export interface ListCompanyQualificationsParams {
+  actorId: IdInput;
+  keyword?: string | null;
+  type?: string | null;
+  status?: "ALL" | CompanyQualificationStatus | null;
+  page?: number | null;
+  pageSize?: number | null;
+}
+
+export interface CreateCompanyQualificationInput {
+  actorId: IdInput;
+  type: string;
+  name: string;
+  number?: string | null;
+  issuer?: string | null;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+  status?: CompanyQualificationStatus | null;
+  remark?: string | null;
+}
+
+export interface UpdateCompanyQualificationInput
+  extends CreateCompanyQualificationInput {
+  id: IdInput;
+}
+
+export interface DeleteCompanyQualificationInput {
+  actorId: IdInput;
+  id: IdInput;
+}

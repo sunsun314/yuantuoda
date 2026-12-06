@@ -499,3 +499,13 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 新增 `scripts/smoke-skill.ts` 验证 manifest、SKILL.md、兜底三种解析；
 - 新增 `e2e/skills.spec.ts` 验证上传解析 → 设为当前 → 刷新保持 → 恢复默认，以及业务员无权限；
 - 全量用例通过，`npm run build` 通过。
+
+## 管理智能仓：公司资质信息管理（2026-12-07）
+
+- 管理智能仓新增第三个入口「公司资质」，与用户管理、爬虫管理平行；
+- 新增 `company_qualification` 表：类型、名称、编号、发证机构、发证日期、有效期、状态、备注；
+- 新增 `/company-qualifications` 页面：汇总卡（总数 / 有效 / 30 天内到期 / 已过期）、关键词 / 类型 / 状态筛选、分页、新增 / 编辑 / 删除；
+- 有效期派生为长期有效 / 有效 / 30 天内到期 / 已过期，不单独存状态字段；
+- 仅负责人 / 管理员可维护，操作写入 `operation_log`（company_qualification.create / update / delete）；
+- Seed 增加 5 条公司资质，覆盖长期、有效、临期、过期；
+- `tsc` 与 `npm run build` 通过。

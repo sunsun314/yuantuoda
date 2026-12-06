@@ -110,7 +110,9 @@ const NAV_ITEMS = [
     label: "管理智能仓",
     managerOnly: true,
     match: (pathname: string) =>
-      pathname.startsWith("/users") || pathname.startsWith("/crawl-runs"),
+      pathname.startsWith("/users") ||
+      pathname.startsWith("/crawl-runs") ||
+      pathname.startsWith("/company-qualifications"),
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="9" cy="8.2" r="3.2" stroke="currentColor" strokeWidth="1.5" />
@@ -128,7 +130,8 @@ function breadcrumb(pathname: string): string {
   if (pathname === "/history") return "成交跟踪";
   if (pathname === "/approvals") return "审批中心";
   if (pathname === "/users") return "管理智能仓";
-  if (pathname === "/crawl-runs") return "管理智能仓";
+  if (pathname === "/crawl-runs") return "管理智能仓 · 爬虫管理";
+  if (pathname === "/company-qualifications") return "管理智能仓 · 公司资质";
   if (pathname.startsWith("/crawl-runs/")) {
     const source = pathname.split("/")[2] ?? "";
     const short =

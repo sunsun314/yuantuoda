@@ -1143,6 +1143,73 @@ async function seedQuotes(supplierIds: Map<string, number>): Promise<void> {
   }
 }
 
+async function seedCompanyQualifications(): Promise<void> {
+  const rows = [
+    {
+      type: "BUSINESS_LICENSE",
+      name: "营业执照（副本）",
+      number: "91440101MA5DEMO001",
+      issuer: "广州市市场监督管理局",
+      issuedAt: new Date("2018-06-12T00:00:00Z"),
+      expiresAt: null,
+      status: "ACTIVE",
+      remark: "统一社会信用代码证，长期有效",
+    },
+    {
+      type: "ISO9001",
+      name: "质量管理体系认证证书（ISO9001）",
+      number: "00124Q31245R0M",
+      issuer: "中国质量认证中心",
+      issuedAt: new Date("2024-03-01T00:00:00Z"),
+      expiresAt: addDays(new Date(), 120),
+      status: "ACTIVE",
+      remark: "覆盖劳保用品、五金配件的销售与服务",
+    },
+    {
+      type: "ISO14001",
+      name: "环境管理体系认证证书（ISO14001）",
+      number: "00124E20871R0M",
+      issuer: "中国质量认证中心",
+      issuedAt: new Date("2023-11-20T00:00:00Z"),
+      expiresAt: addDays(new Date(), 18),
+      status: "ACTIVE",
+      remark: "临近到期，需提前安排复评",
+    },
+    {
+      type: "SAFETY_PRODUCTION",
+      name: "安全生产许可证",
+      number: "（粤）JZ安许证字〔2022〕001234",
+      issuer: "广东省住房和城乡建设厅",
+      issuedAt: new Date("2022-05-10T00:00:00Z"),
+      expiresAt: addDays(new Date(), -15),
+      status: "ACTIVE",
+      remark: "已过期，投标前必须换证",
+    },
+    {
+      type: "CONSTRUCTION",
+      name: "建筑业企业资质证书（施工劳务）",
+      number: "D344012345",
+      issuer: "广州市住房和城乡建设局",
+      issuedAt: new Date("2021-09-01T00:00:00Z"),
+      expiresAt: addDays(new Date(), 400),
+      status: "ACTIVE",
+      remark: "施工劳务不分等级",
+    },
+  ];
+
+  for (const row of rows) {
+    const existing = await prisma.companyQualification.findFirst({
+      where: { name: row.name },
+    });
+    const data = { ...row, updatedAt: new Date() };
+    if (existing) {
+      await prisma.companyQualification.update({ where: { id: existing.id }, data });
+    } else {
+      await prisma.companyQualification.create({ data });
+    }
+  }
+}
+
 async function seedLog(): Promise<void> {
   const existing = await prisma.operationLog.findFirst({
     where: { action: DEMO_SEED_ACTION },
@@ -1177,20 +1244,30 @@ interface SeedStats {
   suppliers: number;
   quotes: number;
   skills: number;
+  qualifications: number;
   logs: number;
 }
 
 async function collectStats(): Promise<SeedStats> {
-  const [users, opportunities, suppliers, quotes, skills, logs, coreNotices] =
-    await Promise.all([
-      prisma.user.count(),
-      prisma.opportunity.count(),
-      prisma.supplier.count(),
-      prisma.supplierQuote.count(),
-      prisma.skillPackage.count(),
-      prisma.operationLog.count(),
-      prisma.opportunity.count({ where: { externalId: { startsWith: "DEMO-" } } }),
-    ]);
+  const [
+    users,
+    opportunities,
+    suppliers,
+    quotes,
+    skills,
+    qualifications,
+    logs,
+    coreNotices,
+  ] = await Promise.all([
+    prisma.user.count(),
+    prisma.opportunity.count(),
+    prisma.supplier.count(),
+    prisma.supplierQuote.count(),
+    prisma.skillPackage.count(),
+    prisma.companyQualification.count(),
+    prisma.operationLog.count(),
+    prisma.opportunity.count({ where: { externalId: { startsWith: "DEMO-" } } }),
+  ]);
   return {
     users,
     opportunities,
@@ -1199,6 +1276,7 @@ async function collectStats(): Promise<SeedStats> {
     suppliers,
     quotes,
     skills,
+    qualifications,
     logs,
   };
 }
@@ -1218,6 +1296,10 @@ async function selfCheck(): Promise<SeedStats> {
   assertOrThrow(stats.coreNotices === 3, `核心标讯应为 3，实际 ${stats.coreNotices}`);
   assertOrThrow(stats.suppliers === 10, `供应商应为 10，实际 ${stats.suppliers}`);
   assertOrThrow(stats.quotes === 3, `报价应为 3，实际 ${stats.quotes}`);
+  assertOrThrow(
+    stats.qualifications >= 5,
+    `公司资质应不少于 5 条，实际 ${stats.qualifications}`,
+  );
   assertOrThrow(
     stats.skills === SKILL_TYPES.length,
     `Skill 默认包应为 ${SKILL_TYPES.length}，实际 ${stats.skills}`,
@@ -1298,6 +1380,7 @@ function printStats(stats: SeedStats): void {
   console.log(`  供应商 supplier          = ${stats.suppliers}`);
   console.log(`  报价 supplier_quote      = ${stats.quotes}`);
   console.log(`  Skill 默认包 skill_package = ${stats.skills}`);
+  console.log(`  公司资质 company_qualification = ${stats.qualifications}`);
   console.log(`  操作日志 operation_log   = ${stats.logs}`);
   console.log("[demo:seed] 关键记录");
   console.log("  DEMO-001 劳保用品，MATCHED / NEW，报价 3 条，未选商");
@@ -1325,6 +1408,7 @@ export async function seed(): Promise<SeedStats> {
 
   const supplierIds = await seedSuppliers();
   await seedQuotes(supplierIds);
+  await seedCompanyQualifications();
   await seedLog();
 
   const stats = await selfCheck();
