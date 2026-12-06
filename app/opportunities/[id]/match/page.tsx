@@ -11,11 +11,13 @@ import { InquiryChecklistPanel } from "@/components/inquiry-checklist";
 import { createInquiry, matchSuppliers, toSupplierMatch } from "@/components/quote-data";
 import type { SupplierMatch } from "@/components/quote-types";
 import { SupplierCredentialDialog } from "@/components/supplier-credential-dialog";
+import { SupplierAiRecommendPanel } from "@/components/supplier-ai-recommend";
 import { StatusTag } from "@/components/status-tag";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { getOpportunity } from "@/lib/actions/opportunity";
 import { currentWorkflowStep } from "@/lib/flow";
+import type { SupplierRecommendItem } from "@/lib/supplier-recommend";
 
 const DEFAULT_PICK = 3;
 
@@ -196,6 +198,28 @@ export default function MatchPage() {
       return new Set([...current, ...selectable.map((supplier) => supplier.supplierId)]);
     });
   }, [allSelected, selectable]);
+
+  const handleAiSelect = useCallback(
+    (item: SupplierRecommendItem) => {
+      if (!inquiryEditable) {
+        show("当前阶段不能修改询价候选", "error");
+        return;
+      }
+      const row = candidates.find((supplier) => supplier.supplierId === item.supplierId);
+      if (row?.credentialExpired) {
+        show("该供应商资质已过期，暂不可加入询价候选", "error");
+        return;
+      }
+      setSelected((current) => {
+        if (current.has(item.supplierId)) return current;
+        const next = new Set(current);
+        next.add(item.supplierId);
+        return next;
+      });
+      show(`已加入询价候选：${item.name}`);
+    },
+    [candidates, inquiryEditable, show],
+  );
 
   const handleSendInquiry = async () => {
     if (!inquiryEditable) {
@@ -381,6 +405,12 @@ export default function MatchPage() {
           项目地区 <span className="text-ink">{opportunity?.regionName ?? "—"}</span>
         </div>
       </section>
+
+      <SupplierAiRecommendPanel
+        opportunityId={id}
+        selectedIds={selected}
+        onSelect={inquiryEditable ? handleAiSelect : undefined}
+      />
 
       <InquiryChecklistPanel opportunityId={id} />
 

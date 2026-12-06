@@ -1048,6 +1048,11 @@ export interface MatchSuppliersInput {
   actorId?: IdInput;
 }
 
+export interface RecommendSuppliersWithAiInput {
+  opportunityId: IdInput;
+  actorId?: IdInput;
+}
+
 export interface CreateInquiryInput {
   opportunityId: IdInput;
   supplierIds: IdInput[];

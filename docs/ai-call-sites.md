@@ -11,20 +11,21 @@
                     │ chatJson()  ★ 唯一出网点     │
                     └──────────────┬──────────────┘
                                    │
-        ┌──────────────────────────┼──────────────────────────┐
-        │                          │                          │
-   [1] 标讯解析                [2] 询价清单                [3] 报价建议
-   scripts/ai/worker.ts:135   actions/inquiry.ts:101     actions/quote-advice.ts:150
-   异步 worker / 后台          页面按钮 / 同步             页面按钮 / 同步
+        ┌──────────────┬───────────┴───────────┬──────────────┐
+        │              │                       │              │
+   [1] 标讯解析   [2] 询价清单           [3] 报价建议    [4] 供应商推荐
+   worker.ts:135  inquiry.ts:101  quote-advice.ts:150  supplier.ts:347
+   异步 worker     页面按钮 / 同步        页面按钮 / 同步      页面按钮 / 同步
 ```
 
 | 序号 | 能力 | 调用方式 | 模型调用位置 | 失败兜底 |
 |---|---|---|---|---|
 | 1 | 标讯文档解析 | 异步任务队列 | `scripts/ai/worker.ts:135` | 任务重试 3 次，失败记 FAILED |
-| 2 | 询价沟通清单 | 同步 Server Action | `lib/actions/inquiry.ts:99` | 规则清单 `buildFallbackChecklist` |
+| 2 | 询价沟通清单 | 同步 Server Action | `lib/actions/inquiry.ts:101` | 规则清单 `buildFallbackChecklist` |
 | 3 | 报价建议 | 同步 Server Action | `lib/actions/quote-advice.ts:150` | 规则建议 `buildFallbackQuoteAdvice` |
+| 4 | 供应商推荐 | 同步 Server Action | `lib/actions/supplier.ts:347` | 规则排序 `buildFallbackSupplierRecommendation` |
 
-除以上 3 处，代码里没有任何其他大模型调用。
+除以上 4 处，代码里没有任何其他大模型调用。
 
 ## 2. 统一网关
 
@@ -210,6 +211,69 @@ timeout       默认 180s（调用方可传 timeoutMs）
 - 候选报价数量无上限；
 - 需求行只取前 12 行。
 
+---
+
+### 3.4 AI 供应商推荐（同步）
+
+| 项目 | 内容 |
+|---|---|
+| 业务入口 | `app/opportunities/[id]/match/page.tsx` → `components/supplier-ai-recommend.tsx` |
+| Server Action | `lib/actions/supplier.ts:287` `recommendSuppliersWithAi()` |
+| 模型调用 | `lib/actions/supplier.ts:347` |
+| 超时 | 45s |
+| 候选范围 | 规则评分前 30 家（`AI_CANDIDATE_LIMIT`），黑名单已排除 |
+| 结果归一化 | `lib/supplier-recommend.ts:66` `normalizeAiSupplierRecommendation()` |
+| 规则兜底 | `lib/supplier-recommend.ts:120` `buildFallbackSupplierRecommendation()` |
+| 存储 | 不落库，仅页面展示；同时写 `operation_log` |
+| 操作日志 | `operation_log.action = supplier.ai_recommend` |
+| 提示词版本 | `supplier-recommend-v1`（仅代码内标记，未入库） |
+
+#### 提示词方法
+
+| 方法 | 位置 | 说明 |
+|---|---|---|
+| `PROMPT_VERSION` | `lib/ai/prompts/supplier-recommend/index.ts:10` | `supplier-recommend-v1` |
+| `SUPPLIER_RECOMMEND_SYSTEM_PROMPT` | `:12` | 排序优先级、只能选候选、照片仅数量 |
+| `buildSupplierRecommendPrompt(ctx)` | `:70` | 项目信息 + 候选结构化信号 |
+| `SupplierRecommendCandidate / Context` | `:37` / `:61` | 提示词输入契约 |
+| `normalizeAiSupplierRecommendation(...)` | `lib/supplier-recommend.ts:66` | 校验 supplierId，去重，最多 10 家 |
+| `buildFallbackSupplierRecommendation(...)` | `lib/supplier-recommend.ts:120` | 按规则分取前 10 家 |
+
+#### 输入信号
+
+必需四项：
+
+- `hasDealHistory`：`dealCount > 0`
+- `coversDeliveryProvince`：`supplier.regions` 覆盖 `opportunity.regionCode`（支持省级码兜底）
+- `hasBusinessLicense`：存在未过期的 `BUSINESS_LICENSE`
+- `photoCount`：`photos` 数组长度，最多 10，**只传数量**
+
+补充结构化信号（用于提高区分度）：
+
+- `licenseExpired`、`categoryHit`、`rating`、`quoteCount`、`dealCount`、`ruleScore`、`missing`
+
+**不传**：资质文件内容/路径、图片本身、联系人信息、备注自由文本。
+
+#### 输出契约
+
+```json
+{
+  "summary": "整体推荐思路",
+  "recommendations": [
+    { "supplierId": "候选中的 id", "reason": "关键依据", "risk": "风险或 null" }
+  ]
+}
+```
+
+硬约束：
+
+- 只接受候选集合内的 `supplierId`，非法或重复直接丢弃；
+- 最多保留 10 家，按模型顺序重新编号；
+- 有效条目为 0 → 走规则兜底；
+- 推荐不落库，刷新后需重新生成。
+
+---
+
 ## 4. 提示词目录与方法总表
 
 提示词统一放在 `lib/ai/prompts/`，按接入点分子目录：
@@ -219,7 +283,8 @@ lib/ai/prompts/
 ├── README.md              目录约定
 ├── document-extract/      index.ts
 ├── inquiry-checklist/     index.ts
-└── quote-advice/          index.ts
+├── quote-advice/          index.ts
+└── supplier-recommend/    index.ts
 ```
 
 | 能力 | System Prompt | User Prompt 构造 | 归一化 | 规则兜底 |
@@ -227,6 +292,7 @@ lib/ai/prompts/
 | 标讯解析 | `lib/ai/prompts/document-extract/index.ts:11` | `:22` `buildUserPrompt` | `scripts/ai/extract-document.ts:38` `parseExtraction` | 无（任务重试） |
 | 询价清单 | `lib/ai/prompts/inquiry-checklist/index.ts:12` | `:49` `buildInquiryChecklistPrompt` | `lib/inquiry-checklist.ts:53` `normalizeAiChecklist` | `lib/inquiry-checklist.ts:97` `buildFallbackChecklist` |
 | 报价建议 | `lib/ai/prompts/quote-advice/index.ts:11` | `:67` `buildQuoteAdvicePrompt` | `lib/quote-advice.ts:83` `normalizeQuoteAdvice` | `lib/quote-advice.ts:55` `buildFallbackQuoteAdvice` |
+| 供应商推荐 | `lib/ai/prompts/supplier-recommend/index.ts:12` | `:70` `buildSupplierRecommendPrompt` | `lib/supplier-recommend.ts:66` `normalizeAiSupplierRecommendation` | `lib/supplier-recommend.ts:120` `buildFallbackSupplierRecommendation` |
 
 共性：提示词是 `.ts` 模板字符串，改文案必须改代码并重新构建；只有标讯解析把 `prompt_version` 写进 `ai_run`。
 
@@ -234,7 +300,7 @@ lib/ai/prompts/
 
 | 能力 | 位置 | 实现方式 |
 |---|---|---|
-| 供应商匹配 | `lib/actions/supplier.ts:65` | 规则加权：品类/地区/资质/评分/历史 + 黑名单 |
+| 供应商规则匹配 | `lib/actions/supplier.ts:218` | 规则加权：品类/地区/资质/评分/历史 + 黑名单（AI 推荐的候选来源与兜底） |
 | 报价文件生成 | `lib/actions/document.ts:154` | HTML 模板填充 |
 | 标书文件生成 | `lib/actions/document.ts:460` | HTML 模板填充 |
 | 合规自检 | `lib/actions/document.ts:671` | 6 项规则检查 |
@@ -244,7 +310,7 @@ lib/ai/prompts/
 - 定义：`lib/skills.ts`，5 类 `NOTICE_CLASSIFY / SUPPLIER_MATCH / INQUIRY_CHECKLIST / QUOTE_ADVICE / DOCUMENT_GENERATE`；
 - 上传与解析：`app/api/skills/upload/route.ts`、`lib/skill-package.ts`；
 - 状态管理：`lib/actions/skill.ts`；
-- **运行时未加载**：worker 与两个 Server Action 都使用内置提示词，不读取启用的 Skill 包。
+- **运行时未加载**：worker 与三个 Server Action 都使用内置提示词，不读取启用的 Skill 包。
 
 ## 7. 配置与运维
 
@@ -268,6 +334,8 @@ lib/ai/prompts/
 | R3 | `lib/inquiry-checklist.ts:83` | 有效条目 < 3 整份作废，模型稍有波动即降级为规则 |
 | R4 | `lib/quote-advice.ts:97` | 非法 `recommendedQuoteId` 静默替换为规则第一名，AI 与兜底难区分 |
 | R5 | `lib/actions/quote-advice.ts:78` | 候选报价无上限，报价多时提示词与输出膨胀 |
-| R6 | 询价/报价 | `PROMPT_VERSION` 已定义但未写库，无法追溯提示词变更 |
+| R6 | 询价/报价/供应商推荐 | `PROMPT_VERSION` 已定义但未写库，无法追溯提示词变更 |
 | R7 | `lib/skills.ts` | Skill 包只管理不加载，页面能力与运行时不符 |
-| R8 | 全部 3 处 | 需求行固定截取 12 行，大项目会静默丢行 |
+| R8 | 询价/报价 | 需求行固定截取 12 行，大项目会静默丢行 |
+| R9 | `lib/ai/prompts/supplier-recommend/index.ts` | 只传结构化信号，四类旗舰信号同质时区分度有限，主要靠评分/历史补充 |
+| R10 | `lib/actions/supplier.ts:287` | 推荐结果不落库，刷新页面后需重新生成（每次调用都会消耗 token） |
