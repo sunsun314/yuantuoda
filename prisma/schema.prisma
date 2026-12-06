@@ -381,6 +381,10 @@ model Company {
   address      String?   @db.Text
   contactName  String?   @map("contact_name") @db.Text
   contactPhone String?   @map("contact_phone") @db.Text
+  /// 公司公章图片存储键（storage/company-seal/...）
+  sealPath     String?   @map("seal_path") @db.Text
+  sealName     String?   @map("seal_name") @db.Text
+  sealSize     Int?      @map("seal_size")
   /// ACTIVE / INACTIVE
   status       String    @default("ACTIVE")
   remark       String?   @db.Text

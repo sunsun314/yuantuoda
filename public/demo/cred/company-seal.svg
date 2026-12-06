@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="公司公章示例">
+  <circle cx="100" cy="100" r="92" fill="none" stroke="#c8281e" stroke-width="6" />
+  <circle cx="100" cy="100" r="80" fill="none" stroke="#c8281e" stroke-width="2" />
+  <text x="100" y="96" text-anchor="middle" font-family="STSong, SimSun, serif" font-size="34" font-weight="bold" fill="#c8281e">元拓达</text>
+  <text x="100" y="126" text-anchor="middle" font-family="STSong, SimSun, serif" font-size="15" fill="#c8281e">有限公司</text>
+  <polygon points="100,16 107,30 100,26 93,30" fill="#c8281e" />
+</svg>

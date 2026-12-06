@@ -519,3 +519,13 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - Seed 增加 3 家公司，5 条资质分别归属，覆盖长期、有效、临期、过期；
 - 操作日志新增 `company.create / update / delete`；
 - `tsc` 与页面全流程（新增公司 → 新增资质 → 删除）验证通过。
+
+## 管理智能仓：公司公章上传（2026-12-07）
+
+- 公司弹窗按「基础信息 / 联系方式与地址 / 公司公章」三块分区；
+- `company` 表新增 `seal_path / seal_name / seal_size`，保存公章图片存储键；
+- 新增 `POST /api/companies/seal`：仅负责人/管理员，支持 PNG / JPG / WEBP / SVG，最大 5MB；
+- 公司卡片展示公章缩略图，未上传显示「无公章」；弹窗支持上传、更换、移除并实时预览；
+- 更换或删除公司时自动清理旧公章文件（仅清理 `company-seal/` 下的上传文件）；
+- Seed 为 3 家演示公司配置统一公章示例 `public/demo/cred/company-seal.svg`；
+- `tsc`、`npm run build` 与浏览器上传→保存→回显流程验证通过。

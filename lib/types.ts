@@ -1193,6 +1193,12 @@ export interface CompanyItem {
   contactPhone: string | null;
   status: CompanyStatus;
   remark: string | null;
+  /** 公司公章存储键 */
+  sealPath: string | null;
+  /** 公司公章访问地址 */
+  sealUrl: string | null;
+  sealName: string | null;
+  sealSize: number | null;
   qualificationCount: number;
   expiringCount: number;
   expiredCount: number;
@@ -1219,6 +1225,10 @@ export interface CreateCompanyInput {
   contactPhone?: string | null;
   status?: CompanyStatus | null;
   remark?: string | null;
+  /** 公章存储键 */
+  sealPath?: string | null;
+  sealName?: string | null;
+  sealSize?: number | null;
 }
 
 export interface UpdateCompanyInput extends CreateCompanyInput {

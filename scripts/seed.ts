@@ -1155,6 +1155,9 @@ async function seedCompanyQualifications(): Promise<void> {
       contactPhone: "13800000001",
       status: "ACTIVE",
       remark: "主投标主体，覆盖劳保用品与五金配件",
+      sealPath: "demo/cred/company-seal.svg",
+      sealName: "company-seal.svg",
+      sealSize: null,
     },
     {
       creditCode: "91440101MA5DEMO002",
@@ -1166,6 +1169,9 @@ async function seedCompanyQualifications(): Promise<void> {
       contactPhone: "13800000002",
       status: "ACTIVE",
       remark: "负责包装材料与办公用品的供货",
+      sealPath: "demo/cred/company-seal.svg",
+      sealName: "company-seal.svg",
+      sealSize: null,
     },
     {
       creditCode: "91440300MA5DEMO003",
@@ -1177,6 +1183,9 @@ async function seedCompanyQualifications(): Promise<void> {
       contactPhone: "13800000003",
       status: "ACTIVE",
       remark: "承接施工劳务与安装类项目",
+      sealPath: "demo/cred/company-seal.svg",
+      sealName: "company-seal.svg",
+      sealSize: null,
     },
   ];
 

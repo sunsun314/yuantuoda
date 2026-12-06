@@ -499,12 +499,26 @@ export default function CompanyQualificationsPage() {
                   className="w-full text-left"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[11px] leading-4 text-ink-faint">
-                        {company.shortName ?? company.creditCode ?? "公司主体"}
-                      </div>
-                      <div className="truncate text-[14px] font-semibold text-ink" title={company.name}>
-                        {company.name}
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {company.sealUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={company.sealUrl}
+                          alt={`${company.name}公章`}
+                          className="h-10 w-10 shrink-0 rounded border border-line bg-white object-contain"
+                        />
+                      ) : (
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-dashed border-line text-[10px] text-ink-faint">
+                          无公章
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-[11px] leading-4 text-ink-faint">
+                          {company.shortName ?? company.creditCode ?? "公司主体"}
+                        </div>
+                        <div className="truncate text-[14px] font-semibold text-ink" title={company.name}>
+                          {company.name}
+                        </div>
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">

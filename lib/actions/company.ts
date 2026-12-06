@@ -22,6 +22,11 @@ import type {
   UpdateCompanyInput,
 } from "../types";
 import { requireManager } from "../authz";
+import {
+  normalizeStorageKey,
+  removeStorageFile,
+  storageUrl,
+} from "../storage";
 import { writeLog } from "./log";
 
 const DAY = 86_400_000;
@@ -68,6 +73,10 @@ function mapCompany(
     contactPhone: row.contactPhone,
     status: row.status === "INACTIVE" ? "INACTIVE" : "ACTIVE",
     remark: row.remark,
+    sealPath: row.sealPath,
+    sealUrl: row.sealPath ? storageUrl(row.sealPath) : null,
+    sealName: row.sealName,
+    sealSize: row.sealSize,
     qualificationCount: agg?.total ?? 0,
     expiringCount: agg?.expiring ?? 0,
     expiredCount: agg?.expired ?? 0,
@@ -87,6 +96,7 @@ function snapshot(row: Company) {
     contactName: row.contactName,
     contactPhone: row.contactPhone,
     status: row.status,
+    sealPath: row.sealPath,
   };
 }
 
@@ -109,6 +119,9 @@ interface NormalizedCompany {
   contactPhone: string | null;
   status: CompanyStatus;
   remark: string | null;
+  sealPath: string | null;
+  sealName: string | null;
+  sealSize: number | null;
 }
 
 function normalizeCompany(input: {
@@ -121,6 +134,9 @@ function normalizeCompany(input: {
   contactPhone?: unknown;
   status?: unknown;
   remark?: unknown;
+  sealPath?: unknown;
+  sealName?: unknown;
+  sealSize?: unknown;
 }): { ok: true; data: NormalizedCompany } | { ok: false; error: string } {
   const name = text(input.name);
   if (!name) return { ok: false, error: "请填写公司名称" };
@@ -130,6 +146,23 @@ function normalizeCompany(input: {
   const status: CompanyStatus = STATUSES.includes(rawStatus as CompanyStatus)
     ? (rawStatus as CompanyStatus)
     : "ACTIVE";
+
+  const rawSealPath = text(input.sealPath);
+  if (rawSealPath) {
+    if (!/^(company-seal|demo)\//.test(rawSealPath)) {
+      return { ok: false, error: "公章文件路径不合法" };
+    }
+    try {
+      normalizeStorageKey(rawSealPath);
+    } catch {
+      return { ok: false, error: "公章文件路径不合法" };
+    }
+  }
+  const sealSizeRaw = Number(input.sealSize);
+  const sealSize =
+    rawSealPath && Number.isFinite(sealSizeRaw) && sealSizeRaw > 0
+      ? Math.trunc(sealSizeRaw)
+      : null;
 
   return {
     ok: true,
@@ -143,6 +176,9 @@ function normalizeCompany(input: {
       contactPhone: optionalText(input.contactPhone, 40),
       status,
       remark: optionalText(input.remark, 500),
+      sealPath: rawSealPath || null,
+      sealName: rawSealPath ? optionalText(input.sealName, 200) : null,
+      sealSize,
     },
   };
 }
@@ -276,6 +312,14 @@ export async function updateCompany(
       data: { ...normalized.data, updatedAt: new Date() },
     });
 
+    if (
+      before.sealPath &&
+      before.sealPath !== row.sealPath &&
+      before.sealPath.startsWith("company-seal/")
+    ) {
+      await removeStorageFile(before.sealPath).catch(() => undefined);
+    }
+
     await writeLog({
       userId: guard.actor.id,
       userName: guard.actor.displayName,
@@ -331,6 +375,10 @@ export async function deleteCompany(
     }
 
     await prisma.company.delete({ where: { id } });
+
+    if (before.sealPath && before.sealPath.startsWith("company-seal/")) {
+      await removeStorageFile(before.sealPath).catch(() => undefined);
+    }
 
     await writeLog({
       userId: guard.actor.id,
