@@ -12,7 +12,6 @@ import { resolveStoragePath, storageFileExists, toStorageKey } from "../lib/stor
 import { getCost, saveCost, submitCostForApproval } from "../lib/actions/cost";
 import { approveApproval } from "../lib/actions/approval";
 import {
-  generateBidDocument,
   generateDocument,
   getDocuments,
   runCompliance,
@@ -190,21 +189,11 @@ async function main(): Promise<void> {
     `[smoke-d3] generateDocument file=${generated.data.fileUrl} size=${fileSize} bidFiles=${bidFiles.length}`,
   );
 
-  // 4.1 生成标书文件（合规自检第 7 项依赖它）
-  const bidDoc = await generateBidDocument({ opportunityId: opportunity.id });
-  assertOrThrow(
-    bidDoc.ok,
-    `generateBidDocument 应成功：${bidDoc.ok ? "" : bidDoc.error}`,
-  );
-  if (bidDoc.ok) {
-    console.log(`[smoke-d3] generateBidDocument file=${bidDoc.data.fileUrl}`);
-  }
-
-  // 5. runCompliance：7 项全过
+  // 5. runCompliance：6 项全过
   const compliance = await runCompliance({ opportunityId: opportunity.id });
   assertOrThrow(compliance.ok, "runCompliance 应成功");
   if (compliance.ok) {
-    assertOrThrow(compliance.data.items.length === 7, "自检应为 7 项");
+    assertOrThrow(compliance.data.items.length === 6, "自检应为 6 项");
     const failed = compliance.data.items.filter((item) => !item.pass);
     assertOrThrow(
       compliance.data.passed && failed.length === 0,
@@ -220,7 +209,7 @@ async function main(): Promise<void> {
   const documents = await getDocuments({ opportunityId: opportunity.id });
   assertOrThrow(documents.ok, "getDocuments 应成功");
   if (documents.ok) {
-    assertOrThrow(documents.data.files.length === 2, "getDocuments.files 应为 2");
+    assertOrThrow(documents.data.files.length === 1, "getDocuments.files 应为 1");
     assertOrThrow(documents.data.passed, "getDocuments.passed 应为 true");
     console.log(
       `[smoke-d3] getDocuments files=${documents.data.files.length} passed=${documents.data.passed}`,
@@ -253,7 +242,7 @@ async function main(): Promise<void> {
     where: { id: opportunity.id },
   });
   const finalFiles = readFiles(finalOpp.bidFiles);
-  assertOrThrow(finalFiles.length === 2, `重复生成后 bidFiles 应仍为 2，实际 ${finalFiles.length}`);
+  assertOrThrow(finalFiles.length === 1, `重复生成后 bidFiles 应仍为 1，实际 ${finalFiles.length}`);
   assertOrThrow(finalOpp.stage === "DOC_READY", `最终阶段应为 DOC_READY，实际 ${finalOpp.stage}`);
   assertOrThrow(Boolean(readCostJson(finalOpp.costJson)?.signedAt), "最终 costJson 应保持已签署");
   console.log("[smoke-d3] 重复审批拦截 / 重复生成幂等通过");

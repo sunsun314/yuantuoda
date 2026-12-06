@@ -20,7 +20,7 @@ export type QuoteStatus = "DRAFT" | "RECEIVED" | "NORMALIZED" | "INVALID" | "SEL
 
 export type Classification = "SIMPLE" | "COMPLEX" | "UNKNOWN";
 
-export type DemoFileType = "TENDER" | "QUOTE" | "BID_DOC" | "TEMPLATE" | "OTHER";
+export type DemoFileType = "TENDER" | "QUOTE" | "TEMPLATE" | "OTHER";
 
 export interface DemoFile {
   name: string;

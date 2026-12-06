@@ -51,12 +51,11 @@ export const SKILL_TYPES = [
   {
     type: "DOCUMENT_GENERATE",
     slug: "document-generate",
-    label: "报价文件和标书文件生成Skill管理",
+    label: "报价文件生成Skill管理",
     shortLabel: "文件生成",
-    description:
-      "管理报价文件与标书文件的生成模板、版本和启用状态。",
+    description: "管理报价文件的生成模板、版本和启用状态。",
     defaultDescription:
-      "系统内置模板：报价文件与标书文件 HTML 模板，按商机、报价和成本卡数据填充。",
+      "系统内置模板：报价文件 HTML 模板，按商机、报价和成本卡数据填充。",
     defaultVersion: "1.0.0",
   },
 ] as const;

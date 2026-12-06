@@ -119,7 +119,7 @@ export interface ParsedNotice {
 /** opportunity.files / bid_files 元素 */
 export interface DemoFile {
   name: string;
-  type: "TENDER" | "QUOTE" | "BID_DOC" | "TEMPLATE" | "OTHER";
+  type: "TENDER" | "QUOTE" | "TEMPLATE" | "OTHER";
   path: string;
   size: number;
 }

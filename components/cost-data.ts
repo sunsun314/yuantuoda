@@ -26,7 +26,6 @@ import {
   submitCostForApproval as actionSubmitCostForApproval,
 } from "@/lib/actions/cost";
 import {
-  generateBidDocument as actionGenerateBidDocument,
   generateDocument as actionGenerateDocument,
   submitBid as actionSubmitBid,
   getDocuments as actionGetDocuments,
@@ -88,7 +87,7 @@ function toMargin(value: unknown): number {
 }
 
 function toFileType(value: unknown): DemoFileType {
-  return value === "TENDER" || value === "QUOTE" || value === "BID_DOC" || value === "TEMPLATE" || value === "OTHER"
+  return value === "TENDER" || value === "QUOTE" || value === "TEMPLATE" || value === "OTHER"
     ? value
     : "OTHER";
 }
@@ -280,27 +279,6 @@ export async function generateQuoteDocument(input: {
     };
   } catch {
     return { ok: false, error: "报价文件生成失败，请稍后重试" };
-  }
-}
-
-export async function generateBidDocument(input: {
-  opportunityId: string;
-}): Promise<ActionResult<GenerateDocumentResult>> {
-  try {
-    const result = await actionGenerateBidDocument({ opportunityId: input.opportunityId });
-    if (!result.ok) return result;
-    const row = asRow(result.data);
-    const fileUrl = text(row.fileUrl ?? row.url, "");
-    return {
-      ok: true,
-      data: {
-        fileUrl,
-        fileName: text(row.fileName ?? row.name, fileUrl.split("/").pop() ?? "标书文件.html"),
-        generatedAt: text(row.generatedAt, new Date().toISOString()),
-      },
-    };
-  } catch {
-    return { ok: false, error: "标书文件生成失败，请稍后重试" };
   }
 }
 

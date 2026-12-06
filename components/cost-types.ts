@@ -15,7 +15,7 @@ export type ActionResult<T> =
   | { ok: false; error: string; code?: string };
 
 /** opportunity.files / bidFiles / 报价文件元素 */
-export type DemoFileType = "TENDER" | "QUOTE" | "BID_DOC" | "TEMPLATE" | "OTHER";
+export type DemoFileType = "TENDER" | "QUOTE" | "TEMPLATE" | "OTHER";
 
 export interface DemoFile {
   name: string;

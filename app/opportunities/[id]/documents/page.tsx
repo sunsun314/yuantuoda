@@ -16,7 +16,6 @@ import {
   checkCompliance,
   fetchCost,
   fetchDocuments,
-  generateBidDocument,
   generateQuoteDocument,
   submitBid,
 } from "@/components/cost-data";
@@ -41,7 +40,6 @@ interface OpportunityBrief {
 const FILE_TYPE_LABEL: Record<string, string> = {
   TENDER: "招标文件",
   QUOTE: "报价文件",
-  BID_DOC: "标书文件",
   TEMPLATE: "模板",
   OTHER: "附件",
 };
@@ -87,7 +85,6 @@ export default function DocumentsPage() {
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [generating, setGenerating] = useState(false);
-  const [bidGenerating, setBidGenerating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [checking, setChecking] = useState(false);
   const [marking, setMarking] = useState(false);
@@ -155,12 +152,7 @@ export default function DocumentsPage() {
     () => (files ?? []).filter((file) => file.type === "QUOTE" || file.type === "OTHER"),
     [files],
   );
-  const bidRows = useMemo(
-    () => (files ?? []).filter((file) => file.type === "BID_DOC"),
-    [files],
-  );
   const hasFiles = quoteRows.length > 0;
-  const hasBidFile = bidRows.length > 0;
   const projectCode = opportunity?.projectCode ?? opportunity?.externalId ?? "—";
   const supplierName = opportunity?.supplierName ?? cost?.supplierName ?? "未选定供应商";
   const bidPrice = opportunity?.bidPrice ?? cost?.suggestedPrice ?? null;
@@ -182,24 +174,6 @@ export default function DocumentsPage() {
       show("报价文件生成失败，请稍后重试", "error");
     } finally {
       setGenerating(false);
-    }
-  }, [id, reload, router, show]);
-
-  const handleGenerateBid = useCallback(async () => {
-    setBidGenerating(true);
-    try {
-      const result = await generateBidDocument({ opportunityId: id });
-      if (result.ok) {
-        show(`标书文件已生成：${result.data.fileName}`);
-        reload();
-        router.refresh();
-      } else {
-        show(result.error, "error");
-      }
-    } catch {
-      show("标书文件生成失败，请稍后重试", "error");
-    } finally {
-      setBidGenerating(false);
     }
   }, [id, reload, router, show]);
 
@@ -499,83 +473,6 @@ export default function DocumentsPage() {
             点击文件名或「打开」在新窗口预览；正式版支持在线签章与版本留痕。
           </p>
 
-          <div className="mt-6 border-t border-line pt-5">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="text-[14px] font-semibold text-ink">标书文件</h2>
-                <span className="rounded-full bg-surface px-2 text-[11px] leading-5 text-ink-muted">
-                  {bidRows.length} 个
-                </span>
-              </div>
-              {costSigned ? (
-                <Button
-                  size="sm"
-                  onClick={handleGenerateBid}
-                  disabled={bidGenerating || generating}
-                >
-                  {bidGenerating
-                    ? "生成中…"
-                    : hasBidFile
-                      ? "重新生成标书文件"
-                      : "生成标书文件"}
-                </Button>
-              ) : (
-                <Tooltip content="先完成成本卡并签署，才能生成标书文件">
-                  <Button size="sm" disabled>
-                    生成标书文件
-                  </Button>
-                </Tooltip>
-              )}
-            </div>
-
-            <p className="mb-3 text-[12px] leading-5 text-ink-muted">
-              标书包含封面、投标函、资格证明、商务响应、技术响应、报价明细与附件清单；
-              演示版内容为占位模板，正式版会按招标文件格式生成。
-            </p>
-
-            {hasBidFile ? (
-              <div className="space-y-2">
-                {bidRows.map((file) => (
-                  <div
-                    key={file.path}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line px-3 py-2"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <FileIcon />
-                      <div className="min-w-0">
-                        <a
-                          href={file.path}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="block truncate text-[13px] font-medium text-brand hover:underline"
-                        >
-                          {file.name}
-                        </a>
-                        <span className="text-[11px] text-ink-faint">
-                          标书文件 · {formatFileSize(file.size)}
-                        </span>
-                      </div>
-                    </div>
-                    <a
-                      href={file.path}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={buttonClass({ variant: "secondary", size: "sm" })}
-                    >
-                      打开
-                    </a>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-md border border-dashed border-line px-4 py-6 text-center">
-                <p className="text-[13px] font-medium text-ink">还没有生成标书文件</p>
-                <p className="mt-1 text-[12px] text-ink-muted">
-                  点击「生成标书文件」，系统会按 Demo 模板拼装完整投标文件。
-                </p>
-              </div>
-            )}
-          </div>
         </section>
 
         {/* 合规自检 */}
@@ -679,7 +576,7 @@ export default function DocumentsPage() {
           <div className="min-w-0">
             <h2 className="text-[14px] font-semibold text-ink">投标递交</h2>
             <p className="mt-1 text-[12px] leading-5 text-ink-muted">
-              报价文件与标书文件已就绪、合规自检全部通过后，在这里完成投标。
+              报价文件已就绪、合规自检全部通过后，在这里完成投标。
               完成后项目进入「成交跟踪」，AI执行列表不再显示。
             </p>
           </div>

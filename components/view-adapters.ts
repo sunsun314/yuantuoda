@@ -55,7 +55,6 @@ const ACTION_LABELS: Record<string, string> = {
   "cost.save": "保存成本卡",
   "cost.sign": "签署成本卡",
   "document.generate": "生成报价文件",
-  "document.generate_bid": "生成标书文件",
   "document.compliance": "合规自检",
   "bid.review": "成交复盘",
   "supplier.create": "新增供应商",

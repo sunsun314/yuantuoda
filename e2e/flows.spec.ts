@@ -156,10 +156,8 @@ test("Flow 5 文件 → 自检 → 标记就绪", async ({ page }) => {
   await page.getByRole("button", { name: "生成报价文件" }).first().click();
   await expect(page.locator('a[href*="/files/generated/"]').first()).toBeVisible({ timeout: 25_000 });
 
-  // 生成标书文件后，7 项合规自检全部通过
-  await page.getByRole("button", { name: "生成标书文件" }).click();
-  await expect(page.locator('a[href*="-bid.html"]').first()).toBeVisible({ timeout: 25_000 });
-  await expect(page.getByText("7 项全部通过")).toBeVisible({ timeout: 25_000 });
+  // 生成报价文件后，6 项合规自检全部通过
+  await expect(page.getByText("6 项全部通过")).toBeVisible({ timeout: 25_000 });
 
   await page.getByRole("button", { name: "标记文件就绪" }).click();
   await expect(page.getByText("文件就绪").first()).toBeVisible({ timeout: 20_000 });
