@@ -576,3 +576,13 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 已接入：标讯解析（NOTICE_CLASSIFY）、询价清单（INQUIRY_CHECKLIST）、报价建议（QUOTE_ADVICE）、供应商推荐（SUPPLIER_MATCH）；DOCUMENT_GENERATE 暂未接 AI；
 - 技能页新增「业务规则」列、当前 Skill 规则预览、上传文案与文件类型更新；
 - 实测上传 md → DeepSeek 解析出 4 条规则 → 启用后 `systemPromptWithSkillRules` 正确追加；测试数据已清理并恢复内置版本。
+
+## 爬虫管理：大企汇采集框架（2026-12-07）
+
+- 新增 `scripts/crawler/daqihui.ts` 框架：读取 `crawler_config`、启动 Chromium、检查首页连通性、保存调试截图、写 `crawl_run`；
+- 框架阶段固定标记 `STOPPED`，错误信息说明列表/详情解析待实现；
+- 预留 `fetchCandidates / parseDetail / persistNotice` 三个 TODO 函数与类型；
+- 手动触发映射新增 `daqihui`，按钮文案为「测试框架」；
+- 支持 `DQH_BASE_URL / DQH_LIMIT / DQH_HEADLESS / DQH_TIMEOUT_MS` 环境变量与 `.data/daqihui-state.json` 会话；
+- 新增 `docs/crawler-daqihui.md`，包含实现清单、登录方案、验收标准与合规注意；
+- `tsc` 通过，脚本实际运行完成连通性检查。

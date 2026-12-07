@@ -18,6 +18,7 @@
     "demo:reset": "tsx scripts/reset.ts",
     "crawler:login": "tsx --env-file=.env scripts/crawler/crecgec-login.ts",
     "crawler:crecgec": "tsx --env-file=.env scripts/crawler/crecgec.ts",
+    "crawler:daqihui": "tsx --env-file=.env scripts/crawler/daqihui.ts",
     "crawler:crccep": "tsx --env-file=.env scripts/crawler/crccep.ts",
     "crawler:backfill": "tsx --env-file=.env scripts/crawler/crecgec-backfill.ts",
     "ai:worker": "tsx --env-file=.env scripts/ai/worker.ts",

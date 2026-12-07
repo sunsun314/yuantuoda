@@ -129,6 +129,7 @@ const CRAWLER_SCRIPTS: Record<string, { script: string; label: string }> = {
     label: "中国中铁采购电子商务平台",
   },
   crccep: { script: "scripts/crawler/crccep.ts", label: "中建云采" },
+  daqihui: { script: "scripts/crawler/daqihui.ts", label: "大企汇" },
 };
 
 /** 同一进程内防止重复点击；跨进程由 crawl_run 状态兜底。 */

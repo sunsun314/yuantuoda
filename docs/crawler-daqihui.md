@@ -1,0 +1,141 @@
+# 大企汇（daqihui）采集框架
+
+> 状态：**框架阶段**。当前只实现配置读取、浏览器启动、首页连通性检查、运行记录与调试截图；列表解析、详情解析、入库尚未实现。
+
+平台地址：<https://www.daqihui.com/>
+
+## 1. 文件与职责
+
+```text
+scripts/crawler/daqihui.ts    采集入口（框架）
+lib/actions/crawl-runs.ts     手动触发映射（daqihui → 脚本）
+app/crawl-runs/page.tsx       爬虫管理「测试框架」按钮
+lib/dictionaries.ts           来源名称、默认地址、描述
+crawler_config（DB）          平台地址、登录方式、每轮条数、启用状态
+```
+
+## 2. 当前执行流程
+
+```text
+触发（按钮 / npm run crawler:daqihui）
+  → 创建 crawl_run（RUNNING）
+  → 读取 crawler_config.daqihui
+  → 启动 Chromium（headless 默认）
+  → 打开 baseUrl，输出标题、链接数
+  → 保存调试截图 .data/crawler-debug/daqihui-home-*.png
+  → 标记 crawl_run = STOPPED
+     原因：框架阶段，列表/详情解析待实现
+  → 更新 crawler_config.last_run_at
+```
+
+如果首页打不开，运行记录标记 `FAILED` 并保存错误信息。
+
+## 3. 待实现清单
+
+`scripts/crawler/daqihui.ts` 中已留好三个函数：
+
+### 3.1 `fetchCandidates(page)`
+
+- 找到“招标公告 / 采购公告”列表入口；
+- 解析列表项：标题、详情链接、发布时间、平台公告 ID；
+- 处理分页与去重（用 `externalId` 或详情 URL 判断）；
+- 返回 `DaqihuiCandidate[]`。
+
+### 3.2 `parseDetail(page, candidate)`
+
+- 打开详情页；
+- 抽取：采购人、项目编号、预算金额、报名/投标截止时间、地区、品类、正文；
+- 下载附件到共享存储（参考 `crccep.ts` 的 `writeStorageFile`）；
+- 组装 `DaqihuiDetail`（含 `files`、`rawText`、`parsed`）。
+
+### 3.3 `persistNotice(detail)`
+
+- 写入 `opportunity`；
+- 有附件时创建 `ai_parse_job`（PENDING）；
+- 返回新记录 id；
+- 参考 `scripts/crawler/crccep.ts` 的入库事务与日志写法。
+
+完成后把：
+
+```ts
+const IMPLEMENTATION_READY = false;
+```
+
+改为 `true`，触发器才会执行完整采集流程。
+
+## 4. 登录与会话
+
+大企汇部分内容可能需要登录。建议：
+
+1. 新建 `scripts/crawler/daqihui-login.ts`，用有头浏览器人工登录；
+2. 保存会话到 `.data/daqihui-state.json`；
+3. `daqihui.ts` 已预留读取逻辑：
+
+```ts
+storageState: existsSync(STATE_PATH) ? STATE_PATH : undefined
+```
+
+调试时可用有头模式：
+
+```bash
+DQH_HEADLESS=0 npm run crawler:daqihui
+```
+
+服务器无桌面环境时用：
+
+```bash
+xvfb-run -a npm run crawler:daqihui
+```
+
+## 5. 配置项
+
+数据库 `crawler_config`（source = `daqihui`）：
+
+| 字段 | 说明 |
+|---|---|
+| `baseUrl` | 默认 `https://www.daqihui.com/go` |
+| `loginMode` | 默认 `PASSWORD`，实现登录后可改 |
+| `maxItemsPerRun` | 每轮最多入库条数 |
+| `enabled` | 停用后触发直接记录 `STOPPED` |
+
+环境变量（可选）：
+
+```bash
+DQH_BASE_URL=https://www.daqihui.com/go
+DQH_LIMIT=3
+DQH_HEADLESS=1
+DQH_TIMEOUT_MS=45000
+```
+
+## 6. 调试
+
+```bash
+npm run crawler:daqihui
+```
+
+产物：
+
+```text
+.data/crawler-debug/daqihui-home-*.png   首页截图
+.data/daqihui-state.json                登录会话（实现后）
+```
+
+运行记录在「管理智能仓 → 爬虫管理 → 大企汇」，状态会显示 `STOPPED`（框架阶段）或 `FAILED`（连通失败）。
+
+## 7. 完成标准
+
+- [ ] 列表页能稳定解析 ≥ 1 页公告；
+- [ ] 详情页能抽取标题、采购人、预算、截止时间、正文；
+- [ ] 附件能下载并落共享存储；
+- [ ] 入库幂等（同一公告不重复）；
+- [ ] 有附件时投递 AI 解析任务；
+- [ ] `crawl_run` 记录扫描数、新增数与错误信息；
+- [ ] 失败重试与超时可控；
+- [ ] 触发按钮运行记录可回查。
+
+## 8. 注意事项
+
+- 遵守平台服务条款与 robots 规则，控制请求频率；
+- 不要绕过验证码或登录限制；
+- 账号密码只放服务端环境变量/数据库，不写进前端；
+- 大批量采集前先确认授权范围。
