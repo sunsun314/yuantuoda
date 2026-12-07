@@ -30,9 +30,14 @@ const FIELD_LABELS = [
   "计量单位",
   "数量",
   "供货批次",
+  "运输批次",
+  "运输周期",
   "交付时间",
   "验收方式",
   "付款方式",
+  "付款周期",
+  "项目联系人",
+  "联系电话",
 ];
 
 export function parseExtraction(value: unknown): ParsedNotice {
@@ -46,9 +51,14 @@ export function parseExtraction(value: unknown): ParsedNotice {
     unit: stringOrNull(rawFields.unit),
     quantity: numberOf(rawFields.quantity),
     batch: stringOrNull(rawFields.batch),
+    shippingBatch: stringOrNull(rawFields.shippingBatch),
+    shippingCycle: stringOrNull(rawFields.shippingCycle),
     delivery: stringOrNull(rawFields.delivery),
     acceptance: stringOrNull(rawFields.acceptance),
     payment: stringOrNull(rawFields.payment),
+    paymentCycle: stringOrNull(rawFields.paymentCycle),
+    contactName: stringOrNull(rawFields.contactName),
+    contactPhone: stringOrNull(rawFields.contactPhone),
   };
 
   const missingRaw = Array.isArray(root.missing) ? root.missing : [];

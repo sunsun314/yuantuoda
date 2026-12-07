@@ -8,9 +8,14 @@ export const PARSE_FIELD_LABELS: Array<{ key: string; label: string }> = [
   { key: "unit", label: "计量单位" },
   { key: "quantity", label: "数量" },
   { key: "batch", label: "供货批次" },
+  { key: "shippingBatch", label: "运输批次" },
+  { key: "shippingCycle", label: "运输周期" },
   { key: "delivery", label: "交付时间" },
   { key: "acceptance", label: "验收方式" },
   { key: "payment", label: "付款方式" },
+  { key: "paymentCycle", label: "付款周期" },
+  { key: "contactName", label: "项目联系人" },
+  { key: "contactPhone", label: "联系电话" },
 ];
 
 export function fieldLabel(key: string): string {

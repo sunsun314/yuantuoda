@@ -64,6 +64,16 @@ export interface ParsedFields {
   delivery?: string | null;
   acceptance?: string | null;
   payment?: string | null;
+  /** 付款周期，例如“验收后 30 日”“月结 60 天” */
+  paymentCycle?: string | null;
+  /** 运输批次，例如“分两批发货”“每月一批” */
+  shippingBatch?: string | null;
+  /** 运输周期，例如“每周三发车”“供货周期 15 天” */
+  shippingCycle?: string | null;
+  /** 项目联系人 */
+  contactName?: string | null;
+  /** 项目联系电话 */
+  contactPhone?: string | null;
 }
 
 /** 需求行：存于 parsedJson.requirements，由 updateRequirements 维护 */

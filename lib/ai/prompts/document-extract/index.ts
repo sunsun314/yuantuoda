@@ -6,7 +6,7 @@
  * 记录：ai_parse_job / ai_run 中保存 PROMPT_VERSION
  */
 
-export const PROMPT_VERSION = "document-extract-v1";
+export const PROMPT_VERSION = "document-extract-v2";
 
 export const SYSTEM_PROMPT = `你是投标采购文件解析助手。输入是一份招标/询价文件的纯文本。
 请严格按用户给出的 JSON 结构输出，只输出 JSON，不要 Markdown、不要解释。
@@ -16,8 +16,11 @@ export const SYSTEM_PROMPT = `你是投标采购文件解析助手。输入是�
 2. 只提取文档中明确出现的信息，不要编造；没有找到就填 null 或放入 missing。
 3. 金额、数量、单位必须保持原文口径；数量尽量输出数字。
 4. requirements 只填写“标的明细/采购清单/工程量清单”中真实存在的行；没有就返回空数组。
-5. missing 使用中文标签，从：项目地点、采购品类、规格要求、计量单位、数量、供货批次、交付时间、验收方式、付款方式 中选择。
-6. confidence 为 0 到 1 的数字，表示整体抽取置信度。`;
+5. missing 使用中文标签，从：项目地点、采购品类、规格要求、计量单位、数量、供货批次、运输批次、运输周期、交付时间、验收方式、付款方式、付款周期、项目联系人、联系电话 中选择。
+6. 付款方式与付款周期分开提取：付款方式写结算方式（如电汇、承兑、月结），付款周期写账期或付款时间（如验收后 30 日、月结 60 天）。
+7. 运输批次与运输周期分开提取：运输批次写分几批发货，运输周期写发车频率或供货周期。
+8. 联系人只提取项目联系人姓名与电话，不要提取招标代理或平台客服。
+9. confidence 为 0 到 1 的数字，表示整体抽取置信度。`;
 
 export function buildUserPrompt(documentText: string): string {
   return `请解析下面的采购文件文本，并输出 JSON：
@@ -33,9 +36,14 @@ export function buildUserPrompt(documentText: string): string {
     "unit": "计量单位或 null",
     "quantity": 1,
     "batch": "供货批次或 null",
+    "shippingBatch": "运输批次或 null",
+    "shippingCycle": "运输周期或 null",
     "delivery": "交付时间或 null",
     "acceptance": "验收方式或 null",
-    "payment": "付款方式或 null"
+    "payment": "付款方式或 null",
+    "paymentCycle": "付款周期或 null",
+    "contactName": "项目联系人或 null",
+    "contactPhone": "联系电话或 null"
   },
   "missing": ["缺失字段的中文标签"],
   "requirements": [

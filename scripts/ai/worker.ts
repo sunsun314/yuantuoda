@@ -40,9 +40,14 @@ const FIELD_BY_LABEL: Record<string, keyof ParsedFields> = {
   计量单位: "unit",
   数量: "quantity",
   供货批次: "batch",
+  运输批次: "shippingBatch",
+  运输周期: "shippingCycle",
   交付时间: "delivery",
   验收方式: "acceptance",
   付款方式: "payment",
+  付款周期: "paymentCycle",
+  项目联系人: "contactName",
+  联系电话: "contactPhone",
 };
 
 function reconcileMissing(
