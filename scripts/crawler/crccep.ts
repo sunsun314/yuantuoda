@@ -17,6 +17,7 @@
 import { chromium, type Browser } from "@playwright/test";
 
 import { prisma } from "../../lib/db";
+import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
 import { stringifyJson } from "../../lib/json";
 import { writeStorageFile } from "../../lib/storage";
 import type { DemoFile } from "../../lib/types";
@@ -228,15 +229,24 @@ async function main(): Promise<void> {
   let browser: Browser | null = null;
   try {
     const first = await fetchPage(1);
-    const ids = first.list.map((item) => item.id).filter(Boolean);
-    const existing = await prisma.opportunity.findMany({
-      where: { source: SOURCE, externalId: { in: ids } },
-      select: { externalId: true },
-    });
-    const known = new Set(existing.map((item) => item.externalId));
-    const candidates = first.list
-      .filter((item) => item.id && !known.has(item.id))
-      .slice(0, LIMIT);
+    const candidates: CrccepListItem[] = [];
+    for (const item of first.list) {
+      if (!item.id) continue;
+      const duplicate = await findCrawlDuplicate({
+        source: SOURCE,
+        externalId: item.id,
+        title: item.noticeTitle ?? "",
+        purchaser: item.purCompanyName ?? null,
+      });
+      if (duplicate.duplicate) {
+        console.log(
+          `[crawler:crccep] 跳过已存在公告 ${item.id}（${duplicate.matchBy}）`,
+        );
+        continue;
+      }
+      candidates.push(item);
+      if (candidates.length >= LIMIT) break;
+    }
 
     if (candidates.length === 0) {
       await prisma.crawlRun.update({
@@ -306,9 +316,11 @@ async function main(): Promise<void> {
         notice: { status: "NEW" },
       };
 
-      const created = await prisma.opportunity.create({
-        data: {
-          title,
+      let created;
+      try {
+        created = await prisma.opportunity.create({
+          data: {
+            title,
           projectCode: detail.tenderProjectCode ?? item.tenderProjectCode ?? null,
           source: SOURCE,
           sourceUrl: `${DETAIL_PAGE}${item.id}`,
@@ -333,16 +345,21 @@ async function main(): Promise<void> {
           parseModel: "crccep-scraper",
           parseConfidence: 0.35,
           aiMissing: stringifyJson(missing),
-          bidFiles: "[]",
-        },
-      });
+            bidFiles: "[]",
+          },
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === "P2002") {
+          console.log(`[crawler:crccep] 并发重复，跳过 ${item.id}`);
+          continue;
+        }
+        throw error;
+      }
 
       if (files.length > 0) {
-        await prisma.aiParseJob
-          .create({ data: { opportunityId: created.id, status: "PENDING" } })
-          .catch((error) => {
-            console.warn("[crawler:crccep] AI 任务投递失败：", error);
-          });
+        await enqueueAiParseJobOnce(created.id).catch((error) => {
+          console.warn("[crawler:crccep] AI 任务投递失败：", error);
+        });
       }
 
       createdItems.push({

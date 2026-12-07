@@ -31,6 +31,7 @@ import {
 } from "playwright";
 
 import { prisma } from "../../lib/db";
+import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
 import { stringifyJson } from "../../lib/json";
 import type { DemoFile, ParsedNotice } from "../../lib/types";
 import {
@@ -141,8 +142,63 @@ async function parseDetail(
  * TODO 3：写入 opportunity，并投递 ai_parse_job（有附件时）。
  * 参考 scripts/crawler/crccep.ts 的入库与文件下载逻辑。
  */
-async function persistNotice(_detail: DaqihuiDetail): Promise<{ id: number }> {
-  throw new Error("persistNotice 尚未实现");
+async function persistNotice(
+  detail: DaqihuiDetail,
+): Promise<{ id: number } | null> {
+  const duplicate = await findCrawlDuplicate({
+    source: SOURCE,
+    externalId: detail.candidate.externalId,
+    sourceUrl: detail.candidate.detailUrl,
+    title: detail.candidate.title,
+    purchaser: detail.purchaser,
+  });
+  if (duplicate.duplicate) {
+    console.log(
+      `[crawler:${SOURCE}] 跳过已存在公告 ${detail.candidate.externalId}（${duplicate.matchBy}）`,
+    );
+    return null;
+  }
+
+  try {
+    const created = await prisma.opportunity.create({
+      data: {
+        title: detail.candidate.title.trim(),
+        projectCode: detail.projectCode,
+        source: SOURCE,
+        sourceUrl: detail.candidate.detailUrl,
+        externalId: detail.candidate.externalId,
+        purchaser: detail.purchaser,
+        budgetAmount: detail.budgetAmount,
+        publishAt: detail.publishAt,
+        bidDeadline: detail.bidDeadline,
+        stage: "NEW",
+        files: stringifyJson(detail.files),
+        rawText: detail.rawText.slice(0, 50_000),
+        parsedJson: stringifyJson(detail.parsed),
+        parsedAt: new Date(),
+        parseModel: "daqihui-scraper",
+        parseConfidence: detail.parsed.confidence ?? 0.3,
+        aiMissing: stringifyJson(detail.parsed.missing ?? []),
+        bidFiles: "[]",
+      },
+    });
+
+    if (detail.files.length > 0) {
+      await enqueueAiParseJobOnce(created.id).catch((error) => {
+        console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
+      });
+    }
+
+    return { id: created.id };
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") {
+      console.log(
+        `[crawler:${SOURCE}] 并发重复，跳过 ${detail.candidate.externalId}`,
+      );
+      return null;
+    }
+    throw error;
+  }
 }
 
 async function markRun(
@@ -255,6 +311,7 @@ async function main(): Promise<void> {
         });
         const detail = await parseDetail(detailPage, candidate);
         const created = await persistNotice(detail);
+        if (!created) continue;
         createdItems.push({
           noticeId: created.id.toString(),
           externalId: candidate.externalId,

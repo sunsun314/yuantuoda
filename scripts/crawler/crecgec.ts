@@ -18,6 +18,7 @@ import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
 import { prisma } from "../../lib/db";
+import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
 import { stringifyJson } from "../../lib/json";
 import { contentTypeFor, writeStorageFile } from "../../lib/storage";
 import { extractLineItems } from "./extract";
@@ -305,15 +306,23 @@ async function main(): Promise<void> {
     }
 
     const candidates = await collectCandidates(page);
-    const existing = await prisma.opportunity.findMany({
-      where: {
+    let next: Candidate | null = null;
+    for (const candidate of candidates) {
+      const duplicate = await findCrawlDuplicate({
         source: SOURCE,
-        externalId: { in: candidates.map((item) => item.externalId) },
-      },
-      select: { externalId: true },
-    });
-    const known = new Set(existing.map((item) => item.externalId));
-    const next = candidates.find((item) => !known.has(item.externalId));
+        externalId: candidate.externalId,
+        sourceUrl: candidate.href,
+        title: candidate.title,
+      });
+      if (duplicate.duplicate) {
+        console.log(
+          `[crawler:crecgec] 跳过已存在公告 ${candidate.externalId || candidate.title}（${duplicate.matchBy}）`,
+        );
+        continue;
+      }
+      next = candidate;
+      break;
+    }
 
     if (!next) {
       await prisma.crawlRun.update({
@@ -441,9 +450,11 @@ async function main(): Promise<void> {
       notice: { status: "NEW" },
     };
 
-    const created = await prisma.opportunity.create({
-      data: {
-        title: title.trim(),
+    let created;
+    try {
+      created = await prisma.opportunity.create({
+        data: {
+          title: title.trim(),
         projectCode,
         source: SOURCE,
         sourceUrl: finalUrl,
@@ -467,15 +478,31 @@ async function main(): Promise<void> {
         parseModel: "crecgec-scraper",
         parseConfidence: firstItem ? 0.6 : 0.3,
         aiMissing: stringifyJson(parsed.missing),
-        bidFiles: "[]",
-      },
-    });
+          bidFiles: "[]",
+        },
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === "P2002") {
+        console.log(`[crawler:crecgec] 并发重复，跳过 ${next.externalId}`);
+        await prisma.crawlRun.update({
+          where: { id: run.id },
+          data: {
+            status: "SUCCESS",
+            finishedAt: new Date(),
+            scannedCount: candidates.length,
+            newCount: 0,
+            errorMessage: "并发重复，已跳过",
+          },
+        });
+        await browser.close();
+        return;
+      }
+      throw error;
+    }
 
     if (files.length > 0) {
       try {
-        await prisma.aiParseJob.create({
-          data: { opportunityId: created.id, status: "PENDING" },
-        });
+        await enqueueAiParseJobOnce(created.id);
       } catch (error) {
         console.warn("[crawler:crecgec] AI 任务投递失败：", error);
       }

@@ -595,3 +595,12 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - `daqihui.ts` 触发时自动校验会话，失效则用配置账号密码重新登录，登录失败写入 `FAILED` 运行记录；
 - 框架连通性检查改为打开真实商机页 `qcs.daqihui.com/.../sourcing_supplier_opportunity_market_new`；
 - 已用数据库中的账号密码实测登录成功，`.env` 中的临时账号密码已移除。
+
+## 爬虫去重与 AI 任务幂等（2026-12-08）
+
+- 新增 `lib/crawler-dedup.ts`：按 `source+externalId`、`sourceUrl`、标准化标题三层判重；
+- 标题标准化处理全半角、空白、标点与“询价公告/采购公告”等后缀，支持跨来源识别同一标的；
+- `crccep`、`crecgec` 在拉取详情/生成 PDF 之前先判重，命中直接跳过；
+- `daqihui` 的 `persistNotice` 已按同一规则实现，重复公告直接跳过；
+- AI 解析任务改为 `enqueueAiParseJobOnce`，已有 PENDING/RUNNING/SUCCESS 任务时不再重复投递；
+- 新增 `scripts/smoke-crawler-dedup.ts`，验证 externalId、标题标准化、不同标题不误判、任务幂等全部通过。

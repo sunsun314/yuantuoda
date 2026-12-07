@@ -63,6 +63,39 @@ const IMPLEMENTATION_READY = false;
 
 改为 `true`，触发器才会执行完整采集流程。
 
+## 3.4 去重规则
+
+所有爬虫共用 `lib/crawler-dedup.ts`，命中任一条即视为“已存在”，**不再请求详情、不再下载附件、不再入库**：
+
+1. `source + externalId` 相同（数据库唯一键）；
+2. `sourceUrl` 完全相同；
+3. 同一采购方下，标题标准化后完全相同（跨来源也能识别）。
+
+标题标准化会处理：
+
+- 全角/半角；
+- 空格与标点；
+- 结尾的“询价公告 / 询价单 / 采购公告 / 招标公告 / 竞价公告 / 招募公告”等后缀。
+
+AI 解析任务也做了幂等：
+
+```text
+同一 opportunity 已有 PENDING / RUNNING / SUCCESS 任务时，不再重复创建。
+```
+
+对应函数：
+
+```text
+findCrawlDuplicate()      查找重复
+enqueueAiParseJobOnce()   幂等投递 AI 任务
+```
+
+冒烟脚本：
+
+```bash
+npx tsx --env-file=.env scripts/smoke-crawler-dedup.ts
+```
+
 ## 4. 账号密码与登录
 
 账号密码统一从 **管理智能仓 → 爬虫管理 → 大企汇** 的「账号」「密码」读取（数据库 `crawler_config.account / password`），**不放在 `.env`，也不写进代码**。
