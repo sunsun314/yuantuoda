@@ -28,16 +28,21 @@ import {
   type Browser,
   type BrowserContext,
   type Page,
-} from "@playwright/test";
+} from "playwright";
 
 import { prisma } from "../../lib/db";
 import { stringifyJson } from "../../lib/json";
 import type { DemoFile, ParsedNotice } from "../../lib/types";
+import {
+  DAQIHUI_STATE_PATH,
+  ensureDaqihuiSession,
+  loadDaqihuiConfig,
+} from "./daqihui-auth";
 
 const SOURCE = "daqihui";
 const SOURCE_LABEL = "大企汇";
-const DEFAULT_BASE_URL = "https://www.daqihui.com/go";
-const STATE_PATH = path.join(process.cwd(), ".data", "daqihui-state.json");
+const MARKET_URL =
+  "https://qcs.daqihui.com/crm/index_html/sourcing/sourcing_supplier_opportunity_market_new";
 const DEBUG_DIR = path.join(process.cwd(), ".data", "crawler-debug");
 
 /** 完成下方 TODO 后改为 true，触发器才会执行完整采集流程。 */
@@ -71,27 +76,6 @@ interface DaqihuiDetail {
   parsed: ParsedNotice;
 }
 
-interface RunConfig {
-  baseUrl: string;
-  enabled: boolean;
-  maxItems: number;
-}
-
-async function loadConfig(): Promise<RunConfig> {
-  const row = await prisma.crawlerConfig
-    .findUnique({ where: { source: SOURCE } })
-    .catch(() => null);
-
-  return {
-    baseUrl: (row?.baseUrl || process.env.DQH_BASE_URL || DEFAULT_BASE_URL).replace(
-      /\/$/,
-      "",
-    ),
-    enabled: row?.enabled ?? true,
-    maxItems: Math.min(LIMIT, Math.max(1, row?.maxItemsPerRun ?? LIMIT)),
-  };
-}
-
 async function launchBrowser(): Promise<{
   browser: Browser;
   context: BrowserContext;
@@ -103,7 +87,9 @@ async function launchBrowser(): Promise<{
   const context = await browser.newContext({
     userAgent: USER_AGENT,
     viewport: { width: 1440, height: 900 },
-    storageState: existsSync(STATE_PATH) ? STATE_PATH : undefined,
+    storageState: existsSync(DAQIHUI_STATE_PATH)
+      ? DAQIHUI_STATE_PATH
+      : undefined,
   });
   return { browser, context };
 }
@@ -123,7 +109,7 @@ async function openHome(context: BrowserContext, baseUrl: string): Promise<Page>
 async function captureDebug(page: Page): Promise<string | null> {
   try {
     await mkdir(DEBUG_DIR, { recursive: true });
-    const file = path.join(DEBUG_DIR, `daqihui-home-${Date.now()}.png`);
+    const file = path.join(DEBUG_DIR, `daqihui-market-${Date.now()}.png`);
     await page.screenshot({ path: file });
     return file;
   } catch {
@@ -187,7 +173,7 @@ function printChecklist(): void {
   console.log("  1. fetchCandidates()：解析列表页、分页与去重");
   console.log("  2. parseDetail()：解析详情正文、预算、截止时间、附件");
   console.log("  3. persistNotice()：写入 opportunity + ai_parse_job");
-  console.log("  4. 如需登录：实现保存会话到 .data/daqihui-state.json");
+  console.log("  4. 登录已实现：会话失效时自动使用爬虫管理中的账号密码重新登录");
   console.log("  5. 完成后把 IMPLEMENTATION_READY 改为 true");
 }
 
@@ -207,7 +193,7 @@ async function main(): Promise<void> {
   let browser: Browser | null = null;
 
   try {
-    const config = await loadConfig();
+    const config = await loadDaqihuiConfig(LIMIT);
     if (!config.enabled) {
       await markRun(run.id, {
         status: "STOPPED",
@@ -219,13 +205,24 @@ async function main(): Promise<void> {
 
     const launched = await launchBrowser();
     browser = launched.browser;
-    const page = await openHome(launched.context, config.baseUrl);
+    await ensureDaqihuiSession(launched.context, config);
+    const page = await openHome(launched.context, MARKET_URL);
     const title = await page.title().catch(() => "");
     const linkCount = await page.locator("a").count().catch(() => 0);
     const screenshot = await captureDebug(page);
 
+    let marketFrame = page.frames().find((frame) => frame.url().includes("/go/search"));
+    if (!marketFrame) {
+      await page.waitForTimeout(3000);
+      marketFrame = page.frames().find((frame) => frame.url().includes("/go/search"));
+    }
+    let frameInfo = "";
+    if (marketFrame) {
+      const frameText = await marketFrame.locator("body").innerText().catch(() => "");
+      frameInfo = `，商机 iframe ${frameText.length} 字符`;
+    }
     console.log(
-      `[crawler:${SOURCE}] 首页连通：${config.baseUrl}，标题「${title}」，链接 ${linkCount} 个`,
+      `[crawler:${SOURCE}] 商机页连通：${MARKET_URL}，标题「${title}」，链接 ${linkCount} 个${frameInfo}`,
     );
     if (screenshot) console.log(`[crawler:${SOURCE}] 调试截图：${screenshot}`);
 

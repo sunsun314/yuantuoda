@@ -586,3 +586,12 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 支持 `DQH_BASE_URL / DQH_LIMIT / DQH_HEADLESS / DQH_TIMEOUT_MS` 环境变量与 `.data/daqihui-state.json` 会话；
 - 新增 `docs/crawler-daqihui.md`，包含实现清单、登录方案、验收标准与合规注意；
 - `tsc` 通过，脚本实际运行完成连通性检查。
+
+## 大企汇：账号密码改用爬虫管理配置（2026-12-08）
+
+- 大企汇登录不再读取 `.env`，统一从 `crawler_config`（管理智能仓 → 爬虫管理 → 大企汇）的账号密码读取；
+- 新增 `scripts/crawler/daqihui-auth.ts`：配置加载、会话校验、自动登录、保存 `storageState`；
+- 新增 `scripts/crawler/daqihui-login.ts` 与 `npm run crawler:daqihui-login`；
+- `daqihui.ts` 触发时自动校验会话，失效则用配置账号密码重新登录，登录失败写入 `FAILED` 运行记录；
+- 框架连通性检查改为打开真实商机页 `qcs.daqihui.com/.../sourcing_supplier_opportunity_market_new`；
+- 已用数据库中的账号密码实测登录成功，`.env` 中的临时账号密码已移除。

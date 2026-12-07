@@ -63,17 +63,39 @@ const IMPLEMENTATION_READY = false;
 
 改为 `true`，触发器才会执行完整采集流程。
 
-## 4. 登录与会话
+## 4. 账号密码与登录
 
-大企汇部分内容可能需要登录。建议：
+账号密码统一从 **管理智能仓 → 爬虫管理 → 大企汇** 的「账号」「密码」读取（数据库 `crawler_config.account / password`），**不放在 `.env`，也不写进代码**。
 
-1. 新建 `scripts/crawler/daqihui-login.ts`，用有头浏览器人工登录；
-2. 保存会话到 `.data/daqihui-state.json`；
-3. `daqihui.ts` 已预留读取逻辑：
+登录命令：
 
-```ts
-storageState: existsSync(STATE_PATH) ? STATE_PATH : undefined
+```bash
+npm run crawler:daqihui-login
 ```
+
+登录成功后保存会话到：
+
+```text
+.data/daqihui-state.json
+```
+
+爬虫触发时会先校验会话：
+
+- 会话有效：直接复用；
+- 会话失效或不存在：自动使用配置中的账号密码重新登录；
+- 登录失败：运行记录标记 `FAILED`，错误信息提示检查账号密码或验证码。
+
+如果登录需要人工验证码，用有头模式：
+
+```bash
+DQH_HEADLESS=0 npm run crawler:daqihui-login
+```
+
+### 会话文件
+
+大企汇部分内容需要登录，`daqihui.ts` 会读取：
+
+`scripts/crawler/daqihui-login.ts` 已完成登录与会话保存，`daqihui.ts` 会自动校验并复用。
 
 调试时可用有头模式：
 
@@ -106,6 +128,8 @@ DQH_LIMIT=3
 DQH_HEADLESS=1
 DQH_TIMEOUT_MS=45000
 ```
+
+账号密码不在这里配置，统一在爬虫管理页面维护。
 
 ## 6. 调试
 
