@@ -175,7 +175,6 @@ export default function CrawlRunsOverviewPage() {
           {(summaries ?? []).map((item, index) => {
             const running = item.latest?.status === "RUNNING";
             const supported = ["crecgec", "crccep", "daqihui"].includes(item.code);
-            const frameworkOnly = item.code === "daqihui";
             const busy = triggering === item.code || running;
             return (
               <div key={item.code} className="card flex flex-col justify-between px-5 py-4">
@@ -227,21 +226,13 @@ export default function CrawlRunsOverviewPage() {
                       variant="secondary"
                       onClick={() => handleTrigger(item)}
                       disabled={!supported || busy}
-                      title={
-                        supported
-                          ? frameworkOnly
-                            ? "框架阶段：只检查连通性并记录运行日志"
-                            : undefined
-                          : "该来源尚未接入爬虫"
-                      }
+                      title={supported ? undefined : "该来源尚未接入爬虫"}
                     >
                       {running
                         ? "运行中…"
                         : triggering === item.code
                           ? "触发中…"
-                          : frameworkOnly
-                            ? "测试框架"
-                            : "立即采集"}
+                          : "立即采集"}
                     </Button>
                     <Link
                       href={`/crawl-runs/${item.code}`}

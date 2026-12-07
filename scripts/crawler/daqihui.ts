@@ -1,39 +1,39 @@
 /**
- * 大企汇（https://www.daqihui.com/）采集框架。
+ * 大企汇（https://www.daqihui.com/）询价商机采集。
  *
- * 当前状态：框架阶段，只做连通性检查和运行记录，
- * 列表解析、详情解析、入库逻辑尚未实现（见下方 TODO）。
+ * 筛选：
+ *   - 发布时间：近三天（平台口径：今天与前 3 天）；
+ *   - 商机类型：询价（INQUIRY_ORDER）；
+ *   - 采购方：按 companyId 精确匹配目标公司。
+ *
+ * 数据来源：登录后的商机搜索接口，使用 crawler_config 中的账号密码自动登录。
+ * 去重：复用 lib/crawler-dedup.ts，重复公告不请求详情、不下载附件、不入库。
  *
  * 运行：npm run crawler:daqihui
  *
  * 可选环境变量：
- *   DQH_BASE_URL     覆盖数据库中的平台地址
- *   DQH_LIMIT        每轮最多入库条数，默认 3
- *   DQH_HEADLESS     0 表示有头运行（调试/人工登录），默认无头
- *   DQH_TIMEOUT_MS   页面超时毫秒，默认 45000
- *
- * 实现顺序建议：
- *   1. 先用 DQH_HEADLESS=0 打开首页，确认列表页 URL 与 DOM 结构；
- *   2. 实现 fetchCandidates()，产出候选公告；
- *   3. 实现 parseDetail()，抽取正文、预算、截止时间、附件；
- *   4. 实现 persistNotice()，写入 opportunity 与 ai_parse_job；
- *   5. 把 IMPLEMENTATION_READY 改为 true。
+ *   DQH_COMPANY_IDS  逗号分隔的 companyId，覆盖默认目标公司
+ *   DQH_LIMIT        每轮最多入库条数（不超过爬虫配置的 maxItemsPerRun）
+ *   DQH_HEADLESS     0 表示有头运行，默认无头
  */
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import path from "node:path";
 
 import {
   chromium,
   type Browser,
   type BrowserContext,
-  type Page,
 } from "playwright";
 
 import { prisma } from "../../lib/db";
 import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
 import { stringifyJson } from "../../lib/json";
-import type { DemoFile, ParsedNotice } from "../../lib/types";
+import type {
+  Classification,
+  DemoFile,
+  ParsedFields,
+  ParsedNotice,
+  RequirementLine,
+} from "../../lib/types";
 import {
   DAQIHUI_STATE_PATH,
   ensureDaqihuiSession,
@@ -41,32 +41,66 @@ import {
 } from "./daqihui-auth";
 
 const SOURCE = "daqihui";
-const SOURCE_LABEL = "大企汇";
-const MARKET_URL =
-  "https://qcs.daqihui.com/crm/index_html/sourcing/sourcing_supplier_opportunity_market_new";
-const DEBUG_DIR = path.join(process.cwd(), ".data", "crawler-debug");
-
-/** 完成下方 TODO 后改为 true，触发器才会执行完整采集流程。 */
-const IMPLEMENTATION_READY = false;
+const LIST_API = "https://go.daqihui.com/bcpcrm/rest/api/opportunity/v2/mainSearchV2";
+const DETAIL_API = "https://www.daqihui.com/bcpcrm/rest/api/quotation/inquiry/queryDetail";
+const DETAIL_PAGE = "https://www.daqihui.com/go/detail";
 
 const LIMIT = Math.max(1, Number(process.env.DQH_LIMIT ?? "3"));
 const HEADLESS = process.env.DQH_HEADLESS !== "0";
-const TIMEOUT_MS = Math.max(5000, Number(process.env.DQH_TIMEOUT_MS ?? "45000"));
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-/** 列表页中的一个候选公告。 */
+/** 默认目标采购方；可通过 DQH_COMPANY_IDS 覆盖。 */
+const DEFAULT_COMPANIES: Array<{ id: string; name: string }> = [
+  { id: "1000358981", name: "山东高速路桥集团股份有限公司" },
+  { id: "1000337422", name: "山东山水水泥集团有限公司" },
+  { id: "2615929217875640332", name: "贵州桥梁建设集团有限责任公司" },
+  { id: "1923022623598116866", name: "中铁隧道集团三处有限公司" },
+  { id: "1973932396689227789", name: "中铁隧道局集团建设有限公司" },
+  { id: "1965137207388733451", name: "中铁大桥局集团第二工程有限公司" },
+  { id: "1965135851638226954", name: "中铁大桥局集团有限公司第二工程分公司" },
+];
+
+const COMPANY_TARGETS = (() => {
+  const raw = process.env.DQH_COMPANY_IDS?.trim();
+  if (!raw) return DEFAULT_COMPANIES;
+  return raw
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((id) => ({
+      id,
+      name: DEFAULT_COMPANIES.find((company) => company.id === id)?.name ?? id,
+    }));
+})();
+
+interface DaqihuiListItem {
+  id?: string;
+  title?: string;
+  companyName?: string;
+  companyId?: string;
+  createTime?: number;
+  deadline?: number;
+  typeTag?: string;
+  materialDetails?: string;
+  receiveProvince?: string;
+  receiveCity?: string;
+}
+
 interface DaqihuiCandidate {
   externalId: string;
   title: string;
   detailUrl: string;
-  publishAt?: string | null;
+  publishAt: Date | null;
+  deadline: Date | null;
+  purchaser: string | null;
+  companyId: string;
 }
 
-/** 详情页解析结果，字段与 opportunity 对齐。 */
 interface DaqihuiDetail {
   candidate: DaqihuiCandidate;
+  title: string;
   purchaser: string | null;
   projectCode: string | null;
   budgetAmount: number | null;
@@ -75,6 +109,45 @@ interface DaqihuiDetail {
   rawText: string;
   files: DemoFile[];
   parsed: ParsedNotice;
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function num(value: unknown): number | null {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseShanghaiDate(value: string | null | undefined): Date | null {
+  const raw = text(value);
+  if (!raw) return null;
+  const iso = raw.includes("T") ? raw : raw.replace(" ", "T");
+  const withZone = /[zZ]|[+-]\d{2}:\d{2}$/.test(iso) ? iso : `${iso}+08:00`;
+  const date = new Date(withZone);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+function shanghaiDay(offsetDays: number): string {
+  const date = new Date(Date.now() + offsetDays * 86_400_000);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function releaseWindow(): { start: string; end: string } {
+  return {
+    start: `${shanghaiDay(-3)} 00:00:00`,
+    end: `${shanghaiDay(0)} 23:59:59`,
+  };
+}
+
+function detailUrlOf(id: string, companyId: string): string {
+  return `${DETAIL_PAGE}/${id}?companyId=${companyId}&memberId=${companyId}`;
 }
 
 async function launchBrowser(): Promise<{
@@ -95,53 +168,380 @@ async function launchBrowser(): Promise<{
   return { browser, context };
 }
 
-async function openHome(context: BrowserContext, baseUrl: string): Promise<Page> {
-  const page = await context.newPage();
-  page.setDefaultTimeout(TIMEOUT_MS);
-  const response = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
-  if (!response || !response.ok()) {
-    throw new Error(
-      `打开大企汇失败：HTTP ${response?.status() ?? "无响应"}（${baseUrl}）`,
+/** 调用商机搜索接口；pageEmpty 时返回 null。 */
+async function searchPage(
+  context: BrowserContext,
+  body: Record<string, unknown>,
+): Promise<{ total: number; list: DaqihuiListItem[] } | null> {
+  const response = await context.request.post(LIST_API, {
+    data: body,
+    headers: {
+      "content-type": "application/json",
+      referer: "https://go.daqihui.com/go/search?cmIframe=supplier",
+    },
+    timeout: 60_000,
+  });
+  if (!response.ok()) {
+    throw new Error(`商机搜索接口 HTTP ${response.status()}`);
+  }
+  const json = (await response.json()) as {
+    success?: boolean;
+    data?: { total?: number; list?: DaqihuiListItem[] } | null;
+    errorMsg?: string | null;
+  };
+  if (!json.success) {
+    throw new Error(json.errorMsg || "商机搜索接口返回失败");
+  }
+  if (!json.data) return null;
+  return { total: json.data.total ?? 0, list: json.data.list ?? [] };
+}
+
+/** 按目标公司 + 近三天 + 询价拉取候选，自动分页并按 id 去重。 */
+async function fetchCandidates(
+  context: BrowserContext,
+): Promise<DaqihuiCandidate[]> {
+  const window = releaseWindow();
+  console.log(
+    `[crawler:${SOURCE}] 筛选窗口：${window.start} ~ ${window.end}，目标公司 ${COMPANY_TARGETS.length} 家`,
+  );
+
+  const candidates = new Map<string, DaqihuiCandidate>();
+
+  for (const company of COMPANY_TARGETS) {
+    let current = 1;
+    let companyCount = 0;
+    let total = 0;
+
+    while (current <= 5) {
+      const data = await searchPage(context, {
+        current,
+        pageSize: 100,
+        industryCodes: [],
+        keyWordList: [],
+        frontCategoryId: null,
+        categoryNameList: [],
+        typeTagList: ["INQUIRY_ORDER"],
+        releaseStartTime: window.start,
+        releaseEndTime: window.end,
+        companyId: company.id,
+      });
+
+      if (!data) break;
+      total = data.total;
+      for (const item of data.list) {
+        const id = text(item.id);
+        if (!id || item.typeTag !== "INQUIRY_ORDER") continue;
+        if (item.companyId && String(item.companyId) !== company.id) continue;
+        if (candidates.has(id)) continue;
+
+        const publishAt = item.createTime ? new Date(item.createTime) : null;
+        const deadline = item.deadline ? new Date(item.deadline) : null;
+        candidates.set(id, {
+          externalId: id,
+          title: text(item.title) || "未命名询价单",
+          detailUrl: detailUrlOf(id, company.id),
+          publishAt:
+            publishAt && Number.isFinite(publishAt.getTime()) ? publishAt : null,
+          deadline:
+            deadline && Number.isFinite(deadline.getTime()) ? deadline : null,
+          purchaser: text(item.companyName) || company.name,
+          companyId: company.id,
+        });
+        companyCount += 1;
+      }
+
+      if (data.list.length < 100 || companyCount >= total) break;
+      current += 1;
+    }
+
+    console.log(
+      `[crawler:${SOURCE}] ${company.name}：${companyCount} 条（接口 total=${total}）`,
     );
   }
-  return page;
+
+  return [...candidates.values()];
 }
 
-async function captureDebug(page: Page): Promise<string | null> {
-  try {
-    await mkdir(DEBUG_DIR, { recursive: true });
-    const file = path.join(DEBUG_DIR, `daqihui-market-${Date.now()}.png`);
-    await page.screenshot({ path: file });
-    return file;
-  } catch {
-    return null;
+interface MaterialItem {
+  subject?: string;
+  modelNumber?: string;
+  productFeature?: string;
+  unit?: string;
+  purchaseAmount?: number | string;
+  lineNum?: string | number;
+  category?: string;
+  outerDescribeNote?: string;
+  attachments?: unknown;
+}
+
+function parseMaterials(raw: unknown): MaterialItem[] {
+  if (Array.isArray(raw)) return raw as MaterialItem[];
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as MaterialItem[]) : [];
+    } catch {
+      return [];
+    }
   }
-}
-
-/**
- * TODO 1：解析列表页。
- * 建议先找到“招标公告/采购公告”列表入口与分页参数，
- * 返回去重后的候选公告（externalId 使用平台公告 ID 或详情 URL hash）。
- */
-async function fetchCandidates(_page: Page): Promise<DaqihuiCandidate[]> {
-  // TODO: 实现列表页选择器与翻页逻辑
   return [];
 }
 
-/**
- * TODO 2：打开详情页，抽取正文、预算、截止时间、采购人与附件。
- */
-async function parseDetail(
-  _page: Page,
-  _candidate: DaqihuiCandidate,
-): Promise<DaqihuiDetail> {
-  throw new Error("parseDetail 尚未实现");
+interface AttachmentRef {
+  url: string;
+  name: string;
 }
 
-/**
- * TODO 3：写入 opportunity，并投递 ai_parse_job（有附件时）。
- * 参考 scripts/crawler/crccep.ts 的入库与文件下载逻辑。
- */
+function absoluteUrl(value: string): string | null {
+  const raw = value.trim();
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith("//")) return `https:${raw}`;
+  if (raw.startsWith("/")) return `https://www.daqihui.com${raw}`;
+  return null;
+}
+
+/** 从物料 attachments 中提取文件地址；兼容不同字段命名。 */
+function collectAttachments(materials: MaterialItem[]): AttachmentRef[] {
+  const result: AttachmentRef[] = [];
+  const seen = new Set<string>();
+
+  const walk = (value: unknown, depth: number): void => {
+    if (depth > 4 || value === null || value === undefined) return;
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, depth + 1);
+      return;
+    }
+    if (typeof value !== "object") return;
+    const row = value as Record<string, unknown>;
+    const urlCandidate = [
+      row.url,
+      row.fileUrl,
+      row.downloadUrl,
+      row.filePath,
+      row.path,
+      row.attachmentUrl,
+    ]
+      .map((item) => (typeof item === "string" ? absoluteUrl(item) : null))
+      .find(Boolean);
+
+    if (urlCandidate && !seen.has(urlCandidate)) {
+      seen.add(urlCandidate);
+      const name =
+        text(row.name) ||
+        text(row.fileName) ||
+        text(row.originalName) ||
+        urlCandidate.split("/").pop() ||
+        `attachment-${result.length + 1}`;
+      result.push({ url: urlCandidate, name });
+      return;
+    }
+
+    for (const item of Object.values(row)) walk(item, depth + 1);
+  };
+
+  for (const material of materials) walk(material.attachments, 0);
+  return result.slice(0, 10);
+}
+
+async function downloadAttachments(
+  context: BrowserContext,
+  candidate: DaqihuiCandidate,
+  materials: MaterialItem[],
+): Promise<DemoFile[]> {
+  const refs = collectAttachments(materials);
+  if (refs.length === 0) return [];
+
+  const { safeFileName, writeStorageFile } = await import("../../lib/storage");
+  const files: DemoFile[] = [];
+
+  for (const [index, ref] of refs.entries()) {
+    try {
+      const response = await context.request.get(ref.url, { timeout: 60_000 });
+      if (!response.ok()) {
+        console.warn(
+          `[crawler:${SOURCE}] 附件下载失败 HTTP ${response.status()}：${ref.url}`,
+        );
+        continue;
+      }
+      const buffer = Buffer.from(await response.body());
+      if (buffer.length === 0) continue;
+
+      const storedName = safeFileName(ref.name, "attachment");
+      const key = `daqihui/${candidate.externalId}/${Date.now()}-${index}-${storedName}`;
+      const stored = await writeStorageFile(key, buffer, {
+        contentType:
+          response.headers()["content-type"] ?? "application/octet-stream",
+      });
+      files.push({
+        name: ref.name,
+        type: "TENDER",
+        path: stored.url,
+        size: stored.size,
+      });
+    } catch (error) {
+      console.warn(
+        `[crawler:${SOURCE}] 附件保存失败：${ref.url}`,
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
+
+  return files;
+}
+
+/** 调用详情接口，组装 opportunity 字段与采购清单。 */
+async function parseDetail(
+  context: BrowserContext,
+  candidate: DaqihuiCandidate,
+): Promise<DaqihuiDetail> {
+  const response = await context.request.get(
+    `${DETAIL_API}?opportunityId=${candidate.externalId}`,
+    { timeout: 60_000 },
+  );
+  if (!response.ok()) {
+    throw new Error(`详情接口 HTTP ${response.status()}`);
+  }
+  const json = (await response.json()) as {
+    success?: boolean;
+    data?: {
+      buyoffer?: Record<string, unknown>;
+      buyerProfileCompanyName?: string;
+    } | null;
+    errorMsg?: string | null;
+  };
+  if (!json.success || !json.data?.buyoffer) {
+    throw new Error(json.errorMsg || "详情接口返回为空");
+  }
+
+  const buyoffer = json.data.buyoffer;
+  const materials = parseMaterials(buyoffer.purchaseItemWriteParamStr);
+
+  const requirements: RequirementLine[] = materials.map((material, index) => ({
+    lineNo: num(material.lineNum) ?? index + 1,
+    name: text(material.subject) || "未命名物料",
+    spec:
+      text(material.modelNumber) ||
+      text(material.productFeature).slice(0, 300),
+    unit: text(material.unit),
+    qty: num(material.purchaseAmount) ?? 0,
+    remark: text(material.outerDescribeNote) || text(material.category) || null,
+  }));
+
+  const first = requirements[0];
+  const receiveAddress =
+    buyoffer.receiveAddress && typeof buyoffer.receiveAddress === "object"
+      ? (buyoffer.receiveAddress as Record<string, unknown>)
+      : null;
+  const projectLocation =
+    text(buyoffer.receiptAddressUnion) ||
+    [text(receiveAddress?.provinceName), text(receiveAddress?.cityName), text(receiveAddress?.detail)]
+      .filter(Boolean)
+      .join(" ");
+
+  const fields: ParsedFields = {
+    projectLocation: projectLocation || null,
+    product:
+      text(buyoffer.l3CategoryNameList) ||
+      text(buyoffer.category) ||
+      first?.name ||
+      null,
+    specification: first?.spec || null,
+    unit: first?.unit || null,
+    quantity: first?.qty ?? null,
+    batch: null,
+    delivery: text(buyoffer.deliveryPeriod) || null,
+    acceptance: null,
+    payment:
+      [text(buyoffer.tradeMode), text(buyoffer.payType)]
+        .filter(Boolean)
+        .join("；") || null,
+  };
+
+  const fieldLabels: Array<[keyof ParsedFields, string]> = [
+    ["projectLocation", "项目地点"],
+    ["product", "采购品类"],
+    ["specification", "规格要求"],
+    ["unit", "计量单位"],
+    ["quantity", "数量"],
+    ["delivery", "交付时间"],
+    ["payment", "付款方式"],
+  ];
+  const missing = fieldLabels
+    .filter(([key]) => {
+      const value = fields[key];
+      return value === null || value === undefined || value === "";
+    })
+    .map(([, label]) => label);
+
+  const complete = Boolean(
+    fields.product && fields.unit && fields.quantity !== null && fields.delivery,
+  );
+  const classification: Classification = complete ? "SIMPLE" : "UNKNOWN";
+
+  const title = text(buyoffer.subject) || candidate.title;
+  const purchaser =
+    text(buyoffer.corporationName) ||
+    text(json.data.buyerProfileCompanyName) ||
+    candidate.purchaser;
+  const projectCode =
+    text(buyoffer.id) || text(buyoffer.outSideRefId) || candidate.externalId;
+  const publishAt =
+    parseShanghaiDate(text(buyoffer.gmtCreate)) || candidate.publishAt;
+  const deadlineValue = num(buyoffer.gmtQuotationExpire);
+  const bidDeadline =
+    deadlineValue !== null
+      ? new Date(deadlineValue)
+      : candidate.deadline;
+  const budgetAmount = null;
+
+  const files = await downloadAttachments(context, candidate, materials);
+
+  const rawText = [
+    `采购人：${purchaser ?? "—"}`,
+    `商机编号：${projectCode ?? "—"}`,
+    `发布时间：${publishAt ? publishAt.toISOString() : "—"}`,
+    `截止时间：${bidDeadline ? bidDeadline.toISOString() : "—"}`,
+    `收货地址：${projectLocation || "—"}`,
+    `采购清单：`,
+    ...requirements.map(
+      (item) =>
+        `${item.lineNo}. ${item.name}｜${item.spec || "—"}｜${item.qty}${item.unit || ""}`,
+    ),
+    `报价要求：${text(buyoffer.quotationRequirement) || "—"}`,
+    `交易方式：${text(buyoffer.tradeMode) || "—"}`,
+    `支付方式：${text(buyoffer.payType) || "—"}`,
+    `交货期：${text(buyoffer.deliveryPeriod) || "—"}`,
+  ].join("\n");
+
+  const parsed: ParsedNotice = {
+    classification,
+    classificationReason: complete
+      ? "大企汇询价单字段完整，可直接询价"
+      : "大企汇询价单信息不完整，需人工或 AI 补充",
+    confidence: complete ? 0.62 : 0.35,
+    model: "daqihui-scraper",
+    parsedAt: new Date().toISOString(),
+    fields,
+    missing,
+    requirements,
+    notice: { status: "NEW" },
+  };
+
+  return {
+    candidate,
+    title,
+    purchaser,
+    projectCode,
+    budgetAmount,
+    bidDeadline,
+    publishAt,
+    rawText,
+    files,
+    parsed,
+  };
+}
+
 async function persistNotice(
   detail: DaqihuiDetail,
 ): Promise<{ id: number } | null> {
@@ -149,7 +549,7 @@ async function persistNotice(
     source: SOURCE,
     externalId: detail.candidate.externalId,
     sourceUrl: detail.candidate.detailUrl,
-    title: detail.candidate.title,
+    title: detail.title,
     purchaser: detail.purchaser,
   });
   if (duplicate.duplicate) {
@@ -162,7 +562,7 @@ async function persistNotice(
   try {
     const created = await prisma.opportunity.create({
       data: {
-        title: detail.candidate.title.trim(),
+        title: detail.title,
         projectCode: detail.projectCode,
         source: SOURCE,
         sourceUrl: detail.candidate.detailUrl,
@@ -183,7 +583,12 @@ async function persistNotice(
       },
     });
 
-    if (detail.files.length > 0) {
+    const hasPdf = detail.files.some(
+      (file) =>
+        file.name.toLowerCase().endsWith(".pdf") ||
+        file.path.toLowerCase().endsWith(".pdf"),
+    );
+    if (hasPdf) {
       await enqueueAiParseJobOnce(created.id).catch((error) => {
         console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
       });
@@ -224,15 +629,6 @@ async function markRun(
   });
 }
 
-function printChecklist(): void {
-  console.log(`[crawler:${SOURCE}] 框架已就绪，待实现项：`);
-  console.log("  1. fetchCandidates()：解析列表页、分页与去重");
-  console.log("  2. parseDetail()：解析详情正文、预算、截止时间、附件");
-  console.log("  3. persistNotice()：写入 opportunity + ai_parse_job");
-  console.log("  4. 登录已实现：会话失效时自动使用爬虫管理中的账号密码重新登录");
-  console.log("  5. 完成后把 IMPLEMENTATION_READY 改为 true");
-}
-
 async function main(): Promise<void> {
   const startedAt = new Date();
   const run = await prisma.crawlRun.create({
@@ -262,75 +658,83 @@ async function main(): Promise<void> {
     const launched = await launchBrowser();
     browser = launched.browser;
     await ensureDaqihuiSession(launched.context, config);
-    const page = await openHome(launched.context, MARKET_URL);
-    const title = await page.title().catch(() => "");
-    const linkCount = await page.locator("a").count().catch(() => 0);
-    const screenshot = await captureDebug(page);
 
-    let marketFrame = page.frames().find((frame) => frame.url().includes("/go/search"));
-    if (!marketFrame) {
-      await page.waitForTimeout(3000);
-      marketFrame = page.frames().find((frame) => frame.url().includes("/go/search"));
-    }
-    let frameInfo = "";
-    if (marketFrame) {
-      const frameText = await marketFrame.locator("body").innerText().catch(() => "");
-      frameInfo = `，商机 iframe ${frameText.length} 字符`;
-    }
-    console.log(
-      `[crawler:${SOURCE}] 商机页连通：${MARKET_URL}，标题「${title}」，链接 ${linkCount} 个${frameInfo}`,
-    );
-    if (screenshot) console.log(`[crawler:${SOURCE}] 调试截图：${screenshot}`);
+    const candidates = await fetchCandidates(launched.context);
+    console.log(`[crawler:${SOURCE}] 候选公告 ${candidates.length} 条`);
 
-    if (!IMPLEMENTATION_READY) {
-      printChecklist();
-      await markRun(run.id, {
-        status: "STOPPED",
-        scannedCount: 0,
-        newCount: 0,
-        errorMessage:
-          "框架阶段：已完成首页连通性检查；列表解析与详情解析待实现",
-      });
-      return;
-    }
-
-    // 以下流程在 IMPLEMENTATION_READY = true 后启用
-    const candidates = (await fetchCandidates(page)).slice(0, config.maxItems);
     const createdItems: Array<{
       noticeId: string;
       externalId: string;
       title: string;
       sourceUrl: string;
     }> = [];
+    let skipped = 0;
+    let failures = 0;
 
     for (const candidate of candidates) {
-      const detailPage = await launched.context.newPage();
+      if (createdItems.length >= config.maxItems) break;
+
+      const duplicate = await findCrawlDuplicate({
+        source: SOURCE,
+        externalId: candidate.externalId,
+        sourceUrl: candidate.detailUrl,
+        title: candidate.title,
+        purchaser: candidate.purchaser,
+      });
+      if (duplicate.duplicate) {
+        skipped += 1;
+        console.log(
+          `[crawler:${SOURCE}] 跳过已存在：${candidate.title}（${duplicate.matchBy}）`,
+        );
+        continue;
+      }
+
       try {
-        await detailPage.goto(candidate.detailUrl, {
-          waitUntil: "domcontentloaded",
-        });
-        const detail = await parseDetail(detailPage, candidate);
+        const detail = await parseDetail(launched.context, candidate);
         const created = await persistNotice(detail);
-        if (!created) continue;
+        if (!created) {
+          skipped += 1;
+          continue;
+        }
         createdItems.push({
           noticeId: created.id.toString(),
           externalId: candidate.externalId,
-          title: candidate.title,
+          title: detail.title,
           sourceUrl: candidate.detailUrl,
         });
-      } finally {
-        await detailPage.close().catch(() => undefined);
+        console.log(
+          `[crawler:${SOURCE}] 新增：${detail.title}（附件 ${detail.files.length} 个）`,
+        );
+      } catch (error) {
+        failures += 1;
+        console.warn(
+          `[crawler:${SOURCE}] 采集失败：${candidate.title}`,
+          error instanceof Error ? error.message : error,
+        );
       }
     }
 
+    const status =
+      failures > 0
+        ? createdItems.length > 0
+          ? "PARTIAL"
+          : "FAILED"
+        : "SUCCESS";
     await markRun(run.id, {
-      status: createdItems.length > 0 ? "SUCCESS" : "PARTIAL",
+      status,
       scannedCount: candidates.length,
       newCount: createdItems.length,
       itemsJson: stringifyJson(createdItems),
-      errorMessage: createdItems.length === 0 ? "没有可入库的新公告" : null,
+      errorMessage:
+        failures > 0
+          ? `${failures} 条采集失败，跳过 ${skipped} 条重复`
+          : createdItems.length === 0
+            ? `没有新公告（跳过 ${skipped} 条重复）`
+            : null,
     });
-    console.log(`[crawler:${SOURCE}] 完成：新增 ${createdItems.length} 条`);
+    console.log(
+      `[crawler:${SOURCE}] 完成：新增 ${createdItems.length} 条，跳过 ${skipped} 条，失败 ${failures} 条`,
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[crawler:${SOURCE}] 失败：`, message);

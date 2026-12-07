@@ -28,7 +28,6 @@ export default async function CrawlSourcePage({
             <CrawlerTriggerButton
               source={meta.code}
               sourceName={meta.name}
-              frameworkOnly={meta.code === "daqihui"}
               size="sm"
             />
             <Link href="/crawl-runs" className={buttonClass({ variant: "secondary" })}>

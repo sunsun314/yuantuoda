@@ -13,14 +13,12 @@ export function CrawlerTriggerButton({
   source,
   sourceName,
   running = false,
-  frameworkOnly = false,
   variant = "primary",
   size = "md",
 }: {
   source: string;
   sourceName: string;
   running?: boolean;
-  frameworkOnly?: boolean;
   variant?: "primary" | "secondary";
   size?: "sm" | "md";
 }) {
@@ -55,15 +53,8 @@ export function CrawlerTriggerButton({
       variant={variant}
       onClick={handleTrigger}
       disabled={triggering || running}
-      title={frameworkOnly ? "框架阶段：只检查连通性并记录运行日志" : undefined}
     >
-      {running
-        ? "运行中…"
-        : triggering
-          ? "触发中…"
-          : frameworkOnly
-            ? "测试框架"
-            : "立即采集"}
+      {running ? "运行中…" : triggering ? "触发中…" : "立即采集"}
     </Button>
   );
 }

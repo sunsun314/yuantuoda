@@ -60,7 +60,7 @@ export const CRAWLER_SOURCE_OPTIONS: DictOption[] = NOTICE_SOURCE_OPTIONS.filter
 export const CRAWLER_SOURCE_DESCRIPTIONS: Record<string, string> = {
   crecgec: "中国中铁电子采购平台，需要人工登录会话，支持下载招标附件。",
   crccep: "中建云采招标公告，公开接口无需登录，自动生成公告 PDF。",
-  daqihui: "大企汇企业采购与招投标平台，采集框架已搭建，列表/详情解析待实现。",
+  daqihui: "大企汇近三天询价商机，按目标公司 companyId 采集，支持附件下载。",
 };
 
 /** 爬虫默认平台地址。 */
