@@ -45,9 +45,41 @@ const LIST_API = "https://go.daqihui.com/bcpcrm/rest/api/opportunity/v2/mainSear
 const DETAIL_API = "https://www.daqihui.com/bcpcrm/rest/api/quotation/inquiry/queryDetail";
 const DETAIL_PAGE = "https://www.daqihui.com/go/detail";
 
-const ENV_LIMIT = process.env.DQH_LIMIT?.trim()
-  ? Number(process.env.DQH_LIMIT)
-  : undefined;
+/** 调试上限：默认不限制每轮总条数。 */
+const DEBUG_LIMIT = (() => {
+  const raw = process.env.DQH_LIMIT?.trim();
+  if (!raw) return Number.POSITIVE_INFINITY;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0
+    ? Math.trunc(parsed)
+    : Number.POSITIVE_INFINITY;
+})();
+
+/** 每条公告之间的间隔：无附件固定 10 秒，有附件 10~30 秒随机。 */
+const DELAY_NO_ATTACHMENT_MS = Math.max(
+  0,
+  Number(process.env.DQH_DELAY_MS ?? "10000"),
+);
+const DELAY_ATTACHMENT_MIN_MS = Math.max(
+  0,
+  Number(process.env.DQH_DELAY_MIN_MS ?? "10000"),
+);
+const DELAY_ATTACHMENT_MAX_MS = Math.max(
+  DELAY_ATTACHMENT_MIN_MS,
+  Number(process.env.DQH_DELAY_MAX_MS ?? "30000"),
+);
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function delayFor(hasAttachments: boolean): number {
+  if (!hasAttachments) return DELAY_NO_ATTACHMENT_MS;
+  return Math.round(
+    DELAY_ATTACHMENT_MIN_MS +
+      Math.random() * (DELAY_ATTACHMENT_MAX_MS - DELAY_ATTACHMENT_MIN_MS),
+  );
+}
 const HEADLESS = process.env.DQH_HEADLESS !== "0";
 
 const USER_AGENT =
@@ -647,7 +679,7 @@ async function main(): Promise<void> {
   let browser: Browser | null = null;
 
   try {
-    const config = await loadDaqihuiConfig(ENV_LIMIT);
+    const config = await loadDaqihuiConfig();
     if (!config.enabled) {
       await markRun(run.id, {
         status: "STOPPED",
@@ -663,9 +695,16 @@ async function main(): Promise<void> {
 
     const candidates = await fetchCandidates(launched.context);
     console.log(
-      `[crawler:${SOURCE}] 候选公告 ${candidates.length} 条，本轮新增上限 ${config.maxItems} 条（${
-        ENV_LIMIT !== undefined ? "DQH_LIMIT 覆盖" : "爬虫配置 maxItemsPerRun"
-      }）`,
+      `[crawler:${SOURCE}] 候选公告 ${candidates.length} 条；不限制每轮总条数${
+        Number.isFinite(DEBUG_LIMIT) ? `（调试上限 ${DEBUG_LIMIT} 条）` : ""
+      }`,
+    );
+    console.log(
+      `[crawler:${SOURCE}] 入库间隔：无附件 ${Math.round(
+        DELAY_NO_ATTACHMENT_MS / 1000,
+      )} 秒；有附件 ${Math.round(
+        DELAY_ATTACHMENT_MIN_MS / 1000,
+      )}~${Math.round(DELAY_ATTACHMENT_MAX_MS / 1000)} 秒随机`,
     );
 
     const createdItems: Array<{
@@ -677,8 +716,8 @@ async function main(): Promise<void> {
     let skipped = 0;
     let failures = 0;
 
-    for (const candidate of candidates) {
-      if (createdItems.length >= config.maxItems) break;
+    for (const [index, candidate] of candidates.entries()) {
+      if (createdItems.length >= DEBUG_LIMIT) break;
 
       const duplicate = await findCrawlDuplicate({
         source: SOURCE,
@@ -695,6 +734,8 @@ async function main(): Promise<void> {
         continue;
       }
 
+      let waitMs = 0;
+      let waitLabel = "";
       try {
         const detail = await parseDetail(launched.context, candidate);
         const created = await persistNotice(detail);
@@ -708,15 +749,30 @@ async function main(): Promise<void> {
           title: detail.title,
           sourceUrl: candidate.detailUrl,
         });
+        waitMs = delayFor(detail.files.length > 0);
+        waitLabel =
+          detail.files.length > 0
+            ? `含 ${detail.files.length} 个附件`
+            : "无附件";
         console.log(
           `[crawler:${SOURCE}] 新增：${detail.title}（附件 ${detail.files.length} 个）`,
         );
       } catch (error) {
         failures += 1;
+        waitMs = DELAY_NO_ATTACHMENT_MS;
+        waitLabel = "采集失败后";
         console.warn(
           `[crawler:${SOURCE}] 采集失败：${candidate.title}`,
           error instanceof Error ? error.message : error,
         );
+      }
+
+      const hasNext = index < candidates.length - 1;
+      if (waitMs > 0 && hasNext && createdItems.length < DEBUG_LIMIT) {
+        console.log(
+          `[crawler:${SOURCE}] ${waitLabel}，等待 ${(waitMs / 1000).toFixed(1)} 秒后处理下一条`,
+        );
+        await sleep(waitMs);
       }
     }
 

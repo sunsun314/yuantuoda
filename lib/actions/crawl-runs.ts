@@ -136,6 +136,8 @@ const CRAWLER_SCRIPTS: Record<string, { script: string; label: string }> = {
 const runningTriggers = new Set<string>();
 
 const STALE_RUN_MS = 10 * 60 * 1000;
+/** 大企汇不限制每轮条数，单轮可能持续很久，用更长的运行判定窗口。 */
+const DAQIHUI_STALE_RUN_MS = 6 * 60 * 60 * 1000;
 
 export async function triggerCrawlerRun(
   input: TriggerCrawlerRunInput,
@@ -160,7 +162,12 @@ export async function triggerCrawlerRun(
     where: {
       source,
       status: "RUNNING",
-      startedAt: { gte: new Date(Date.now() - STALE_RUN_MS) },
+      startedAt: {
+        gte: new Date(
+          Date.now() -
+            (source === "daqihui" ? DAQIHUI_STALE_RUN_MS : STALE_RUN_MS),
+        ),
+      },
     },
     select: { id: true },
   });

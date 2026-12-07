@@ -335,15 +335,28 @@ export function CrawlerConfigPanel({
                   placeholder="30"
                 />
               </Field>
-              <Field label="每轮最多入库" hint="建议 1–10 条，避免一次抓取过多。">
-                <input
-                  className="input"
-                  inputMode="numeric"
-                  value={form.maxItemsPerRun}
-                  onChange={(event) => update("maxItemsPerRun", event.target.value)}
-                  placeholder="3"
-                />
-              </Field>
+              {source === "daqihui" ? (
+                <Field
+                  label="每轮入库节奏"
+                  hint="大企汇不限制每轮总条数，按固定间隔逐条处理。"
+                >
+                  <div className="rounded-md border border-line bg-surface px-3 py-2 text-[12px] leading-5 text-ink-muted">
+                    不带附件：10 秒/条
+                    <br />
+                    带附件：10~30 秒随机/条
+                  </div>
+                </Field>
+              ) : (
+                <Field label="每轮最多入库" hint="建议 1–10 条，避免一次抓取过多。">
+                  <input
+                    className="input"
+                    inputMode="numeric"
+                    value={form.maxItemsPerRun}
+                    onChange={(event) => update("maxItemsPerRun", event.target.value)}
+                    placeholder="3"
+                  />
+                </Field>
+              )}
               <Field label="每日开始时间" hint="留空表示全天可运行。">
                 <input
                   type="time"

@@ -23,10 +23,6 @@ const LOGIN_URL = "https://member.daqihui.com/go/portal/login";
 const MEMBER_API = "https://go.daqihui.com/bcpmember/queryCurrentMember";
 const DEFAULT_BASE_URL = "https://www.daqihui.com/go";
 
-function clampLimit(value: number): number {
-  return Math.min(50, Math.max(1, Math.trunc(value)));
-}
-
 export interface DaqihuiCredentials {
   account: string;
   password: string;
@@ -35,13 +31,10 @@ export interface DaqihuiCredentials {
 export interface DaqihuiRuntimeConfig extends DaqihuiCredentials {
   baseUrl: string;
   enabled: boolean;
-  maxItems: number;
 }
 
 /** 从 crawler_config 读取大企汇配置；账号密码只从数据库取。 */
-export async function loadDaqihuiConfig(
-  limit?: number,
-): Promise<DaqihuiRuntimeConfig> {
+export async function loadDaqihuiConfig(): Promise<DaqihuiRuntimeConfig> {
   const row = await prisma.crawlerConfig.findUnique({ where: { source: "daqihui" } });
   if (!row) {
     throw new Error("未找到大企汇爬虫配置，请先在爬虫管理中保存配置");
@@ -55,12 +48,6 @@ export async function loadDaqihuiConfig(
     password: row.password,
     baseUrl: (row.baseUrl || DEFAULT_BASE_URL).replace(/\/$/, ""),
     enabled: row.enabled,
-    // 页面配置优先；显式传入 limit（DQH_LIMIT）时才覆盖，最大 50 条
-    maxItems: clampLimit(
-      limit !== undefined && Number.isFinite(limit)
-        ? limit
-        : (row.maxItemsPerRun ?? 3),
-    ),
   };
 }
 
