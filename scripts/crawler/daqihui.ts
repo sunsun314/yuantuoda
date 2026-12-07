@@ -45,7 +45,9 @@ const LIST_API = "https://go.daqihui.com/bcpcrm/rest/api/opportunity/v2/mainSear
 const DETAIL_API = "https://www.daqihui.com/bcpcrm/rest/api/quotation/inquiry/queryDetail";
 const DETAIL_PAGE = "https://www.daqihui.com/go/detail";
 
-const LIMIT = Math.max(1, Number(process.env.DQH_LIMIT ?? "3"));
+const ENV_LIMIT = process.env.DQH_LIMIT?.trim()
+  ? Number(process.env.DQH_LIMIT)
+  : undefined;
 const HEADLESS = process.env.DQH_HEADLESS !== "0";
 
 const USER_AGENT =
@@ -645,7 +647,7 @@ async function main(): Promise<void> {
   let browser: Browser | null = null;
 
   try {
-    const config = await loadDaqihuiConfig(LIMIT);
+    const config = await loadDaqihuiConfig(ENV_LIMIT);
     if (!config.enabled) {
       await markRun(run.id, {
         status: "STOPPED",
@@ -660,7 +662,11 @@ async function main(): Promise<void> {
     await ensureDaqihuiSession(launched.context, config);
 
     const candidates = await fetchCandidates(launched.context);
-    console.log(`[crawler:${SOURCE}] 候选公告 ${candidates.length} 条`);
+    console.log(
+      `[crawler:${SOURCE}] 候选公告 ${candidates.length} 条，本轮新增上限 ${config.maxItems} 条（${
+        ENV_LIMIT !== undefined ? "DQH_LIMIT 覆盖" : "爬虫配置 maxItemsPerRun"
+      }）`,
+    );
 
     const createdItems: Array<{
       noticeId: string;

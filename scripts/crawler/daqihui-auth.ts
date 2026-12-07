@@ -23,6 +23,10 @@ const LOGIN_URL = "https://member.daqihui.com/go/portal/login";
 const MEMBER_API = "https://go.daqihui.com/bcpmember/queryCurrentMember";
 const DEFAULT_BASE_URL = "https://www.daqihui.com/go";
 
+function clampLimit(value: number): number {
+  return Math.min(50, Math.max(1, Math.trunc(value)));
+}
+
 export interface DaqihuiCredentials {
   account: string;
   password: string;
@@ -51,9 +55,11 @@ export async function loadDaqihuiConfig(
     password: row.password,
     baseUrl: (row.baseUrl || DEFAULT_BASE_URL).replace(/\/$/, ""),
     enabled: row.enabled,
-    maxItems: Math.min(
-      Math.max(1, limit ?? 3),
-      Math.max(1, row.maxItemsPerRun ?? 3),
+    // 页面配置优先；显式传入 limit（DQH_LIMIT）时才覆盖，最大 50 条
+    maxItems: clampLimit(
+      limit !== undefined && Number.isFinite(limit)
+        ? limit
+        : (row.maxItemsPerRun ?? 3),
     ),
   };
 }

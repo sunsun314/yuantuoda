@@ -90,11 +90,20 @@ GET https://www.daqihui.com/bcpcrm/rest/api/quotation/inquiry/queryDetail?opport
   → 写 crawl_run（扫描数 / 新增数 / 跳过数 / 失败数）
 ```
 
-每轮新增上限取：
+每轮新增上限：
 
 ```text
-min(DQH_LIMIT, crawler_config.maxItemsPerRun)
+默认 = crawler_config.maxItemsPerRun（爬虫管理页面「每轮最多入库条数」，默认 3，最大 50）
+如果显式设置了 DQH_LIMIT，则使用 DQH_LIMIT
 ```
+
+所以每次只新增 1~3 条不是报错，而是配置上限导致：
+
+- 列表会扫描全部候选（例如 220 条）；
+- 去重后只取前 N 条入库；
+- 其余公告留到下一轮继续采集。
+
+需要一次采更多：打开「爬虫管理 → 大企汇 → 详细配置 → 每轮最多入库条数」，改成 10 / 20 / 50 后保存，再点「立即采集」。
 
 ## 4. 去重
 
