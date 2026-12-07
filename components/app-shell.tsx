@@ -57,7 +57,7 @@ const NAV_ITEMS = [
   },
   {
     href: "/history",
-    label: "成交跟踪",
+    label: "AI成交反馈",
     match: (pathname: string) => pathname.startsWith("/history"),
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -127,7 +127,7 @@ function breadcrumb(pathname: string): string {
   if (pathname === "/") return "主看板";
   if (pathname === "/notices") return "AI 标讯列表";
   if (pathname === "/opportunities") return "AI执行";
-  if (pathname === "/history") return "成交跟踪";
+  if (pathname === "/history") return "AI成交反馈";
   if (pathname === "/approvals") return "审批中心";
   if (pathname === "/users") return "管理智能仓";
   if (pathname === "/crawl-runs") return "管理智能仓 · 爬虫管理";

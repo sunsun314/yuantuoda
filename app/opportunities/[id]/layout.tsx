@@ -196,7 +196,7 @@ export default async function OpportunityLayout({
           <Link href={`/opportunities/${id}/documents`} className="link">
             报价文件 / 完成投标
           </Link>
-          <span className="text-ink-faint">。完成后项目进入成交跟踪。</span>
+          <span className="text-ink-faint">。完成后项目进入AI成交反馈。</span>
         </div>
       ) : ["SUBMITTED", "WON", "LOST"].includes(opportunity.stage) ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-line bg-surface/60 px-4 py-2.5 text-[13px] leading-5 text-ink">

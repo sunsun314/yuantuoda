@@ -89,7 +89,7 @@ export async function listNotices(
       where.parsedJson = { contains: `"classification":"${classification}"` };
     }
 
-    // AI 标讯只展示尚未立项的标讯；已立项记录继续在 AI执行 / 成交跟踪查看。
+    // AI 标讯只展示尚未立项的标讯；已立项记录继续在 AI执行 / AI成交反馈查看。
     where.NOT = {
       OR: [
         { projectCode: { startsWith: "BID-" } },

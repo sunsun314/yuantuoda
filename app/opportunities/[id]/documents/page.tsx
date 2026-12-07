@@ -250,7 +250,7 @@ export default function DocumentsPage() {
 
   const handleSubmitBid = useCallback(async () => {
     const user = readDemoUser();
-    if (!window.confirm("确认完成投标？完成后项目将进入成交跟踪，且不能再修改文件。")) {
+    if (!window.confirm("确认完成投标？完成后项目将进入AI成交反馈，且不能再修改文件。")) {
       return;
     }
     setSubmitting(true);
@@ -260,7 +260,7 @@ export default function DocumentsPage() {
         setOpportunity((current) =>
           current ? { ...current, stage: result.data.stage } : current,
         );
-        show("已完成投标，项目已进入成交跟踪");
+        show("已完成投标，项目已进入AI成交反馈");
         reload();
         router.refresh();
       } else {
@@ -676,7 +676,7 @@ export default function DocumentsPage() {
             <h2 className="text-[14px] font-semibold text-ink">投标递交</h2>
             <p className="mt-1 text-[12px] leading-5 text-ink-muted">
               报价文件已就绪、合规自检全部通过后，在这里完成投标。
-              完成后项目进入「成交跟踪」，AI执行列表不再显示。
+              完成后项目进入「AI成交反馈」，AI执行列表不再显示。
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -687,11 +687,11 @@ export default function DocumentsPage() {
                   已完成投标
                 </span>
                 <Link href="/history" className={buttonClass({ variant: "secondary", size: "sm" })}>
-                  成交跟踪
+                  AI成交反馈
                 </Link>
               </>
             ) : (
-              <Tooltip content={passed ? "确认后进入成交跟踪" : "还有合规项未通过"}>
+              <Tooltip content={passed ? "确认后进入AI成交反馈" : "还有合规项未通过"}>
                 <Button onClick={handleSubmitBid} disabled={!passed || submitting}>
                   {submitting ? "提交中…" : "完成投标"}
                 </Button>

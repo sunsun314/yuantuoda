@@ -58,7 +58,7 @@ const CRAWL: Record<string, { label: string; tone: Tone }> = {
   STOPPED: { label: "已停止", tone: "gray" },
 };
 
-/** 成交跟踪状态 */
+/** AI成交反馈状态 */
 const HISTORY: Record<string, { label: string; tone: Tone }> = {
   SUBMITTED: { label: "已投标", tone: "green" },
   WON: { label: "中标", tone: "green" },

@@ -527,7 +527,7 @@ function NoticesContent() {
         empty={
           <EmptyState
             title="没有符合条件的标讯"
-            description="默认只展示未截止且未立项的标讯。已立项项目请在「AI执行」或「成交跟踪」查看；已截止标讯可在「成交跟踪」查看。"
+            description="默认只展示未截止且未立项的标讯。已立项项目请在「AI执行」或「AI成交反馈」查看；已截止标讯可在「AI成交反馈」查看。"
             action={
               <Button variant="secondary" onClick={resetFilters}>
                 重置筛选

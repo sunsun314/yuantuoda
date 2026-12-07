@@ -1,7 +1,7 @@
 "use server";
 
 /**
- * 成交跟踪列表：
+ * AI成交反馈列表：
  * - 已完成：SUBMITTED / WON / LOST；
  * - 已过期：仍处于入围→文件就绪，但投标截止时间已过；
  * - 已作废：ABANDONED；流标：FAILED；
@@ -167,7 +167,7 @@ export async function listBidHistory(
 
     return { ok: true, data: { items, total } };
   } catch (error) {
-    console.error("[listBidHistory] 查询成交跟踪失败", error);
-    return { ok: false, error: "成交跟踪查询失败，请稍后重试" };
+    console.error("[listBidHistory] 查询AI成交反馈失败", error);
+    return { ok: false, error: "AI成交反馈查询失败，请稍后重试" };
   }
 }

@@ -58,10 +58,10 @@ export default async function BidHistoryPage({
   if (!result.ok) {
     return (
       <>
-        <PageHeader title="成交跟踪" subtitle="加载失败" />
+        <PageHeader title="AI成交反馈" subtitle="加载失败" />
         <div className="card">
           <EmptyState
-            title="成交跟踪加载失败"
+            title="AI成交反馈加载失败"
             description={result.error}
             action={
               <Link href="/history" className={buttonClass()}>
@@ -223,7 +223,7 @@ export default async function BidHistoryPage({
   return (
     <>
       <PageHeader
-        title="成交跟踪"
+        title="AI成交反馈"
         subtitle={`共 ${total} 个 · ${statusLabel}；正常进行中的项目不会出现`}
         actions={
           <Link href="/opportunities" className={buttonClass({ variant: "secondary" })}>
