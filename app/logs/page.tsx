@@ -4,7 +4,7 @@ import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { FilterBar, FilterField } from "@/components/filter-bar";
 import { formatDateTime } from "@/components/format";
-import type { OperationLogItem } from "@/components/mocks/types";
+import type { OperationLogItem } from "@/components/app-types";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
 import { Tooltip } from "@/components/tooltip";

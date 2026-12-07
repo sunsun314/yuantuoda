@@ -229,9 +229,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
 
           <div className="border-t border-line px-4 py-3 text-[11px] leading-5 text-ink-faint">
-            演示数据
+            投标作业系统
             <br />
-            正式版支持一键重置
+            v0.2
           </div>
         </aside>
 

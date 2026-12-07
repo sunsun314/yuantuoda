@@ -15,7 +15,6 @@
 #   DATA_DIR=/data/bidops-storage
 #   DB_NAME=bidops DB_USER=bidops DB_PASSWORD=（不填自动生成）
 #   DOMAIN=your.domain.com（不填则用 _ 默认站点）
-#   SEED_DEMO=yes|no（默认 no，后续按业务要求再构建数据）
 #   MYSQL_MODE=install|existing（默认 install）
 #   INSTALL_CRAWLER=yes|no（默认 no）
 #   INSTALL_AI_WORKER=yes|no（默认 yes）
@@ -42,7 +41,6 @@ if [ -z "${DB_PASSWORD:-}" ] && [ -f "${APP_DIR}/.env" ]; then
 fi
 DB_PASSWORD="${DB_PASSWORD:-$(openssl rand -hex 16 2>/dev/null || date +%s%N)}"
 DOMAIN="${DOMAIN:-_}"
-SEED_DEMO="${SEED_DEMO:-no}"
 MYSQL_MODE="${MYSQL_MODE:-install}"
 INSTALL_CRAWLER="${INSTALL_CRAWLER:-no}"
 INSTALL_AI_WORKER="${INSTALL_AI_WORKER:-yes}"
@@ -281,12 +279,7 @@ install_and_build() {
   log "同步数据库表结构"
   run_as_app "cd '$APP_DIR' && npx prisma db push"
 
-  if [ "$SEED_DEMO" = "yes" ]; then
-    log "写入演示数据"
-    run_as_app "cd '$APP_DIR' && npm run demo:seed"
-  else
-    log "跳过 seed；后续按业务要求执行 npm run demo:seed"
-  fi
+  log "跳过演示数据（业务数据由爬虫采集或页面录入）"
 
   log "构建 Next.js"
   run_as_app "cd '$APP_DIR' && npm run build"
@@ -447,7 +440,7 @@ ${domain_summary}
   1. 在阿里云安全组放行 80/443，不要放行 3306；
   2. 编辑 ${APP_DIR}/.env 填写 DEEPSEEK_API_KEY / 爬虫账号；
   3. 如需 HTTPS，安装 certbot 并配置证书；
-  4. 如需演示数据：cd ${APP_DIR} && npm run demo:seed。
+  4. 爬虫账号在「管理智能仓 → 爬虫管理」中维护。
   5. 确认 ${DATA_DIR} 在独立数据盘上，并配置备份。
 ============================================================
 EOF

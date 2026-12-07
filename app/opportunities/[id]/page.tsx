@@ -3,7 +3,7 @@ import { Button, buttonClass } from "@/components/button";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { formatDateTime } from "@/components/format";
-import type { RequirementLine } from "@/components/mocks/types";
+import type { RequirementLine } from "@/components/app-types";
 import { StatusTag } from "@/components/status-tag";
 import { Tooltip } from "@/components/tooltip";
 import { toOpportunityDetail } from "@/components/view-adapters";

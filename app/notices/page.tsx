@@ -10,9 +10,8 @@ import { readDemoUser } from "@/components/demo-user";
 import { EmptyState } from "@/components/empty-state";
 import { FilterBar, FilterField } from "@/components/filter-bar";
 import { formatDate, remainingLabel, remainingToneClass } from "@/components/format";
-import { NOTICE_REGIONS } from "@/components/mocks/notices";
-import type { Classification, NoticeListItem } from "@/components/mocks/types";
-import { NOTICE_SOURCE_OPTIONS } from "@/lib/dictionaries";
+import type { Classification, NoticeListItem } from "@/components/app-types";
+import { NOTICE_SOURCE_OPTIONS, REGION_OPTIONS } from "@/lib/dictionaries";
 import { MoneyCompact } from "@/components/money";
 import { NoticeAiStatusField } from "@/components/notice-ai-status";
 import { PageHeader } from "@/components/page-header";
@@ -509,9 +508,9 @@ function NoticesContent() {
           <FilterField label="地区" className="w-[180px]">
             <select key={`region-${region}`} name="region" defaultValue={region} className="select w-full">
               <option value="">全部地区</option>
-              {NOTICE_REGIONS.map((item) => (
-                <option key={item} value={item}>
-                  {item}
+              {REGION_OPTIONS.map((item) => (
+                <option key={item.code} value={item.code}>
+                  {item.name}
                 </option>
               ))}
             </select>

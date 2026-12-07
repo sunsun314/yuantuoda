@@ -42,8 +42,9 @@ sudo MYSQL_MODE=existing MYSQL_ROOT_PASSWORD='root密码' bash scripts/deploy-al
 首次部署后还需要：
 
 - 阿里云安全组放行 80/443，不要放行 3306；
-- 编辑 `/opt/bidops/.env` 填写 DeepSeek Key 和爬虫账号；
-- 需要演示数据时执行 `cd /opt/bidops && npm run demo:seed`。
+- 编辑 `/opt/bidops/.env` 填写 DeepSeek Key；
+- 爬虫账号在「管理智能仓 → 爬虫管理」中维护；
+- 不再自动写入演示数据，业务数据由爬虫采集或页面录入。
 
 ## 1. 目录规划
 
@@ -111,13 +112,13 @@ npx prisma generate
 npx prisma db push
 ```
 
-数据构建按后续业务要求再执行，例如：
+默认不写入任何演示数据。如需清理历史演示数据：
 
 ```bash
-npm run demo:seed
+npm run data:clear-demo
 ```
 
-注意：`npm run demo:reset` 会执行 `prisma db push --force-reset`，会清空数据库，生产环境不要误用。
+该命令会删除演示标讯、供应商、报价、演示公司和操作日志，保留账号、内置 Skill 与爬虫配置。
 
 ## 5. 构建与启动
 

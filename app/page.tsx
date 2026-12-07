@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Button, buttonClass } from "@/components/button";
 import { cn } from "@/components/cn";
 import { formatDate, remainingLabel, remainingToneClass } from "@/components/format";
-import { getDashboardMock } from "@/components/mocks/dashboard";
+import { getDashboardData } from "@/lib/dashboard";
 import { PageHeader } from "@/components/page-header";
 import { StatusTag } from "@/components/status-tag";
 import { Tooltip } from "@/components/tooltip";
@@ -24,8 +24,8 @@ const DUE_TONE: Record<string, string> = {
   normal: "text-ink-muted",
 };
 
-export default function WorkbenchPage() {
-  const { stats, todos, deadlines } = getDashboardMock();
+export default async function WorkbenchPage() {
+  const { stats, todos, deadlines } = await getDashboardData();
   const dueToday = todos.filter((todo) => todo.dueTone === "danger").length;
 
   return (
@@ -157,12 +157,13 @@ export default function WorkbenchPage() {
                 操作日志
                 <span aria-hidden="true">→</span>
               </Link>
-              <Tooltip content="正式版支持；演示环境请运行 npm run demo:reset" className="w-full">
-                <span className="flex w-full cursor-not-allowed items-center justify-between rounded-md border border-line bg-surface px-3 py-2 text-[13px] text-ink-faint">
-                  重置演示数据
-                  <span aria-hidden="true">→</span>
-                </span>
-              </Tooltip>
+              <Link
+                href="/crawl-runs"
+                className="flex items-center justify-between rounded-md border border-line px-3 py-2 text-[13px] text-ink transition-colors hover:border-brand hover:text-brand"
+              >
+                采集任务
+                <span aria-hidden="true">→</span>
+              </Link>
             </div>
           </section>
         </div>

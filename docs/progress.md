@@ -604,3 +604,13 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - `daqihui` 的 `persistNotice` 已按同一规则实现，重复公告直接跳过；
 - AI 解析任务改为 `enqueueAiParseJobOnce`，已有 PENDING/RUNNING/SUCCESS 任务时不再重复投递；
 - 新增 `scripts/smoke-crawler-dedup.ts`，验证 externalId、标题标准化、不同标题不误判、任务幂等全部通过。
+
+## 移除 mock 数据与前端 mock 代码（2026-12-08）
+
+- 主看板改为真实数据库聚合（`lib/dashboard.ts`），统计待处理标讯、进行中商机、临近截止与待办/截止列表；
+- 删除 `components/mocks/` 全部 mock 数据模块；类型迁到 `components/app-types.ts`，标讯展示字典迁到 `lib/notice-display.ts`；
+- AI 标讯地区筛选改用 `REGION_OPTIONS` 的 code，修复原来按名称筛选不生效的问题；
+- 移除侧边栏“演示数据/一键重置”、主看板“重置演示数据”和错误页 demo:reset 文案；
+- 新增 `scripts/clear-demo-data.ts` 与 `npm run data:clear-demo`，已清理 53 条演示标讯、10 家供应商、3 条报价、3 家演示公司与全部演示日志；
+- 部署脚本移除 `SEED_DEMO`，不再自动写入演示数据；README 与部署文档同步更新；
+- 爬虫管理详情页新增「立即采集 / 测试框架」按钮，复用 `CrawlerTriggerButton`。

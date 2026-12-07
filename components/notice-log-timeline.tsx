@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/button";
 import { formatDateTime } from "@/components/format";
-import type { OperationLogItem } from "@/components/mocks/types";
+import type { OperationLogItem } from "@/components/app-types";
 import { toLogItem } from "@/components/view-adapters";
 import { listLogs } from "@/lib/actions/log";
 

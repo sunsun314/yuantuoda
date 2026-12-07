@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { buttonClass } from "@/components/button";
 import { CrawlRunList } from "@/components/crawl-run-list";
 import { CrawlerConfigPanel } from "@/components/crawler-config-panel";
+import { CrawlerTriggerButton } from "@/components/crawler-trigger-button";
 import { ManagementHubTabs } from "@/components/management-hub-tabs";
 import { PageHeader } from "@/components/page-header";
 import { CRAWLER_SOURCE_OPTIONS } from "@/lib/dictionaries";
@@ -23,9 +24,17 @@ export default async function CrawlSourcePage({
         title={meta.name}
         subtitle={`来源编码 ${meta.code} · 该来源的采集记录与新增明细`}
         actions={
-          <Link href="/crawl-runs" className={buttonClass({ variant: "secondary" })}>
-            返回爬虫管理
-          </Link>
+          <>
+            <CrawlerTriggerButton
+              source={meta.code}
+              sourceName={meta.name}
+              frameworkOnly={meta.code === "daqihui"}
+              size="sm"
+            />
+            <Link href="/crawl-runs" className={buttonClass({ variant: "secondary" })}>
+              返回爬虫管理
+            </Link>
+          </>
         }
       />
       <ManagementHubTabs />

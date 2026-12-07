@@ -1,5 +1,5 @@
 import { cn } from "@/components/cn";
-import type { Classification } from "@/components/mocks/types";
+import type { Classification } from "@/components/app-types";
 
 const CLASSIFICATION_META: Record<
   Classification,

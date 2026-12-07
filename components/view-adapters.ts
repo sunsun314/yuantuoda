@@ -1,7 +1,7 @@
 /**
  * 后端 DTO → 页面视图模型。
  *
- * 页面在 D1 阶段是按 components/mocks/types.ts 写的，
+ * 页面类型契约在 components/app-types.ts，
  * 这里把 lib/types.ts 的 Action 返回值映射成同一套形状，
  * 避免为了接真实数据去改 10 个页面的展示代码。
  */
@@ -22,7 +22,7 @@ import type {
   OpportunityDetail as ViewOpportunityDetail,
   ParsedJson,
   RequirementLine as ViewRequirementLine,
-} from "@/components/mocks/types";
+} from "@/components/app-types";
 
 const ACTION_LABELS: Record<string, string> = {
   "notice.create_case": "立项",
@@ -59,8 +59,6 @@ const ACTION_LABELS: Record<string, string> = {
   "document.compliance": "合规自检",
   "bid.review": "成交复盘",
   "supplier.create": "新增供应商",
-  "demo.seed": "初始化演示数据",
-  "demo.reset": "重置演示数据",
 };
 
 function text(value: unknown, fallback = ""): string {

@@ -4,12 +4,12 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/button";
 import { cn } from "@/components/cn";
-import { PARSE_FIELD_LABELS } from "@/components/mocks/notices";
+import { PARSE_FIELD_LABELS } from "@/lib/notice-display";
 import type {
   Classification,
   NoticeDetail,
   RequirementLine,
-} from "@/components/mocks/types";
+} from "@/components/app-types";
 import { useToast } from "@/components/toast";
 import { CATEGORY_OPTIONS, REGION_OPTIONS } from "@/lib/dictionaries";
 import { updateNotice } from "@/lib/actions/notice";

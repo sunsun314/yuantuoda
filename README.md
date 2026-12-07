@@ -11,15 +11,14 @@ cp .env.example .env
 # 编辑 .env 中的 DATABASE_URL
 npm install
 npm run db:push
-npm run demo:seed
 npm run dev
 ```
 
-打开 http://localhost:3000
+打开 http://localhost:3000。业务数据通过爬虫采集或页面录入产生，不再自动写入演示数据。
 
 本机开发 MySQL 的安装与启停见 `docs/local-mysql.md`；ECS 部署见 `docs/deploy-aliyun-mysql.md`。
 
-演示账号：
+初始账号：
 
 | 账号 | 密码 | 角色 |
 |---|---|---|

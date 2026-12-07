@@ -1,5 +1,4 @@
-// DEMO_MOCK: 前端临时数据契约。后端 lib/actions 就绪后整体替换，页面只依赖这里的类型形状。
-// 字段与 docs/demo-contracts.md 第 4 节对齐；金额单位：元。
+// 页面展示用类型契约（与后端 lib/actions 返回结构对齐）。金额单位：元。
 
 export type OpportunityStage =
   | "NEW"
@@ -37,7 +36,7 @@ export interface ParsedJson {
   aiScreening?: "PASSED" | "FAILED";
   fields: Record<string, string>;
   missing: string[];
-  /** DEMO_MOCK 附加：字段对应的公告原文摘录，用于左右对照 */
+  /** 字段对应的公告原文摘录，用于左右对照 */
   fieldSources?: Record<string, string>;
 }
 

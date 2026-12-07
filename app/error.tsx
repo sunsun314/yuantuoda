@@ -14,7 +14,7 @@ export default function AppError({
     <div className="card">
       <ErrorState
         title="页面加载失败"
-        description="服务暂时不可用，请稍后重试。若问题持续，可运行 npm run demo:reset 恢复演示数据。"
+        description="服务暂时不可用，请稍后重试。若问题持续，请联系管理员检查服务与数据库。"
         action={<Button onClick={reset}>重试</Button>}
       />
       {error.digest ? (

@@ -11,8 +11,8 @@ import {
 import {
   CLASSIFICATION_LABELS,
   PARSE_FIELD_LABELS,
-} from "@/components/mocks/notices";
-import type { Classification } from "@/components/mocks/types";
+} from "@/lib/notice-display";
+import type { Classification } from "@/components/app-types";
 import { Money } from "@/components/money";
 import { NoticeAiStatusBadges } from "@/components/notice-ai-status";
 import { NoticeCaseAction } from "@/components/notice-case-action";
