@@ -13,6 +13,7 @@ import {
 } from "../mappers";
 import type {
   ActionResult,
+  IdInput,
   MatchSuppliersInput,
   RecommendSuppliersWithAiInput,
   SupplierMatch,
@@ -31,6 +32,7 @@ import {
   type SupplierRecommendation,
 } from "../supplier-recommend";
 import { systemPromptWithSkillRules } from "../skill-rules";
+import { parseJson, stringifyJson } from "../json";
 import { resolveActor, writeLog } from "./log";
 
 /** 匹配页最多展示的候选数量（契约要求 5~6 个）。 */
@@ -376,6 +378,19 @@ export async function recommendSuppliersWithAi(
     }
 
     try {
+      await prisma.opportunity.update({
+        where: { id: opportunity.id },
+        data: {
+          supplierRecommendationJson: stringifyJson(recommendation),
+          supplierRecommendationAt: generatedAt,
+          supplierRecommendationModel: recommendation.model,
+        },
+      });
+    } catch (error) {
+      console.warn("[recommendSuppliersWithAi] 保存推荐结果失败", error);
+    }
+
+    try {
       const actor = await resolveActor(input.actorId);
       await writeLog({
         userId: actor.id,
@@ -402,5 +417,60 @@ export async function recommendSuppliersWithAi(
   } catch (error) {
     console.error("[recommendSuppliersWithAi] 供应商推荐失败", error);
     return { ok: false, error: "供应商推荐失败，请稍后重试" };
+  }
+}
+
+
+/** 读取已保存的供应商推荐结果（立项后自动生成）。 */
+export async function getSupplierRecommendation(input: {
+  opportunityId: IdInput;
+}): Promise<ActionResult<SupplierRecommendation | null>> {
+  const opportunityId = pickId(input, "opportunityId");
+  if (opportunityId === null) {
+    return { ok: false, code: "INVALID_ID", error: "商机 ID 不合法" };
+  }
+
+  try {
+    const row = await prisma.opportunity.findUnique({
+      where: { id: opportunityId },
+      select: {
+        id: true,
+        supplierRecommendationJson: true,
+        supplierRecommendationAt: true,
+      },
+    });
+    if (!row) {
+      return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
+    }
+    if (!row.supplierRecommendationJson) {
+      return { ok: true, data: null };
+    }
+
+    const parsed = parseJson<SupplierRecommendation | null>(
+      row.supplierRecommendationJson,
+      null,
+    );
+    if (
+      !parsed ||
+      !Array.isArray(parsed.items) ||
+      (parsed.source !== "AI" && parsed.source !== "RULE")
+    ) {
+      return { ok: true, data: null };
+    }
+
+    return {
+      ok: true,
+      data: {
+        ...parsed,
+        opportunityId: row.id.toString(),
+        generatedAt:
+          parsed.generatedAt ||
+          row.supplierRecommendationAt?.toISOString() ||
+          new Date().toISOString(),
+      },
+    };
+  } catch (error) {
+    console.error("[getSupplierRecommendation] 读取推荐失败", error);
+    return { ok: false, error: "供应商推荐加载失败，请稍后重试" };
   }
 }

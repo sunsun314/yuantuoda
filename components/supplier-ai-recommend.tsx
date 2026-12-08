@@ -1,11 +1,14 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/button";
 import { readDemoUser } from "@/components/demo-user";
 import { formatDateTime } from "@/components/format";
 import { useToast } from "@/components/toast";
-import { recommendSuppliersWithAi } from "@/lib/actions/supplier";
+import {
+  getSupplierRecommendation,
+  recommendSuppliersWithAi,
+} from "@/lib/actions/supplier";
 import type {
   SupplierRecommendItem,
   SupplierRecommendation,
@@ -60,8 +63,29 @@ export function SupplierAiRecommendPanel({
   const { show } = useToast();
   const [recommendation, setRecommendation] = useState<SupplierRecommendation | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [loadingSaved, setLoadingSaved] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    setLoadingSaved(true);
+    getSupplierRecommendation({ opportunityId })
+      .then((result) => {
+        if (!alive) return;
+        if (result.ok && result.data) {
+          setRecommendation(result.data);
+          setOpen(true);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setLoadingSaved(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [opportunityId]);
 
   const handleGenerate = useCallback(async () => {
     setGenerating(true);
@@ -112,6 +136,19 @@ export function SupplierAiRecommendPanel({
       </span>
     )
   ) : null;
+
+  if (loadingSaved) {
+    return (
+      <section className="card mb-4 px-5 py-4">
+        <div className="h-4 w-52 animate-pulse rounded bg-line" />
+        <div className="mt-3 grid gap-2 lg:grid-cols-2">
+          {[0, 1].map((index) => (
+            <div key={index} className="h-24 animate-pulse rounded-lg bg-surface" />
+          ))}
+        </div>
+      </section>
+    );
+  }
 
   if (!recommendation) {
     return (

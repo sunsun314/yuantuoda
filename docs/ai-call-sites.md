@@ -23,7 +23,7 @@
 | 1 | 标讯文档解析 | 异步任务队列 | `scripts/ai/worker.ts:135` | 任务重试 3 次，失败记 FAILED |
 | 2 | 询价沟通清单 | 同步 Server Action | `lib/actions/inquiry.ts:101` | 规则清单 `buildFallbackChecklist` |
 | 3 | 报价建议 | 同步 Server Action | `lib/actions/quote-advice.ts:150` | 规则建议 `buildFallbackQuoteAdvice` |
-| 4 | 供应商推荐 | 同步 Server Action | `lib/actions/supplier.ts:347` | 规则排序 `buildFallbackSupplierRecommendation` |
+| 4 | 供应商推荐 | 立项后自动 / 手动重跑 | `lib/actions/supplier.ts:347` | 规则排序 `buildFallbackSupplierRecommendation` |
 | 5 | Skill 业务规则解析 | 上传 Skill 时同步 | `lib/skill-rules.ts:64` | 标题段落提取兜底 |
 | 6 | AI 标讯筛选 | 同步 / worker 后置 | `lib/actions/notice-screening.ts:143` | 分类+置信度规则兜底 |
 
@@ -226,7 +226,7 @@ timeout       默认 180s（调用方可传 timeoutMs）
 | 候选范围 | 规则评分前 30 家（`AI_CANDIDATE_LIMIT`），黑名单已排除 |
 | 结果归一化 | `lib/supplier-recommend.ts:66` `normalizeAiSupplierRecommendation()` |
 | 规则兜底 | `lib/supplier-recommend.ts:120` `buildFallbackSupplierRecommendation()` |
-| 存储 | 不落库，仅页面展示；同时写 `operation_log` |
+| 存储 | 推荐结果写入 `opportunity.supplier_recommendation_json / at / model`，页面直接读取 |
 | 操作日志 | `operation_log.action = supplier.ai_recommend` |
 | 提示词版本 | `supplier-recommend-v1`（仅代码内标记，未入库） |
 
@@ -405,6 +405,6 @@ lib/ai/prompts/
 | R7 | `lib/skills.ts` | Skill 包只管理不加载，页面能力与运行时不符 |
 | R8 | 询价/报价 | 需求行固定截取 12 行，大项目会静默丢行 |
 | R9 | `lib/ai/prompts/supplier-recommend/index.ts` | 只传结构化信号，四类旗舰信号同质时区分度有限，主要靠评分/历史补充 |
-| R10 | `lib/actions/supplier.ts:287` | 推荐结果不落库，刷新页面后需重新生成（每次调用都会消耗 token） |
+| R10 | `lib/actions/supplier.ts:288` | 立项时自动推荐会让立项响应多等一次模型调用；无供应商时自动跳过 |
 | R11 | `lib/skill-rules.ts` | 业务规则最多 8000 字；上传后暂不支持重新解析，需重新上传 |
 | R12 | `lib/skill-rules.ts:119` | 规则追加到系统提示词后可能影响输出风格，需小范围验证后再启用 |

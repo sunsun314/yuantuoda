@@ -20,6 +20,7 @@ import type {
   UpdateNoticeInput,
 } from "../types";
 import { resolveActor, writeLog } from "./log";
+import { recommendSuppliersWithAi } from "./supplier";
 
 const PROVINCE_SUFFIX = "0000";
 
@@ -372,7 +373,7 @@ export async function createCaseFromNotice(
         : undefined,
     );
 
-    return await prisma.$transaction(async (tx) => {
+    const result = (await prisma.$transaction(async (tx) => {
       const row = await tx.opportunity.findUnique({ where: { id: noticeId } });
       if (!row) {
         return { ok: false, code: "NOT_FOUND", error: "标讯不存在或已被删除" };
@@ -469,7 +470,26 @@ export async function createCaseFromNotice(
           created: true,
         },
       };
-    });
+    })) as ActionResult<CreateCaseResult>;
+
+    if (result.ok && result.data.created && result.data.opportunityId) {
+      try {
+        const recommendation = await recommendSuppliersWithAi({
+          opportunityId: result.data.opportunityId,
+          actorId: actor.id ?? undefined,
+        });
+        if (!recommendation.ok) {
+          console.warn(
+            "[createCaseFromNotice] 自动推荐供应商失败：",
+            recommendation.error,
+          );
+        }
+      } catch (error) {
+        console.warn("[createCaseFromNotice] 自动推荐供应商异常：", error);
+      }
+    }
+
+    return result;
   } catch (error) {
     console.error("[createCaseFromNotice] 立项失败", error);
     return { ok: false, error: "立项失败，请稍后重试" };

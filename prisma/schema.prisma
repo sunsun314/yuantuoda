@@ -94,6 +94,10 @@ model Opportunity {
   quoteAdviceAt         DateTime? @map("quote_advice_at")
   quoteAdviceModel      String?   @map("quote_advice_model")
 
+  /// AI 供应商推荐结果（JSON）
+  supplierRecommendationJson  String?   @map("supplier_recommendation_json") @db.LongText
+  supplierRecommendationAt    DateTime? @map("supplier_recommendation_at")
+  supplierRecommendationModel String?   @map("supplier_recommendation_model")
   /// 生成报价文件时选用的投标公司
   documentCompanyId Int?   @map("document_company_id")
   selectedQuoteId Int?      @map("selected_quote_id")
