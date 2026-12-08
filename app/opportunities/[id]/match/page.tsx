@@ -12,7 +12,6 @@ import { createInquiry, matchSuppliers, toSupplierMatch } from "@/components/quo
 import type { SupplierMatch } from "@/components/quote-types";
 import { SupplierCredentialDialog } from "@/components/supplier-credential-dialog";
 import { SupplierAiRecommendPanel } from "@/components/supplier-ai-recommend";
-import { StatusTag } from "@/components/status-tag";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { getOpportunity } from "@/lib/actions/opportunity";
@@ -388,24 +387,6 @@ export default function MatchPage() {
 
   return (
     <>
-      <section className="card mb-4 flex flex-wrap items-start justify-between gap-3 px-5 py-3.5">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            {opportunity ? <StatusTag kind="stage" value={opportunity.stage} /> : null}
-            <span className="text-[13px] font-medium text-ink">匹配规则：品类匹配 + 地区覆盖</span>
-          </div>
-          <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
-            品类一致 +30，覆盖采购地区 +25，历史合作 +20，资质有效 +15，评分 ≥ 4.0 +10；
-            黑名单供应商不进入候选，资质过期单独标记且暂不可标记已发送询价。
-          </p>
-        </div>
-        <div className="shrink-0 text-right text-[12px] leading-5 text-ink-muted">
-          采购品类 <span className="text-ink">{opportunity?.categoryName ?? "—"}</span>
-          <br />
-          项目地区 <span className="text-ink">{opportunity?.regionName ?? "—"}</span>
-        </div>
-      </section>
-
       <SupplierAiRecommendPanel
         opportunityId={id}
         selectedIds={selected}
