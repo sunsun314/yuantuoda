@@ -1,23 +1,36 @@
 #!/usr/bin/env bash
 # ============================================================
-# 阿里云 ECS：从 tar 包升级现有版本
+# 阿里云 ECS：全量升级（清空历史数据，直接切到最新版本）
 #
 # 适用：
+#   - 开发/演示环境，明确不需要保留旧数据；
 #   - 服务器已有 /opt/bidops 旧版本；
 #   - 本次通过 bidops-deploy.tar.gz 上传代码；
-#   - 保留现有 .env、数据库、爬虫会话和共享存储。
+#   - 旧库结构可能与新代码不兼容，需要整体重建。
+#
+# 脚本会：
+#   1. 备份旧 .env 和（可选）数据库；
+#   2. 在临时目录安装依赖并构建新版本；
+#   3. 停止服务后强制重建数据库（所有表和数据清空）；
+#   4. 写入最小基础账号（demo / manager / bidlead）；
+#   5. 清空共享存储中的历史文件；
+#   6. 切换代码目录并启动新版本。
 #
 # 用法：
 #   sudo bash scripts/upgrade-aliyun.sh /opt/bidops-deploy.tar.gz
 #
 # 可选环境变量：
+#   APP_NAME=bidops                 systemd 服务名
 #   APP_DIR=/opt/bidops
 #   APP_USER=bidops
 #   PORT=3000
 #   DATA_DIR=/data/bidops-storage
 #   BACKUP_ROOT=/opt/bidops-backups
-#   SKIP_DB_BACKUP=yes
-#   SKIP_BROWSER_INSTALL=yes
+#   BASELINE_PASSWORD=demo123        初始化账号密码
+#   RESET_STORAGE=yes                是否清空历史附件（默认 yes）
+#   RESET_CRAWLER_STATE=yes          是否清空大企汇登录态（默认 no）
+#   DB_BACKUP=yes                    是否在清空前备份数据库（默认 no）
+#   SKIP_BROWSER_INSTALL=yes         跳过 Chromium 安装
 # ============================================================
 set -euo pipefail
 
@@ -30,7 +43,12 @@ BACKUP_ROOT="${BACKUP_ROOT:-/opt/bidops-backups}"
 TARBALL="${1:-/opt/bidops-deploy.tar.gz}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 STAGE="${APP_DIR}-release-${STAMP}"
-BACKUP="${APP_DIR}.bak-${STAMP}"
+OLD_CODE="${APP_DIR}.old-${STAMP}"
+DB_BACKUP_FILE=""
+RESET_STORAGE="${RESET_STORAGE:-yes}"
+RESET_CRAWLER_STATE="${RESET_CRAWLER_STATE:-no}"
+DB_BACKUP="${DB_BACKUP:-no}"
+BASELINE_PASSWORD="${BASELINE_PASSWORD:-demo123}"
 
 log() { printf '\n\033[1;34m[%s] %s\033[0m\n' "$(date +%H:%M:%S)" "$*"; }
 warn() { printf '\n\033[1;33m[warn] %s\033[0m\n' "$*"; }
@@ -49,6 +67,7 @@ run_as_app() {
 [ -d "$APP_DIR" ] || die "找不到旧版本目录：$APP_DIR"
 [ -f "$APP_DIR/.env" ] || die "旧版本缺少 .env：$APP_DIR/.env"
 command -v npm >/dev/null 2>&1 || die "未找到 npm，请确认 Node 已安装"
+[[ "$BASELINE_PASSWORD" =~ ^[A-Za-z0-9_-]+$ ]] || die "BASELINE_PASSWORD 只能包含字母、数字、下划线、短横线"
 
 if ! id -u "$APP_USER" >/dev/null 2>&1; then
   log "创建系统用户 $APP_USER"
@@ -62,23 +81,22 @@ fi
 
 if ! systemctl list-unit-files 2>/dev/null | grep -q "^${APP_NAME}\.service"; then
   die "未找到 systemd 服务 ${APP_NAME}.service。
-当前脚本要求旧版本由 scripts/deploy-aliyun.sh 以 systemd 方式安装。
 如旧服务名不同，请用 APP_NAME=旧服务名 重试，例如：
   sudo APP_NAME=bidops-demo bash scripts/upgrade-aliyun.sh $TARBALL
 可用下面命令查看现有服务：
   systemctl list-units --type=service | grep -i bidops"
 fi
 
-log "升级包：$TARBALL"
+log "全量升级包：$TARBALL"
 log "旧版本：$APP_DIR"
-log "临时版本：$STAGE"
+log "新版本临时目录：$STAGE"
+log "升级后：数据库重建、历史附件清空（RESET_STORAGE=$RESET_STORAGE）"
 
 mkdir -p "$BACKUP_ROOT"
 
 # ------------------------------------------------------------
-# 1. 数据库备份与升级前检查
+# 1. 解析数据库连接，按需备份
 # ------------------------------------------------------------
-DB_BACKUP=""
 DB_HOST=""
 DB_PORT=""
 DB_USER=""
@@ -109,74 +127,44 @@ parse_db_url() {
 
 parse_db_url
 
-backup_database() {
-  if [ "${SKIP_DB_BACKUP:-no}" = "yes" ]; then
-    warn "SKIP_DB_BACKUP=yes，跳过数据库备份"
-    return
-  fi
+# .env 可能已经把共享存储指向数据盘；以实际配置为准，避免清错目录。
+storage_dir_from_env() {
+  local line value
+  line="$(grep -E '^BIDOPS_STORAGE_DIR=' "$APP_DIR/.env" | tail -1 || true)"
+  [ -n "$line" ] || return 0
+  value="${line#BIDOPS_STORAGE_DIR=}"
+  value="${value%\"}"
+  value="${value#\"}"
+  [ -n "$value" ] || return 0
+  case "$value" in
+    /*) DATA_DIR="$value" ;;
+    *) DATA_DIR="$APP_DIR/$value" ;;
+  esac
+}
 
-  DB_BACKUP="${BACKUP_ROOT}/bidops-db-${STAMP}.sql.gz"
-  log "备份数据库到 $DB_BACKUP"
+storage_dir_from_env
+
+if [ "$DB_BACKUP" = "yes" ]; then
+  command -v mysqldump >/dev/null 2>&1 || die "DB_BACKUP=yes 但未找到 mysqldump"
+  DB_BACKUP_FILE="${BACKUP_ROOT}/bidops-db-${STAMP}.sql.gz"
+  log "备份旧数据库到 $DB_BACKUP_FILE"
   if ! MYSQL_PWD="$DB_PASS" mysqldump \
     --single-transaction --quick --no-tablespaces \
-    -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" | gzip >"$DB_BACKUP"; then
-    rm -f "$DB_BACKUP"
-    die "数据库备份失败；如确认无需备份，可设置 SKIP_DB_BACKUP=yes 重试"
+    -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" | gzip >"$DB_BACKUP_FILE"; then
+    rm -f "$DB_BACKUP_FILE"
+    die "数据库备份失败；如确认不需要备份，请直接重试（默认 DB_BACKUP=no）"
   fi
-  log "数据库备份完成"
-}
-
-# supplier.name 本次新增唯一约束；旧库若有重名，db push 会失败，
-# 因此在切换代码前先检查并给出处理办法。
-check_supplier_duplicates() {
-  command -v mysql >/dev/null 2>&1 || {
-    warn "未找到 mysql 客户端，跳过供应商重名检查"
-    return
-  }
-
-  local table_count duplicates
-  table_count="$(MYSQL_PWD="$DB_PASS" mysql -N -B -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" \
-    -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='${DB_NAME}' AND table_name='Supplier';" 2>/dev/null || true)"
-  if [ "${table_count:-0}" != "1" ]; then
-    warn "未检测到 Supplier 表，跳过供应商重名检查"
-    return
-  fi
-
-  duplicates="$(MYSQL_PWD="$DB_PASS" mysql -N -B -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" \
-    -e "SELECT COUNT(*) FROM (SELECT name FROM Supplier GROUP BY name HAVING COUNT(*) > 1) t;" 2>/dev/null || true)"
-  if [ -n "${duplicates:-}" ] && [ "$duplicates" != "0" ]; then
-    die "检测到 ${duplicates} 组重名供应商，无法直接新增 supplier.name 唯一约束。
-请先在数据库执行下面 SQL 查看，并人工合并或改名后重试：
-  SELECT name, COUNT(*) AS c, GROUP_CONCAT(id) AS ids
-  FROM Supplier GROUP BY name HAVING c > 1;
-升级前已备份数据库，可直接回滚。"
-  fi
-  log "供应商重名检查通过"
-}
-
-backup_database
-check_supplier_duplicates
-
+else
+  warn "DB_BACKUP=no：本次不备份旧数据库，清空后无法恢复"
+fi
 
 # ------------------------------------------------------------
-# 2. 代码与 .env 备份
+# 2. 备份 .env，并在临时目录准备新版本
 # ------------------------------------------------------------
-log "备份旧代码与环境变量"
-tar -czf "${BACKUP_ROOT}/app-${STAMP}.tar.gz" \
-  -C "$APP_DIR" \
-  --exclude='./node_modules' \
-  --exclude='./.next' \
-  --exclude='./.env' \
-  --exclude='./.data' \
-  --exclude='./storage' \
-  . || warn "旧代码备份失败，请手动确认"
-
+log "备份 .env"
 cp -a "$APP_DIR/.env" "${BACKUP_ROOT}/env-${STAMP}"
 chmod 600 "${BACKUP_ROOT}/env-${STAMP}"
 
-# ------------------------------------------------------------
-# 3. 解压新版本到临时目录
-# ------------------------------------------------------------
 log "解压新版本"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
@@ -185,18 +173,17 @@ tar -xzf "$TARBALL" -C "$STAGE"
 cp -a "$APP_DIR/.env" "$STAGE/.env"
 chmod 600 "$STAGE/.env"
 
-# 保留爬虫会话/调试数据；共享存储应位于 DATA_DIR，但如果旧版本用了本地 storage，也一并保留
-if [ -d "$APP_DIR/.data" ]; then
+if [ "$RESET_CRAWLER_STATE" = "yes" ]; then
+  warn "RESET_CRAWLER_STATE=yes：不保留大企汇登录态"
+elif [ -d "$APP_DIR/.data" ]; then
   cp -a "$APP_DIR/.data" "$STAGE/.data"
 fi
-if [ -d "$APP_DIR/storage" ]; then
-  cp -a "$APP_DIR/storage" "$STAGE/storage" || warn "旧 storage 复制失败，请检查"
-fi
 
+mkdir -p "$STAGE/storage"
 chown -R "$APP_USER:$APP_USER" "$STAGE"
 
 # ------------------------------------------------------------
-# 4. 安装依赖、同步数据库、构建
+# 3. 安装依赖并构建（构建成功后才动数据库和线上服务）
 # ------------------------------------------------------------
 log "安装依赖"
 run_as_app "cd '$STAGE' && npm ci"
@@ -204,19 +191,9 @@ run_as_app "cd '$STAGE' && npm ci"
 log "生成 Prisma Client"
 run_as_app "cd '$STAGE' && npx prisma generate"
 
-log "同步数据库结构（--accept-data-loss）"
-run_as_app "cd '$STAGE' && npx prisma db push --accept-data-loss"
-
 log "构建 Next.js"
 run_as_app "cd '$STAGE' && npm run build"
 
-# 共享存储目录
-if [ -n "${DATA_DIR:-}" ]; then
-  mkdir -p "$DATA_DIR"
-  chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
-fi
-
-# Chromium（PDF / 爬虫）
 if [ "${SKIP_BROWSER_INSTALL:-no}" != "yes" ]; then
   log "安装 Chromium 系统依赖与浏览器（可能较慢）"
   (cd "$STAGE" && npx playwright install-deps chromium) || warn "Chromium 系统依赖安装失败，请手动检查"
@@ -234,24 +211,66 @@ if [ "${SKIP_BROWSER_INSTALL:-no}" != "yes" ]; then
 fi
 
 # ------------------------------------------------------------
-# 5. 停服务、切换目录
+# 4. 停止服务，重建数据库
 # ------------------------------------------------------------
 log "停止服务"
 systemctl stop "$APP_NAME" 2>/dev/null || true
 systemctl stop "${APP_NAME}-ai-worker" 2>/dev/null || true
 
+log "强制重建数据库（清空所有表和数据）"
+if ! run_as_app "cd '$STAGE' && npx prisma db push --force-reset --accept-data-loss --skip-generate"; then
+  die "数据库重建失败。
+请确认 .env 中数据库用户可以 DROP/CREATE 数据库 ${DB_NAME}：
+  GRANT ALL PRIVILEGES ON \`${DB_NAME}\`.* TO '<user>'@'127.0.0.1';
+旧版本仍保留在：$APP_DIR
+新版本已构建完成：$STAGE"
+fi
+
+log "写入最小基础账号"
+run_as_app \
+  "cd '$STAGE' && BASELINE_PASSWORD='$BASELINE_PASSWORD' npx tsx --env-file=.env scripts/seed-baseline.ts"
+
+# ------------------------------------------------------------
+# 5. 清空历史附件（可选）
+# ------------------------------------------------------------
+clear_directory_contents() {
+  local dir="$1"
+  [ -d "$dir" ] || return 0
+  case "$dir" in
+    /|/data|/opt|/opt/|/data/|"")
+      die "拒绝清空危险目录：$dir"
+      ;;
+  esac
+  case "$dir" in
+    /data/*|/opt/*) ;;
+    *)
+      warn "跳过非 /data 或 /opt 下的目录：$dir"
+      return 0
+      ;;
+  esac
+  log "清空历史附件：$dir"
+  find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+}
+
+if [ "$RESET_STORAGE" = "yes" ]; then
+  clear_directory_contents "$DATA_DIR"
+  clear_directory_contents "$APP_DIR/storage"
+fi
+mkdir -p "$DATA_DIR"
+chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
+
+# ------------------------------------------------------------
+# 6. 切换代码并启动
+# ------------------------------------------------------------
 log "切换代码目录"
-mv "$APP_DIR" "$BACKUP"
+mv "$APP_DIR" "$OLD_CODE"
 mv "$STAGE" "$APP_DIR"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
-# ------------------------------------------------------------
-# 6. 启动与健康检查
-# ------------------------------------------------------------
 log "启动服务"
 systemctl daemon-reload
 systemctl start "$APP_NAME"
-if systemctl list-unit-files 2>/dev/null | grep -q "^${APP_NAME}-ai-worker"; then
+if systemctl list-unit-files 2>/dev/null | grep -q "^${APP_NAME}-ai-worker.service"; then
   systemctl start "${APP_NAME}-ai-worker"
 else
   warn "未发现 ${APP_NAME}-ai-worker 服务；如需要 PDF 自动解析，请重新运行 deploy-aliyun.sh"
@@ -269,36 +288,30 @@ for _ in $(seq 1 30); do
 done
 
 if [ "$healthy" = "yes" ]; then
-  log "升级完成，应用已正常响应"
+  log "全量升级完成"
   echo
-  echo "备份位置："
-  echo "  旧代码：$BACKUP"
-  echo "  旧代码压缩包：${BACKUP_ROOT}/app-${STAMP}.tar.gz"
-  echo "  环境变量：${BACKUP_ROOT}/env-${STAMP}"
-  [ -n "$DB_BACKUP" ] && echo "  数据库：$DB_BACKUP"
+  echo "访问地址：http://<ECS公网IP>/"
+  echo "登录账号：demo / manager / bidlead"
+  echo "登录密码：$BASELINE_PASSWORD"
+  echo
+  echo "旧代码目录：$OLD_CODE"
+  echo "旧 .env 备份：${BACKUP_ROOT}/env-${STAMP}"
+  [ -n "$DB_BACKUP_FILE" ] && echo "旧数据库备份：$DB_BACKUP_FILE"
+  echo
+  echo "已清空：数据库全部业务数据、共享存储历史附件"
+  echo "需重新配置：大企汇爬虫账号、企业资料、供应商、Skill 自定义规则"
   echo
   echo "查看日志：journalctl -u ${APP_NAME} -f"
   exit 0
 fi
 
-# ------------------------------------------------------------
-# 7. 自动回滚代码（数据库需手动恢复）
-# ------------------------------------------------------------
-warn "新版本健康检查失败，开始回滚代码"
-systemctl stop "$APP_NAME" 2>/dev/null || true
-systemctl stop "${APP_NAME}-ai-worker" 2>/dev/null || true
-mv "$APP_DIR" "${APP_DIR}.failed-${STAMP}"
-mv "$BACKUP" "$APP_DIR"
-chown -R "$APP_USER:$APP_USER" "$APP_DIR"
-systemctl start "$APP_NAME" 2>/dev/null || true
-if systemctl list-unit-files 2>/dev/null | grep -q "^${APP_NAME}-ai-worker"; then
-  systemctl start "${APP_NAME}-ai-worker" 2>/dev/null || true
-fi
-nginx -t >/dev/null 2>&1 && systemctl reload nginx || true
-
+# 全量升级不自动回滚：新代码与旧数据库结构可能已经不兼容。
+warn "新版本健康检查失败，未自动回滚"
 echo
-echo "代码已回滚到旧版本：$APP_DIR"
-echo "失败版本保留在：${APP_DIR}.failed-${STAMP}"
-[ -n "$DB_BACKUP" ] && echo "如需回滚数据库：gunzip < $DB_BACKUP | mysql -u <user> -p <db>"
-echo "请查看日志：journalctl -u ${APP_NAME} -n 100 --no-pager"
+echo "新版本代码保留在：$APP_DIR"
+echo "旧版本代码保留在：$OLD_CODE"
+echo "查看日志：journalctl -u ${APP_NAME} -n 100 --no-pager"
+if [ -n "$DB_BACKUP_FILE" ]; then
+  echo "如需恢复旧数据库：gunzip < $DB_BACKUP_FILE | mysql -u $DB_USER -p $DB_NAME"
+fi
 exit 1

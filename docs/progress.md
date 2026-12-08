@@ -772,3 +772,13 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 保留 `.env`、`.data`、`storage`，支持 `SKIP_DB_BACKUP`、`SKIP_BROWSER_INSTALL`、`APP_NAME`、`APP_DIR` 等参数；
 - 新增 `docs/upgrade-aliyun.md` 说明上传、升级、备份与回滚流程；
 - 已生成 `bidops-deploy.tar.gz` 及 SHA256 校验文件。
+
+## 阿里云全量升级脚本（2026-12-09）
+
+- 开发阶段改为全量升级：不保留旧数据库和旧附件；
+- `scripts/upgrade-aliyun.sh` 改为 `prisma db push --force-reset` 重建数据库；
+- 新增 `scripts/seed-baseline.ts`：清库后只创建 demo / manager / bidlead 三个登录账号和内置 Skill 默认版本；
+- 默认清空共享存储历史附件，保留 `.data` 大企汇登录态（可用 `RESET_CRAWLER_STATE=yes` 清除）；
+- 默认不备份旧数据库，可用 `DB_BACKUP=yes` 在清空前备份；
+- 原保留数据脚本改名为 `scripts/upgrade-aliyun-keepdata.sh`；
+- 更新 `docs/upgrade-aliyun.md`：打包、上传、执行、MySQL 权限、失败处理与升级后重新配置清单。
