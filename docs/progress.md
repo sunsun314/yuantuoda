@@ -800,3 +800,11 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 部分系统 Playwright `install-deps` 无法识别，导致 `libatk-1.0.so.0` 等库缺失；
 - 部署/升级脚本增加兜底：apt 先试 Ubuntu 24.04 的 t64 包，再试旧包名；RHEL 系使用 dnf 安装 atk 等常用库；
 - 已安装浏览器本体时，只需补系统库即可，无需重新下载 Chromium。
+
+## DeepSeek Key 本地到线上同步脚本（2026-12-09）
+
+- 新增 `scripts/sync-deepseek-key.sh`：读取本地 `.env`，通过 SSH 同步 DeepSeek 配置到线上并重启服务；
+- Key 走 SSH 标准输入，不出现在命令行参数中，终端只打印长度；
+- 线上 `.env` 自动备份到 `/opt/bidops-backups`，原子替换并保持 600 权限；
+- 支持 `--dry-run`、`--no-restart`、`--test-api`、自定义目录/用户/服务；
+- 新增 `docs/sync-deepseek-key.md` 使用说明。
