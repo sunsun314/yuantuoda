@@ -210,7 +210,7 @@ run_as_app "cd '$STAGE' && npm run build"
 if [ "${SKIP_BROWSER_INSTALL:-no}" != "yes" ]; then
   log "安装 Chromium 系统依赖与浏览器（可能较慢）"
   (cd "$STAGE" && npx playwright install-deps chromium) || warn "Chromium 系统依赖安装失败，请手动检查"
-  run_as_app "cd '$STAGE' && npx playwright install chromium" || \
+  run_as_app "cd '$STAGE' && npx playwright install chromium chromium-headless-shell" || \
     warn "Chromium 浏览器安装失败，报价 PDF 可能不可用"
 
   if command -v apt-get >/dev/null 2>&1; then

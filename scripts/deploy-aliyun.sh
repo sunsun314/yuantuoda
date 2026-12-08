@@ -378,7 +378,7 @@ install_browser_deps() {
   (cd "$APP_DIR" && npx playwright install-deps chromium) || \
     warn "Chromium 系统依赖安装失败，请手动检查"
   log "安装 Chromium 浏览器"
-  run_as_app "cd '$APP_DIR' && npx playwright install chromium"
+  run_as_app "cd '$APP_DIR' && npx playwright install chromium chromium-headless-shell"
 
   if ! command -v xvfb-run >/dev/null 2>&1; then
     log "安装 xvfb（无桌面环境运行人工登录爬虫）"

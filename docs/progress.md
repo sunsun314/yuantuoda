@@ -788,3 +788,9 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 修复 `parse_db_url()` 在端口不是默认值时返回 1，导致 `set -e` 在打印前几行日志后静默退出的问题；
 - 函数末尾补充 `return 0`，并给 `storage_dir_from_env()` 同样补上；
 - 脚本增加版本号 `2026-12-09.2`，启动日志会打印，便于确认执行的是修复后的脚本。
+
+## Playwright：补装 Chromium Headless Shell（2026-12-09）
+
+- 爬虫 headless 模式依赖 `chromium_headless_shell`，只安装完整 Chromium 时会报 Executable doesn't exist；
+- `deploy-aliyun.sh`、`upgrade-aliyun.sh`、`upgrade-aliyun-keepdata.sh` 统一改为安装 `chromium chromium-headless-shell`；
+- 服务器现场可用 `npx playwright install chromium chromium-headless-shell` 补装。
