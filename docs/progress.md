@@ -794,3 +794,9 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 爬虫 headless 模式依赖 `chromium_headless_shell`，只安装完整 Chromium 时会报 Executable doesn't exist；
 - `deploy-aliyun.sh`、`upgrade-aliyun.sh`、`upgrade-aliyun-keepdata.sh` 统一改为安装 `chromium chromium-headless-shell`；
 - 服务器现场可用 `npx playwright install chromium chromium-headless-shell` 补装。
+
+## Chromium 依赖：补充系统库兜底安装（2026-12-09）
+
+- 部分系统 Playwright `install-deps` 无法识别，导致 `libatk-1.0.so.0` 等库缺失；
+- 部署/升级脚本增加兜底：apt 先试 Ubuntu 24.04 的 t64 包，再试旧包名；RHEL 系使用 dnf 安装 atk 等常用库；
+- 已安装浏览器本体时，只需补系统库即可，无需重新下载 Chromium。

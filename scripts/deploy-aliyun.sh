@@ -373,10 +373,35 @@ EOF
   log "AI worker 已启动"
 }
 
+install_chromium_deps() {
+  if (cd "$APP_DIR" && npx playwright install-deps chromium); then
+    return 0
+  fi
+
+  warn "Playwright 自动安装系统依赖失败，尝试手动安装常用库"
+  if command -v apt-get >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y \
+      libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libcups2t64 \
+      libnss3 libnspr4 libdrm2 libgbm1 libxcomposite1 libxdamage1 \
+      libxfixes3 libxrandr2 libxkbcommon0 libpango-1.0-0 libcairo2 \
+      libasound2t64 >/dev/null 2>&1 || \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y \
+      libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libcups2 \
+      libnss3 libnspr4 libdrm2 libgbm1 libxcomposite1 libxdamage1 \
+      libxfixes3 libxrandr2 libxkbcommon0 libpango-1.0-0 libcairo2 \
+      libasound2 >/dev/null 2>&1 || \
+      warn "手动安装 Chromium 依赖失败，请按 ldd 缺失库逐项安装"
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y atk at-spi2-atk at-spi2-core cups-libs nss nspr \
+      libdrm libgbm libXcomposite libXdamage libXfixes libXrandr \
+      libxkbcommon pango cairo alsa-lib >/dev/null 2>&1 || \
+      warn "手动安装 Chromium 依赖失败，请按 ldd 缺失库逐项安装"
+  fi
+}
+
 install_browser_deps() {
   log "安装 Chromium 系统依赖（报价 PDF 与爬虫共用）"
-  (cd "$APP_DIR" && npx playwright install-deps chromium) || \
-    warn "Chromium 系统依赖安装失败，请手动检查"
+  install_chromium_deps
   log "安装 Chromium 浏览器"
   run_as_app "cd '$APP_DIR' && npx playwright install chromium chromium-headless-shell"
 

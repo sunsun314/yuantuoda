@@ -70,6 +70,35 @@ restart_services() {
   fi
 }
 
+# Playwright 在部分国产/较新系统上无法自动识别发行版，install-deps 会失败；
+# 这里补装 Chromium Headless Shell 运行所需的基础库。
+install_chromium_deps() {
+  local dir="$1"
+  if (cd "$dir" && npx playwright install-deps chromium); then
+    return 0
+  fi
+
+  warn "Playwright 自动安装系统依赖失败，尝试手动安装常用库"
+  if command -v apt-get >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y \
+      libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libcups2t64 \
+      libnss3 libnspr4 libdrm2 libgbm1 libxcomposite1 libxdamage1 \
+      libxfixes3 libxrandr2 libxkbcommon0 libpango-1.0-0 libcairo2 \
+      libasound2t64 >/dev/null 2>&1 || \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y \
+      libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libcups2 \
+      libnss3 libnspr4 libdrm2 libgbm1 libxcomposite1 libxdamage1 \
+      libxfixes3 libxrandr2 libxkbcommon0 libpango-1.0-0 libcairo2 \
+      libasound2 >/dev/null 2>&1 || \
+      warn "手动安装 Chromium 依赖失败，请按 ldd 缺失库逐项安装"
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y atk at-spi2-atk at-spi2-core cups-libs nss nspr \
+      libdrm libgbm libXcomposite libXdamage libXfixes libXrandr \
+      libxkbcommon pango cairo alsa-lib >/dev/null 2>&1 || \
+      warn "手动安装 Chromium 依赖失败，请按 ldd 缺失库逐项安装"
+  fi
+}
+
 [ "$(id -u)" -eq 0 ] || die "请使用 sudo 或 root 运行"
 [ -f "$TARBALL" ] || die "找不到升级包：$TARBALL"
 [ -d "$APP_DIR" ] || die "找不到旧版本目录：$APP_DIR"
@@ -209,7 +238,7 @@ run_as_app "cd '$STAGE' && npm run build"
 
 if [ "${SKIP_BROWSER_INSTALL:-no}" != "yes" ]; then
   log "安装 Chromium 系统依赖与浏览器（可能较慢）"
-  (cd "$STAGE" && npx playwright install-deps chromium) || warn "Chromium 系统依赖安装失败，请手动检查"
+  install_chromium_deps "$STAGE"
   run_as_app "cd '$STAGE' && npx playwright install chromium chromium-headless-shell" || \
     warn "Chromium 浏览器安装失败，报价 PDF 可能不可用"
 
