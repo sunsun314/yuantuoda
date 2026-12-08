@@ -30,6 +30,12 @@ const CLASSIFICATION_OPTIONS = [
   { value: "UNKNOWN", label: "未知" },
 ];
 
+const SCREENING_OPTIONS = [
+  { value: "ALL", label: "全部 AI 筛选" },
+  { value: "PASSED", label: "AI 识别通过" },
+  { value: "FAILED", label: "AI 识别不通过" },
+];
+
 const DEADLINE_OPTIONS = [
   { value: "ACTIVE", label: "进行中" },
   { value: "EXPIRED", label: "已截止" },
@@ -80,6 +86,7 @@ function NoticesContent() {
 
   const keyword = searchParams.get("keyword") ?? "";
   const classification = searchParams.get("classification") ?? "ALL";
+  const screening = searchParams.get("screening") ?? "ALL";
   const source = searchParams.get("source") ?? "ALL";
   const region = searchParams.get("region") ?? "";
   const deadline = (searchParams.get("deadline") ?? "ACTIVE") as DeadlineFilter;
@@ -110,6 +117,7 @@ function NoticesContent() {
     listNotices({
       keyword: keyword || undefined,
       classification: classification === "ALL" ? "ALL" : (classification as Classification),
+      screening: screening === "ALL" ? "ALL" : (screening as "PASSED" | "FAILED"),
       source: source === "ALL" ? "ALL" : source,
       region: region || undefined,
       deadline,
@@ -137,7 +145,7 @@ function NoticesContent() {
     return () => {
       alive = false;
     };
-  }, [keyword, classification, source, region, deadline, page, reloadToken]);
+  }, [keyword, classification, screening, source, region, deadline, page, reloadToken]);
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -147,12 +155,17 @@ function NoticesContent() {
   const hasFilter =
     Boolean(keyword) ||
     classification !== "ALL" ||
+    screening !== "ALL" ||
     source !== "ALL" ||
     Boolean(region) ||
     deadline !== "ACTIVE";
 
   const onlyDeadlineFilter =
-    !keyword && classification === "ALL" && source === "ALL" && !region;
+    !keyword &&
+    classification === "ALL" &&
+    screening === "ALL" &&
+    source === "ALL" &&
+    !region;
   const scopeLabel = hasFilter
     ? onlyDeadlineFilter && deadline === "EXPIRED"
       ? "已截止标讯"
@@ -186,6 +199,7 @@ function NoticesContent() {
     const params = new URLSearchParams();
     if (keyword) params.set("keyword", keyword);
     if (classification && classification !== "ALL") params.set("classification", classification);
+    if (screening && screening !== "ALL") params.set("screening", screening);
     if (source && source !== "ALL") params.set("source", source);
     if (region) params.set("region", region);
     if (deadline !== "ACTIVE") params.set("deadline", deadline);
@@ -199,6 +213,7 @@ function NoticesContent() {
     const data = new FormData(event.currentTarget);
     const nextKeyword = String(data.get("keyword") ?? "").trim();
     const nextClassification = String(data.get("classification") ?? "ALL");
+    const nextScreening = String(data.get("screening") ?? "ALL");
     const nextSource = String(data.get("source") ?? "ALL");
     const nextRegion = String(data.get("region") ?? "");
     const nextDeadline = String(data.get("deadline") ?? "ACTIVE");
@@ -207,6 +222,9 @@ function NoticesContent() {
     if (nextKeyword) params.set("keyword", nextKeyword);
     if (nextClassification && nextClassification !== "ALL") {
       params.set("classification", nextClassification);
+    }
+    if (nextScreening && nextScreening !== "ALL") {
+      params.set("screening", nextScreening);
     }
     if (nextSource && nextSource !== "ALL") {
       params.set("source", nextSource);
@@ -467,6 +485,21 @@ function NoticesContent() {
               className="select w-full"
             >
               {CLASSIFICATION_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </FilterField>
+
+          <FilterField label="AI 筛选" className="w-[160px]">
+            <select
+              key={`screening-${screening}`}
+              name="screening"
+              defaultValue={screening}
+              className="select w-full"
+            >
+              {SCREENING_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>

@@ -38,6 +38,7 @@ export async function listNotices(
     );
 
     const where: Prisma.OpportunityWhereInput = {};
+    const and: Prisma.OpportunityWhereInput[] = [];
     const now = new Date();
 
     const deadline = filters.deadline ?? "ACTIVE";
@@ -45,9 +46,7 @@ export async function listNotices(
       return { ok: false, code: "INVALID_INPUT", error: "截止状态取值不合法" };
     }
     if (deadline === "ACTIVE") {
-      where.AND = [
-        { OR: [{ bidDeadline: null }, { bidDeadline: { gt: now } }] },
-      ];
+      and.push({ OR: [{ bidDeadline: null }, { bidDeadline: { gt: now } }] });
     } else if (deadline === "EXPIRED") {
       where.bidDeadline = { lte: now };
     }
@@ -86,8 +85,22 @@ export async function listNotices(
       }
       // parsed_json 由服务端 JSON.stringify 写入，键顺序稳定；这里按固定片段过滤，
       // 避免对 JSON 字符串做额外解析。
-      where.parsedJson = { contains: `"classification":"${classification}"` };
+      and.push({
+        parsedJson: { contains: `"classification":"${classification}"` },
+      });
     }
+
+    const screening = filters.screening ?? "ALL";
+    if (screening !== "ALL") {
+      if (!["PASSED", "FAILED"].includes(screening)) {
+        return { ok: false, code: "INVALID_INPUT", error: "AI 筛选结果取值不合法" };
+      }
+      and.push({
+        parsedJson: { contains: `"aiScreening":"${screening}"` },
+      });
+    }
+
+    if (and.length > 0) where.AND = and;
 
     // AI 标讯只展示尚未立项的标讯；已立项记录继续在 AI执行 / AI成交反馈查看。
     where.NOT = {

@@ -538,6 +538,8 @@ export interface ListNoticesParams {
   stage?: Stage | "ALL" | null;
   /** AI 分类：SIMPLE / COMPLEX / UNKNOWN */
   classification?: Classification | "ALL" | null;
+  /** AI 筛选结果：PASSED / FAILED / ALL */
+  screening?: "PASSED" | "FAILED" | "ALL" | null;
   /** 截止状态：ACTIVE（默认，未截止）/ EXPIRED / ALL */
   deadline?: NoticeDeadlineFilter | null;
   page?: number | null;
