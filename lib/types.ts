@@ -116,8 +116,16 @@ export interface ParsedNotice {
   classification: Classification;
   classificationReason?: string;
   confidence?: number;
-  /** 人工/AI 筛选结论；缺省时按分类与置信度推导 */
+  /** AI 筛选结论；缺省时按分类与置信度推导 */
   aiScreening?: "PASSED" | "FAILED";
+  /** AI 筛选理由 */
+  screeningReason?: string;
+  /** 筛选使用的模型或 rule:fallback */
+  screeningModel?: string;
+  /** 筛选时间 ISO */
+  screenedAt?: string;
+  /** 筛选来源：AI / RULE */
+  screeningSource?: "AI" | "RULE";
   model?: string;
   parsedAt?: string;
   fields: ParsedFields;
@@ -1204,6 +1212,16 @@ export interface TransitionResult {
 // ------------------------------------------------------------
 // 公司主体（管理智能仓）
 // ------------------------------------------------------------
+
+export interface NoticeScreeningResult {
+  noticeId: string;
+  status: "PASSED" | "FAILED";
+  reason: string;
+  confidence: number;
+  source: "AI" | "RULE";
+  model: string;
+  screenedAt: string;
+}
 
 export type CompanyStatus = "ACTIVE" | "INACTIVE";
 

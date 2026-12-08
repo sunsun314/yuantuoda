@@ -54,6 +54,13 @@ export function readParsed(raw: string | null | undefined): ParsedNotice | null 
       value.aiScreening === "PASSED" || value.aiScreening === "FAILED"
         ? value.aiScreening
         : undefined,
+    screeningReason: value.screeningReason,
+    screeningModel: value.screeningModel,
+    screenedAt: value.screenedAt,
+    screeningSource:
+      value.screeningSource === "AI" || value.screeningSource === "RULE"
+        ? value.screeningSource
+        : undefined,
     model: value.model,
     parsedAt: value.parsedAt,
     fields: value.fields && typeof value.fields === "object" ? value.fields : {},

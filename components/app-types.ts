@@ -34,6 +34,10 @@ export interface ParsedJson {
   /** 0–1 */
   confidence: number;
   aiScreening?: "PASSED" | "FAILED";
+  screeningReason?: string;
+  screeningModel?: string;
+  screenedAt?: string;
+  screeningSource?: "AI" | "RULE";
   fields: Record<string, string>;
   missing: string[];
   /** 字段对应的公告原文摘录，用于左右对照 */

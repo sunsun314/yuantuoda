@@ -265,6 +265,11 @@ export async function updateNoticeAiStatus(input: {
         ...(parsed ?? { classification: "UNKNOWN", fields: {}, missing: [] }),
         classification: input.classification,
         aiScreening: input.aiScreening,
+        // 人工调整后清除旧筛选理由，等待重新 AI 筛选
+        screeningReason: undefined,
+        screeningModel: undefined,
+        screenedAt: undefined,
+        screeningSource: undefined,
         ...(classificationChanged
           ? {
               classificationReason: `人工调整分类：${

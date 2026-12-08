@@ -26,6 +26,7 @@ import {
 
 import { prisma } from "../../lib/db";
 import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
+import { screenNotice } from "../../lib/actions/notice-screening";
 import { stringifyJson } from "../../lib/json";
 import type {
   Classification,
@@ -625,6 +626,11 @@ async function persistNotice(
     if (hasPdf) {
       await enqueueAiParseJobOnce(created.id).catch((error) => {
         console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
+      });
+    } else {
+      // 没有可解析 PDF 时，直接基于当前文本做 AI 筛选
+      await screenNotice({ noticeId: created.id }).catch((error) => {
+        console.warn(`[crawler:${SOURCE}] AI 筛选失败：`, error);
       });
     }
 

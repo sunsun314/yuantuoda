@@ -17,6 +17,7 @@ import { readFiles, readParsed } from "../../lib/mappers";
 import type { ParsedFields, ParsedNotice } from "../../lib/types";
 import { chatJson, getDeepSeekConfig, type DeepSeekConfig } from "../../lib/ai/deepseek";
 import { systemPromptWithSkillRules } from "../../lib/skill-rules";
+import { screenNotice } from "../../lib/actions/notice-screening";
 import { parseExtraction } from "./extract-document";
 import {
   buildUserPrompt,
@@ -230,6 +231,19 @@ async function processJob(
       },
     });
   });
+
+  try {
+    const screened = await screenNotice({ noticeId: opportunity.id });
+    if (screened.ok) {
+      console.log(
+        `[ai:worker] #${job.id} AI 筛选：${screened.data.status}（${screened.data.source}）`,
+      );
+    } else {
+      console.warn(`[ai:worker] #${job.id} AI 筛选失败：${screened.error}`);
+    }
+  } catch (error) {
+    console.warn("[ai:worker] AI 筛选异常：", error);
+  }
 
   console.log(
     `[ai:worker] #${job.id} 成功：${opportunity.title}（${pages} 页，置信度 ${merged.confidence ?? "-"}）`,

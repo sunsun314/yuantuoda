@@ -655,3 +655,13 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 提示词版本升级为 `document-extract-v2`，系统规则与 JSON 结构同步更新；
 - 解析归一化、missing 白名单、worker 字段映射、标讯详情/编辑弹窗展示全部接入；
 - 实测解析映射与页面展示正常，旧数据缺少新字段时显示为空。
+
+## AI 标讯筛选接入（2026-12-08）
+
+- 新增 `lib/actions/notice-screening.ts`：根据「招标内容识别划分」Skill 的启用规则判断 AI 筛选通过 / 不通过；
+- 输出 `passed / reason / confidence`，写回 `parsedJson.aiScreening / screeningReason / screeningModel / screenedAt / screeningSource`；
+- 无规则、无 Key 或模型失败时，回落到分类 + 置信度 + 截止时间规则；
+- AI 解析 worker 成功后自动执行筛选；无 PDF 的爬虫入库后直接执行；
+- 标讯详情页新增「重新 AI 筛选」按钮，并展示筛选理由、来源、模型与时间，便于人工补充数据后重新判定；
+- 新增提示词 `lib/ai/prompts/notice-screening`，业务规则通过 `NOTICE_CLASSIFY` Skill 追加；
+- 实测：上传筛选规则 Skill → 规则解析 → 启用 → AI 判定并返回命中规则理由；测试 Skill 已清理并恢复内置版本。

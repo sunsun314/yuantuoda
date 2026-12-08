@@ -18,6 +18,7 @@ import { NoticeAiStatusBadges } from "@/components/notice-ai-status";
 import { NoticeCaseAction } from "@/components/notice-case-action";
 import { NoticeEditAction } from "@/components/notice-edit-dialog";
 import { NoticeLogButton } from "@/components/notice-log-timeline";
+import { NoticeRescreenAction } from "@/components/notice-rescreen-action";
 import { PageHeader } from "@/components/page-header";
 import { StatusTag } from "@/components/status-tag";
 import { SummaryGrid } from "@/components/summary-grid";
@@ -95,6 +96,7 @@ export default async function NoticeDetailPage({
               返回列表
             </Link>
             <NoticeLogButton noticeId={notice.id} title={notice.title} />
+            <NoticeRescreenAction noticeId={notice.id} />
             <NoticeEditAction notice={notice} />
             <NoticeCaseAction
               noticeId={notice.id}
@@ -233,6 +235,36 @@ export default async function NoticeDetailPage({
               <p className="mt-1.5 text-[12px] leading-5 text-ink-muted">
                 {parsed.classificationReason}
               </p>
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[12px] text-ink-muted">AI 筛选</span>
+                <span
+                  className={cn(
+                    "inline-flex h-6 items-center rounded-md px-2 text-[12px] font-medium",
+                    parsed.aiScreening === "PASSED"
+                      ? "bg-status-ok/10 text-status-ok"
+                      : "bg-status-danger/10 text-status-danger",
+                  )}
+                >
+                  {parsed.aiScreening === "PASSED" ? "通过" : "不通过"}
+                </span>
+                {parsed.screeningSource ? (
+                  <span className="text-[11px] text-ink-faint">
+                    {parsed.screeningSource === "AI" ? "AI 判定" : "规则兜底"}
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-1.5 text-[12px] leading-5 text-ink-muted">
+                {parsed.screeningReason ?? "尚未执行 AI 筛选，可点击右上角「重新 AI 筛选」"}
+              </p>
+              {parsed.screenedAt ? (
+                <p className="mt-0.5 text-[11px] text-ink-faint">
+                  筛选时间：{formatDateTime(parsed.screenedAt)}
+                  {parsed.screeningModel ? ` · ${parsed.screeningModel}` : ""}
+                </p>
+              ) : null}
             </div>
 
             <div>

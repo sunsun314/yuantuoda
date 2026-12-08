@@ -25,8 +25,9 @@
 | 3 | 报价建议 | 同步 Server Action | `lib/actions/quote-advice.ts:150` | 规则建议 `buildFallbackQuoteAdvice` |
 | 4 | 供应商推荐 | 同步 Server Action | `lib/actions/supplier.ts:347` | 规则排序 `buildFallbackSupplierRecommendation` |
 | 5 | Skill 业务规则解析 | 上传 Skill 时同步 | `lib/skill-rules.ts:64` | 标题段落提取兜底 |
+| 6 | AI 标讯筛选 | 同步 / worker 后置 | `lib/actions/notice-screening.ts:143` | 分类+置信度规则兜底 |
 
-除以上 5 处，代码里没有任何其他大模型调用。
+除以上 6 处，代码里没有任何其他大模型调用。
 
 ## 2. 统一网关
 
@@ -306,6 +307,24 @@ Skill 类型与调用点对应：
 | `buildSkillRulesPrompt(markdown)` | `:25` |
 | `appendSkillRules(base, rules)` | `lib/skill-rules.ts:119` |
 
+### 3.6 AI 标讯筛选（同步）
+
+| 项目 | 内容 |
+|---|---|
+| 触发 | 详情页「重新 AI 筛选」；AI 解析 worker 成功后自动执行；无 PDF 的爬虫入库后执行 |
+| 调用 | `lib/actions/notice-screening.ts:143` `chatJson()` |
+| 业务规则 | 「招标内容识别划分」Skill（NOTICE_CLASSIFY）当前启用版本的 `rules_text` |
+| 输出 | `{ passed, reason, confidence }`，写回 `parsed_json` 的 `aiScreening / screeningReason / screenedAt` |
+| 兜底 | 无规则、无 Key 或模型失败时，按分类 + 置信度 + 截止时间规则判定 |
+| 手动重跑 | `components/notice-rescreen-action.tsx` → `screenNotice()` |
+
+提示词：
+
+| 方法 | 位置 |
+|---|---|
+| `NOTICE_SCREENING_SYSTEM_PROMPT` | `lib/ai/prompts/notice-screening/index.ts:12` |
+| `buildNoticeScreeningPrompt(ctx)` | `:54` |
+
 ## 4. 提示词目录与方法总表
 
 提示词统一放在 `lib/ai/prompts/`，按接入点分子目录：
@@ -317,7 +336,8 @@ lib/ai/prompts/
 ├── inquiry-checklist/     index.ts
 ├── quote-advice/          index.ts
 ├── supplier-recommend/    index.ts
-└── skill-rules-extract/   index.ts
+├── skill-rules-extract/   index.ts
+└── notice-screening/      index.ts
 ```
 
 | 能力 | System Prompt | User Prompt 构造 | 归一化 | 规则兜底 |
@@ -327,6 +347,7 @@ lib/ai/prompts/
 | 报价建议 | `lib/ai/prompts/quote-advice/index.ts:11` | `:67` `buildQuoteAdvicePrompt` | `lib/quote-advice.ts:83` `normalizeQuoteAdvice` | `lib/quote-advice.ts:55` `buildFallbackQuoteAdvice` |
 | 供应商推荐 | `lib/ai/prompts/supplier-recommend/index.ts:12` | `:70` `buildSupplierRecommendPrompt` | `lib/supplier-recommend.ts:66` `normalizeAiSupplierRecommendation` | `lib/supplier-recommend.ts:120` `buildFallbackSupplierRecommendation` |
 | Skill 规则解析 | `lib/ai/prompts/skill-rules-extract/index.ts:10` | `:25` `buildSkillRulesPrompt` | `lib/skill-rules.ts:49` `analyzeSkillRules` | 标题段落提取 |
+| AI 标讯筛选 | `lib/ai/prompts/notice-screening/index.ts:12` | `:54` `buildNoticeScreeningPrompt` | `lib/actions/notice-screening.ts:34` `screenNotice` | 分类 + 置信度规则 |
 
 共性：提示词是 `.ts` 模板字符串，改文案必须改代码并重新构建；只有标讯解析把 `prompt_version` 写进 `ai_run`。
 

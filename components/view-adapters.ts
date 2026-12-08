@@ -29,6 +29,7 @@ const ACTION_LABELS: Record<string, string> = {
   "notice.ignore": "忽略标讯",
   "notice.update": "人工修正标讯",
   "notice.update_ai_status": "修改 AI 状态",
+  "notice.screen": "AI 筛选标讯",
   "notice.submit_project": "提交立项",
   "approval.project_approved": "立项审批通过",
   "approval.project_rejected": "立项审批驳回",
@@ -96,6 +97,17 @@ function toParsedJson(parsed: ApiParsedNotice | null): ParsedJson {
     classification: parsed.classification,
     classificationReason: text(parsed.classificationReason, "AI 未给出分类理由"),
     confidence: number(parsed.confidence, 0),
+    aiScreening:
+      parsed.aiScreening === "PASSED" || parsed.aiScreening === "FAILED"
+        ? parsed.aiScreening
+        : undefined,
+    screeningReason: parsed.screeningReason,
+    screeningModel: parsed.screeningModel,
+    screenedAt: parsed.screenedAt,
+    screeningSource:
+      parsed.screeningSource === "AI" || parsed.screeningSource === "RULE"
+        ? parsed.screeningSource
+        : undefined,
     fields: toFieldRecord(parsed.fields),
     missing: parsed.missing ?? [],
   };

@@ -19,6 +19,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from "@playwri
 
 import { prisma } from "../../lib/db";
 import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
+import { screenNotice } from "../../lib/actions/notice-screening";
 import { stringifyJson } from "../../lib/json";
 import { contentTypeFor, writeStorageFile } from "../../lib/storage";
 import { extractLineItems } from "./extract";
@@ -500,11 +501,20 @@ async function main(): Promise<void> {
       throw error;
     }
 
-    if (files.length > 0) {
+    const hasPdf = files.some((file) =>
+      file.path.toLowerCase().endsWith(".pdf"),
+    );
+    if (files.length > 0 && hasPdf) {
       try {
         await enqueueAiParseJobOnce(created.id);
       } catch (error) {
         console.warn("[crawler:crecgec] AI 任务投递失败：", error);
+      }
+    } else {
+      try {
+        await screenNotice({ noticeId: created.id });
+      } catch (error) {
+        console.warn("[crawler:crecgec] AI 筛选失败：", error);
       }
     }
 
