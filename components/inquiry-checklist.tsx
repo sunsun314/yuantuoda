@@ -52,6 +52,15 @@ function displayGroups(checklist: InquiryChecklist): DisplayGroup[] {
   }));
 }
 
+/** 把一组内的确认点合并为一段话，避免逐条展开。 */
+export function mergeGroupPoints(points: string[]): string {
+  const cleaned = points
+    .map((point) => point.trim().replace(/[。；;，,]+$/g, ""))
+    .filter(Boolean);
+  if (cleaned.length === 0) return "";
+  return `${cleaned.join("；")}。`;
+}
+
 /** 生成可一键复制的纯文本清单。 */
 export function buildInquiryCopyText(checklist: InquiryChecklist): string {
   const groups = displayGroups(checklist);
@@ -61,9 +70,7 @@ export function buildInquiryCopyText(checklist: InquiryChecklist): string {
 
   groups.forEach((group, groupIndex) => {
     lines.push(`【${groupIndex + 1}. ${group.title}】`);
-    group.points.forEach((point, pointIndex) => {
-      lines.push(`${pointIndex + 1}. ${point}`);
-    });
+    lines.push(mergeGroupPoints(group.points));
     lines.push("");
   });
 
@@ -304,13 +311,9 @@ export function InquiryChecklistPanel({
                 <h3 className="text-[13px] font-medium text-ink">
                   {groupIndex + 1}. {group.title}
                 </h3>
-                <ol className="mt-1.5 space-y-1 pl-5 text-[12px] leading-5 text-ink-muted">
-                  {group.points.map((point, pointIndex) => (
-                    <li key={pointIndex} className="list-decimal">
-                      {point}
-                    </li>
-                  ))}
-                </ol>
+                <p className="mt-1 text-[12px] leading-5 text-ink-muted">
+                  {mergeGroupPoints(group.points)}
+                </p>
               </div>
             ))}
             <p className="text-[11px] leading-5 text-ink-faint">

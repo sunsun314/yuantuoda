@@ -7,7 +7,7 @@
  */
 import type { ParsedFields, RequirementLine } from "../../../types";
 
-export const PROMPT_VERSION = "inquiry-checklist-v2";
+export const PROMPT_VERSION = "inquiry-checklist-v3";
 
 export const INQUIRY_CHECKLIST_SYSTEM_PROMPT = `你是资深投标采购顾问，擅长把招标文件里的模糊要求整理成可直接发给供应商的询价沟通清单。
 输入是一个采购项目的结构化摘要，请严格输出 JSON，不要 Markdown、不要解释。
@@ -20,7 +20,7 @@ export const INQUIRY_CHECKLIST_SYSTEM_PROMPT = `你是资深投标采购顾问�
    - 多个不同大类的商品拆成多组；
    - 每组的 points 是这组商品需要和供应商确认的具体点。
 4. 每个 point 写成可以直接复制发给供应商的完整句子，聚焦规格、数量、价格、交付、验收、包装、质保、资质等会影响报价或履约的事项。
-5. 同一组内的点按重要程度排序，3~8 条为宜；不要写空泛的客套话。
+5. 同一组内的点按重要程度排序，2~5 条为宜；能合并的确认点直接合并，不要为了凑数量拆成很多条，不要写空泛的客套话。
 6. 只输出 JSON。
 
 输出结构：

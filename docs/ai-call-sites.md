@@ -128,14 +128,14 @@ timeout       默认 180s（调用方可传 timeoutMs）
 | 读取函数 | `lib/inquiry-checklist.ts:200` `readInquiryChecklist()` |
 | 存储 | `opportunity.inquiry_checklist_json / at / model` |
 | 操作日志 | `operation_log.action = inquiry.checklist` |
-| 提示词版本 | `inquiry-checklist-v2`（仅代码内标记，未入库） |
+| 提示词版本 | `inquiry-checklist-v3`（仅代码内标记，未入库） |
 
 #### 提示词方法
 
 | 方法 | 位置 | 说明 |
 |---|---|---|
-| `PROMPT_VERSION` | `lib/ai/prompts/inquiry-checklist/index.ts:10` | `inquiry-checklist-v2` |
-| `INQUIRY_CHECKLIST_SYSTEM_PROMPT` | `:12` | 按商品/大类分组、每组 3~8 条确认点 |
+| `PROMPT_VERSION` | `lib/ai/prompts/inquiry-checklist/index.ts:10` | `inquiry-checklist-v3` |
+| `INQUIRY_CHECKLIST_SYSTEM_PROMPT` | `:12` | 按商品/大类分组、每组 2~5 条确认点，合并冗余点 |
 | `buildInquiryChecklistPrompt(ctx)` | `:52` | 项目信息 + 缺失字段 + 最多 20 行需求 |
 
 #### 输出契约
@@ -159,7 +159,7 @@ timeout       默认 180s（调用方可传 timeoutMs）
 - 每组最多 12 条，最多 10 组；
 - 无有效分组时整份结果作废，走规则兜底；
 - 需求行最多取前 20 行；
-- 页面提供「一键复制清单」，复制为分组 + 编号的纯文本。
+- 页面与复制文本将每组确认点合并为一段话，不再逐条编号展开。
 
 ---
 
