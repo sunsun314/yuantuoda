@@ -520,9 +520,20 @@ export interface InquiryChecklistItem {
   priority: InquiryChecklistPriority;
 }
 
+export interface InquiryChecklistGroup {
+  id: string;
+  /** 商品或大类名称；同一商品聚合为一组 */
+  title: string;
+  /** 需要确认的点，每项一行，页面复制时自动编号 */
+  points: string[];
+}
+
 export interface InquiryChecklist {
   opportunityId: string;
   summary: string | null;
+  /** 新格式：按商品/大类聚合的确认点 */
+  groups?: InquiryChecklistGroup[];
+  /** 兼容旧格式 */
   items: InquiryChecklistItem[];
   source: InquiryChecklistSource;
   model: string | null;

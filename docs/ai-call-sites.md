@@ -117,41 +117,36 @@ timeout       默认 180s（调用方可传 timeoutMs）
 
 | 项目 | 内容 |
 |---|---|
-| 业务入口 | `components/inquiry-checklist.tsx:160` |
+| 触发 | 标讯立项后自动生成；页面可手动重新生成 |
+| 组件 | `components/inquiry-checklist.tsx` |
 | Server Action | `lib/actions/inquiry.ts:62` `generateInquiryChecklist()` |
 | 读取 | `lib/actions/inquiry.ts:28` `getInquiryChecklist()` |
 | 模型调用 | `lib/actions/inquiry.ts:101` |
 | 超时 | 35s |
-| 结果归一化 | `lib/inquiry-checklist.ts:53` `normalizeAiChecklist()` |
-| 规则兜底 | `lib/inquiry-checklist.ts:97` `buildFallbackChecklist()` |
-| 读取函数 | `lib/inquiry-checklist.ts:267` `readInquiryChecklist()` |
+| 结果归一化 | `lib/inquiry-checklist.ts:39` `normalizeAiChecklist()` |
+| 规则兜底 | `lib/inquiry-checklist.ts:145` `buildFallbackChecklist()` |
+| 读取函数 | `lib/inquiry-checklist.ts:200` `readInquiryChecklist()` |
 | 存储 | `opportunity.inquiry_checklist_json / at / model` |
 | 操作日志 | `operation_log.action = inquiry.checklist` |
-| 提示词版本 | `inquiry-checklist-v1`（仅代码内标记，未入库） |
+| 提示词版本 | `inquiry-checklist-v2`（仅代码内标记，未入库） |
 
 #### 提示词方法
 
 | 方法 | 位置 | 说明 |
 |---|---|---|
-| `PROMPT_VERSION` | `lib/ai/prompts/inquiry-checklist/index.ts:10` | `inquiry-checklist-v1` |
-| `INQUIRY_CHECKLIST_SYSTEM_PROMPT` | `:12` | 角色、5-8 条、9 类分类、JSON 结构 |
-| `buildInquiryChecklistPrompt(ctx)` | `:49` | 项目信息 + 缺失字段 + 最多 12 行需求 |
-| `InquiryChecklistContext` | `:37` | 提示词输入契约 |
-| `normalizeAiChecklist(...)` | `lib/inquiry-checklist.ts:53` | 校验并排序，**少于 3 条返回 null** |
-| `buildInquiryChecklistPrompt` 输入 | `lib/ai/prompts/inquiry-checklist/index.ts:50` | `requirements.slice(0, 12)` |
+| `PROMPT_VERSION` | `lib/ai/prompts/inquiry-checklist/index.ts:10` | `inquiry-checklist-v2` |
+| `INQUIRY_CHECKLIST_SYSTEM_PROMPT` | `:12` | 按商品/大类分组、每组 3~8 条确认点 |
+| `buildInquiryChecklistPrompt(ctx)` | `:52` | 项目信息 + 缺失字段 + 最多 20 行需求 |
 
 #### 输出契约
 
 ```json
 {
   "summary": "2-3 个风险点",
-  "items": [
+  "groups": [
     {
-      "category": "规格型号 | 数量单位 | 交付安排 | 验收标准 | 价格税费 | 包装运输 | 质保售后 | 资质文件 | 其他",
-      "title": "确认项标题",
-      "detail": "为什么必须确认",
-      "question": "可直接发给供应商的话术",
-      "priority": "HIGH | MEDIUM | LOW"
+      "title": "商品或大类名称",
+      "points": ["确认点 1", "确认点 2"]
     }
   ]
 }
@@ -159,11 +154,12 @@ timeout       默认 180s（调用方可传 timeoutMs）
 
 硬约束：
 
-- `category` 不在 9 个白名单 → `其他`；
-- `priority` 非法 → `MEDIUM`；
-- 有效条目 < 3 → 整份结果作废，走规则兜底；
-- 条目 > 8 → 截断；
-- 需求行只取前 12 行。
+- 同一商品（含不同规格）聚合为一组；
+- 多个不同大类拆成多组；
+- 每组最多 12 条，最多 10 组；
+- 无有效分组时整份结果作废，走规则兜底；
+- 需求行最多取前 20 行；
+- 页面提供「一键复制清单」，复制为分组 + 编号的纯文本。
 
 ---
 
@@ -355,7 +351,7 @@ lib/ai/prompts/
 | 能力 | System Prompt | User Prompt 构造 | 归一化 | 规则兜底 |
 |---|---|---|---|---|
 | 标讯解析 | `lib/ai/prompts/document-extract/index.ts:11` | `:22` `buildUserPrompt` | `scripts/ai/extract-document.ts:38` `parseExtraction` | 无（任务重试） |
-| 询价清单 | `lib/ai/prompts/inquiry-checklist/index.ts:12` | `:49` `buildInquiryChecklistPrompt` | `lib/inquiry-checklist.ts:53` `normalizeAiChecklist` | `lib/inquiry-checklist.ts:97` `buildFallbackChecklist` |
+| 询价清单 | `lib/ai/prompts/inquiry-checklist/index.ts:12` | `:52` `buildInquiryChecklistPrompt` | `lib/inquiry-checklist.ts:39` `normalizeAiChecklist` | `lib/inquiry-checklist.ts:145` `buildFallbackChecklist` |
 | 报价建议 | `lib/ai/prompts/quote-advice/index.ts:11` | `:67` `buildQuoteAdvicePrompt` | `lib/quote-advice.ts:83` `normalizeQuoteAdvice` | `lib/quote-advice.ts:55` `buildFallbackQuoteAdvice` |
 | 供应商推荐 | `lib/ai/prompts/supplier-recommend/index.ts:12` | `:70` `buildSupplierRecommendPrompt` | `lib/supplier-recommend.ts:66` `normalizeAiSupplierRecommendation` | `lib/supplier-recommend.ts:120` `buildFallbackSupplierRecommendation` |
 | Skill 规则解析 | `lib/ai/prompts/skill-rules-extract/index.ts:10` | `:25` `buildSkillRulesPrompt` | `lib/skill-rules.ts:49` `analyzeSkillRules` | 标题段落提取 |
@@ -398,7 +394,7 @@ lib/ai/prompts/
 |---|---|---|
 | R1 | `lib/ai/deepseek.ts:41` | `temperature`、`max_tokens`、消息结构硬编码，无法按场景调整 |
 | R2 | `worker.ts:27` + `max_tokens=4096` | 5 万字符输入 + 4096 输出，清单项目易截断导致 JSON 解析失败 |
-| R3 | `lib/inquiry-checklist.ts:83` | 有效条目 < 3 整份作废，模型稍有波动即降级为规则 |
+| R3 | `lib/inquiry-checklist.ts:39` | 无有效分组时整份作废，模型稍有波动即降级为规则 |
 | R4 | `lib/quote-advice.ts:97` | 非法 `recommendedQuoteId` 静默替换为规则第一名，AI 与兜底难区分 |
 | R5 | `lib/actions/quote-advice.ts:78` | 候选报价无上限，报价多时提示词与输出膨胀 |
 | R6 | 询价/报价/供应商推荐 | `PROMPT_VERSION` 已定义但未写库，无法追溯提示词变更 |

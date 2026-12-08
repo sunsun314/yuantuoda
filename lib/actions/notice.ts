@@ -21,6 +21,7 @@ import type {
 } from "../types";
 import { resolveActor, writeLog } from "./log";
 import { recommendSuppliersWithAi } from "./supplier";
+import { generateInquiryChecklist } from "./inquiry";
 
 const PROVINCE_SUFFIX = "0000";
 
@@ -473,19 +474,34 @@ export async function createCaseFromNotice(
     })) as ActionResult<CreateCaseResult>;
 
     if (result.ok && result.data.created && result.data.opportunityId) {
-      try {
-        const recommendation = await recommendSuppliersWithAi({
-          opportunityId: result.data.opportunityId,
+      const opportunityId = result.data.opportunityId;
+      const [recommendation, checklist] = await Promise.allSettled([
+        recommendSuppliersWithAi({
+          opportunityId,
           actorId: actor.id ?? undefined,
-        });
-        if (!recommendation.ok) {
-          console.warn(
-            "[createCaseFromNotice] 自动推荐供应商失败：",
-            recommendation.error,
-          );
-        }
-      } catch (error) {
-        console.warn("[createCaseFromNotice] 自动推荐供应商异常：", error);
+        }),
+        generateInquiryChecklist({
+          opportunityId,
+          actorId: actor.id ?? undefined,
+        }),
+      ]);
+
+      if (recommendation.status === "rejected") {
+        console.warn("[createCaseFromNotice] 自动推荐供应商异常：", recommendation.reason);
+      } else if (!recommendation.value.ok) {
+        console.warn(
+          "[createCaseFromNotice] 自动推荐供应商失败：",
+          recommendation.value.error,
+        );
+      }
+
+      if (checklist.status === "rejected") {
+        console.warn("[createCaseFromNotice] 自动生成询价清单异常：", checklist.reason);
+      } else if (!checklist.value.ok) {
+        console.warn(
+          "[createCaseFromNotice] 自动生成询价清单失败：",
+          checklist.value.error,
+        );
       }
     }
 

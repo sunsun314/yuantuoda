@@ -135,6 +135,12 @@ export async function generateInquiryChecklist(
       }
     }
 
+    const groupCount = checklist?.groups?.length ?? checklist?.items.length ?? 0;
+    const pointCount =
+      checklist?.groups?.reduce((sum, group) => sum + group.points.length, 0) ??
+      checklist?.items.length ??
+      0;
+
     await prisma.$transaction(async (tx) => {
       await tx.opportunity.update({
         where: { id: row.id },
@@ -153,7 +159,7 @@ export async function generateInquiryChecklist(
           action: "inquiry.checklist",
           bizType: "OPPORTUNITY",
           bizId: row.id,
-          summary: `生成询价沟通清单：${checklist?.items.length ?? 0} 项（${
+          summary: `生成询价沟通清单：${groupCount} 组 / ${pointCount} 点（${
             checklist?.source === "AI" ? "AI" : "规则兜底"
           }）`,
           before: {
@@ -161,7 +167,8 @@ export async function generateInquiryChecklist(
             model: row.inquiryChecklistModel,
           },
           after: {
-            itemCount: checklist?.items.length ?? 0,
+            groupCount,
+            pointCount,
             source: checklist?.source ?? "RULE",
             model: checklist?.model ?? null,
           },

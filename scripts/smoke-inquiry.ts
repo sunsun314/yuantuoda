@@ -30,14 +30,17 @@ async function main(): Promise<void> {
   assertOrThrow(fallback.ok, `规则兜底应成功：${fallback.ok ? "" : fallback.error}`);
   if (!fallback.ok) return;
   assertOrThrow(fallback.data.source === "RULE", "无 Key 时应为规则兜底");
-  assertOrThrow(fallback.data.items.length >= 5, "兜底清单应至少 5 项");
+  const fallbackGroups = fallback.data.groups ?? [];
+  const fallbackPoints = fallbackGroups.reduce((sum, group) => sum + group.points.length, 0);
+  assertOrThrow(fallbackGroups.length >= 1, "兜底清单应至少 1 组");
+  assertOrThrow(fallbackPoints >= 5, "兜底清单应至少 5 条确认点");
   assertOrThrow(
-    fallback.data.items.every((item) => item.question.includes("「")),
-    "话术应包含项目名",
+    fallbackGroups.every((group) => group.title.length > 0 && group.points.length > 0),
+    "每组应有标题和确认点",
   );
   console.log(
-    `[smoke-inquiry] 规则兜底 ${fallback.data.items.length} 项：${fallback.data.items
-      .map((item) => item.category)
+    `[smoke-inquiry] 规则兜底 ${fallbackGroups.length} 组 / ${fallbackPoints} 点：${fallbackGroups
+      .map((group) => group.title)
       .join(" / ")}`,
   );
 
@@ -51,17 +54,18 @@ async function main(): Promise<void> {
   assertOrThrow(ai.ok, `AI 生成应成功：${ai.ok ? "" : ai.error}`);
   if (!ai.ok) return;
   assertOrThrow(ai.data.source === "AI", "配置 Key 后应走 AI");
-  assertOrThrow(ai.data.items.length >= 5, "AI 清单应至少 5 项");
+  const aiGroups = ai.data.groups ?? [];
+  const aiPoints = aiGroups.reduce((sum, group) => sum + group.points.length, 0);
+  assertOrThrow(aiGroups.length >= 1, "AI 清单应至少 1 组");
+  assertOrThrow(aiPoints >= 5, "AI 清单应至少 5 条确认点");
   assertOrThrow(Boolean(ai.data.model), "应记录模型名");
   assertOrThrow(
-    ai.data.items.every(
-      (item) => item.title.length > 0 && item.question.length >= 20,
-    ),
-    "每条应有标题和完整话术",
+    aiGroups.every((group) => group.title.length > 0 && group.points.length > 0),
+    "每组应有标题和确认点",
   );
   console.log(
-    `[smoke-inquiry] AI 生成 ${ai.data.items.length} 项（${ai.data.model}）：${ai.data.items
-      .map((item) => item.title)
+    `[smoke-inquiry] AI 生成 ${aiGroups.length} 组 / ${aiPoints} 点（${ai.data.model}）：${aiGroups
+      .map((group) => group.title)
       .join("；")}`,
   );
 
@@ -70,8 +74,8 @@ async function main(): Promise<void> {
   if (readBack.ok) {
     assertOrThrow(readBack.data?.source === "AI", "回读应为 AI 结果");
     assertOrThrow(
-      readBack.data?.items.length === ai.data.items.length,
-      "回读条数应一致",
+      (readBack.data?.groups?.length ?? 0) === aiGroups.length,
+      "回读分组数应一致",
     );
   }
 

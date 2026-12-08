@@ -2,37 +2,21 @@
  * 询价沟通清单：结果归一化与规则兜底。
  *
  * 提示词见 lib/ai/prompts/inquiry-checklist/。
- * 目标：业务员发送询价前，先明确「这个商品还有哪些细节要和供应商确认」，
- * 并把可以直接复制到微信/邮件的话术准备好。
+ * 新格式：按商品/大类分组，每组包含多条需要和供应商确认的点。
  */
 import { parseJson } from "./json";
 import type { InquiryChecklistContext } from "./ai/prompts/inquiry-checklist";
 import type {
   InquiryChecklist,
+  InquiryChecklistGroup,
   InquiryChecklistItem,
-  InquiryChecklistPriority,
+  RequirementLine,
 } from "./types";
 
 export type { InquiryChecklistContext };
 
-const CATEGORY_FALLBACK = "其他";
-const ALLOWED_CATEGORIES = [
-  "规格型号",
-  "数量单位",
-  "交付安排",
-  "验收标准",
-  "价格税费",
-  "包装运输",
-  "质保售后",
-  "资质文件",
-  "其他",
-];
-
-const PRIORITY_WEIGHT: Record<InquiryChecklistPriority, number> = {
-  HIGH: 0,
-  MEDIUM: 1,
-  LOW: 2,
-};
+const MAX_GROUPS = 10;
+const MAX_POINTS_PER_GROUP = 12;
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -43,13 +27,15 @@ function nullText(value: unknown): string | null {
   return valueText || null;
 }
 
-function priorityOf(value: unknown): InquiryChecklistPriority {
-  const raw = text(value).toUpperCase();
-  if (raw === "HIGH" || raw === "MEDIUM" || raw === "LOW") return raw;
-  return "MEDIUM";
+function normalizePoints(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => text(item))
+    .filter(Boolean)
+    .slice(0, MAX_POINTS_PER_GROUP);
 }
 
-/** 把大模型返回的 JSON 归一化为页面 DTO；不合格条目直接丢弃。 */
+/** 把大模型返回的 JSON 归一化为分组清单；没有有效分组时返回 null。 */
 export function normalizeAiChecklist(
   value: unknown,
   opportunityId: string,
@@ -58,231 +44,206 @@ export function normalizeAiChecklist(
 ): InquiryChecklist | null {
   if (!value || typeof value !== "object") return null;
   const root = value as Record<string, unknown>;
-  const rawItems = Array.isArray(root.items) ? root.items : [];
-  const items: InquiryChecklistItem[] = [];
+  const rawGroups = Array.isArray(root.groups) ? root.groups : [];
+  const groups: InquiryChecklistGroup[] = [];
 
-  for (const [index, raw] of rawItems.entries()) {
+  for (const raw of rawGroups) {
     if (!raw || typeof raw !== "object") continue;
     const row = raw as Record<string, unknown>;
-    const question = text(row.question);
     const title = text(row.title);
-    if (!question || !title) continue;
-    const rawCategory = text(row.category);
-    items.push({
-      id: `ai-${index + 1}`,
-      category: ALLOWED_CATEGORIES.includes(rawCategory)
-        ? rawCategory
-        : CATEGORY_FALLBACK,
+    const points = normalizePoints(row.points);
+    if (!title || points.length === 0) continue;
+    groups.push({
+      id: `group-${groups.length + 1}`,
       title,
-      detail: text(row.detail) || "建议在报价前与供应商书面确认。",
-      question,
-      priority: priorityOf(row.priority),
+      points,
     });
+    if (groups.length >= MAX_GROUPS) break;
   }
 
-  if (items.length < 3) return null;
-  items.sort((a, b) => PRIORITY_WEIGHT[a.priority] - PRIORITY_WEIGHT[b.priority]);
+  if (groups.length === 0) return null;
 
   return {
     opportunityId,
     summary: nullText(root.summary),
-    items: items.slice(0, 8),
+    groups,
+    items: [],
     source: "AI",
     model,
     generatedAt,
   };
 }
 
-/** 大模型不可用时的规则兜底：只依赖已解析的标讯字段与需求行，不编造参数。 */
+interface ProductGroup {
+  title: string;
+  rows: RequirementLine[];
+}
+
+/** 按商品名称聚合需求行；同一商品不同规格归到同一组。 */
+function groupRequirements(requirements: RequirementLine[]): ProductGroup[] {
+  const map = new Map<string, ProductGroup>();
+  for (const row of requirements) {
+    const name = text(row.name);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    const existing = map.get(key);
+    if (existing) {
+      existing.rows.push(row);
+    } else {
+      map.set(key, { title: name, rows: [row] });
+    }
+  }
+  return [...map.values()].slice(0, 6);
+}
+
+function pointsForGroup(
+  group: ProductGroup,
+  ctx: InquiryChecklistContext,
+): string[] {
+  const rows = group.rows;
+  const names = group.title;
+  const specs = rows.map((row) => text(row.spec)).filter(Boolean);
+  const units = Array.from(new Set(rows.map((row) => text(row.unit)).filter(Boolean)));
+  const qtyTotal = rows.reduce((sum, row) => sum + (row.qty || 0), 0);
+  const specText = specs.length
+    ? `已列规格：${specs.slice(0, 5).join("；")}`
+    : "招标文件未写明具体规格";
+  const qtyText =
+    qtyTotal > 0
+      ? `${qtyTotal}${units[0] ?? ""}`
+      : ctx.fields.quantity && ctx.fields.unit
+        ? `${ctx.fields.quantity}${ctx.fields.unit}`
+        : "数量待确认";
+  const delivery = text(ctx.fields.delivery) || "按招标文件要求";
+  const acceptance = text(ctx.fields.acceptance) || "按招标文件及国家标准";
+  const payment = text(ctx.fields.payment) || "按招标文件约定";
+
+  const points = [
+    `请确认「${names}」的具体型号、材质/成分和执行标准。${specText}；如规格有替代或升级方案，请逐项说明差异。`,
+    `请确认可供数量、计量单位、最小起订量和包装规格。本组需求约为 ${qtyText}，如同一商品包含多个规格，请按规格分别报价。`,
+    "请按含税含运口径报价，并说明税率、发票类型、运费承担方式、报价有效期，以及原材料波动时是否调价。",
+    `请确认交货周期、能否分批送货、送货地址和卸货要求。招标文件交付要求：${delivery}。`,
+    `请确认验收标准、抽检比例、检测报告由谁提供及费用承担方式。招标文件验收要求：${acceptance}。`,
+    `请确认质保期限、售后响应时间和备件供应周期；出现不合格品时的补发、换货、退货及运费责任。付款口径：${payment}。`,
+  ];
+
+  if (/劳保|防护|安全|手套|安全帽|工作服|口罩|鞋/.test(`${names}${ctx.categoryName ?? ""}`)) {
+    points.push(
+      "劳保/防护类产品请提供生产许可证、LA 标志（如适用）、第三方检测报告和合格证，并确认报告在投标及交付时均有效。",
+    );
+  }
+  if (/电气|电缆|低压|开关|配电/.test(`${names}${ctx.categoryName ?? ""}`)) {
+    points.push(
+      "电气类产品请提供 CCC 等强制认证证书、检测报告，并说明质保期限和故障响应方式。",
+    );
+  }
+
+  return points;
+}
+
+/** 大模型不可用时的规则兜底：按商品聚合，生成分组确认点。 */
 export function buildFallbackChecklist(
   ctx: InquiryChecklistContext,
   opportunityId: string,
   generatedAt = new Date().toISOString(),
 ): InquiryChecklist {
-  const fields = ctx.fields;
-  const product = text(fields.product) || ctx.title;
-  const title = ctx.title;
-  const unit = text(fields.unit);
-  const qty = typeof fields.quantity === "number" ? fields.quantity : null;
-  const spec = text(fields.specification);
-  const delivery = text(fields.delivery);
-  const acceptance = text(fields.acceptance);
-  const payment = text(fields.payment);
-  const missing = new Set(ctx.missing);
-  const requirements = ctx.requirements.filter((row) => row.name);
-  const reqNames = requirements
-    .slice(0, 4)
-    .map((row) => row.name)
-    .join("、");
-  const blankSpec = requirements.filter((row) => !row.spec || !row.spec.trim());
-  const blankQty = requirements.filter((row) => !(row.qty > 0));
-  const categoryText = ctx.categoryName ?? product;
-  const deadlineText = ctx.bidDeadline
-    ? `本项目投标截止时间为 ${ctx.bidDeadline.slice(0, 10)}`
-    : "本项目投标截止时间以公告为准";
+  const requirements = ctx.requirements.filter((row) => text(row.name));
+  let groups: InquiryChecklistGroup[];
 
-  const items: InquiryChecklistItem[] = [];
-
-  items.push({
-    id: "rule-spec",
-    category: "规格型号",
-    title: "确认具体型号、材质与执行标准",
-    detail: spec
-      ? `采购文件只写到「${spec}」，仍需确认可执行的具体型号、材质和标准，否则各家报价口径不可比。`
-      : "规格要求缺失或过于笼统，供应商可能按最低标准报价，后续验收容易产生争议。",
-    question: `您好，关于「${title}」的${product}，${
-      spec ? `招标文件中的规格描述为「${spec}」` : "招标文件未写明具体规格"
-    }。请确认可供货的具体型号、材质/成分、执行标准，并附参数表或实物图片；${
-      reqNames ? `其中${reqNames}等标的请逐项对应说明。` : ""
-    }谢谢。`,
-    priority: "HIGH",
-  });
-
-  if (missing.has("数量") || missing.has("计量单位") || qty === null || !unit || blankQty.length > 0) {
-    items.push({
-      id: "rule-quantity",
-      category: "数量单位",
-      title: "确认数量、计量单位与起订量",
-      detail: "数量单位不一致会直接导致总价偏差；整箱、整托、起订量和备品规则也需要提前说明。",
-      question: `您好，关于「${title}」的采购数量，${
-        qty !== null && unit ? `招标文件写的是 ${qty}${unit}` : "招标文件的数量或单位还不够明确"
-      }。请确认可供数量、最小起订量、整箱/整托包装数量，以及运输损耗或备品如何计算，便于我们按同一口径比价。`,
-      priority: "HIGH",
-    });
+  if (requirements.length > 0) {
+    const productGroups = groupRequirements(requirements);
+    groups = productGroups.map((group, index) => ({
+      id: `rule-group-${index + 1}`,
+      title: group.title,
+      points: pointsForGroup(group, ctx),
+    }));
+  } else {
+    const fallbackTitle = text(ctx.fields.product) || ctx.title;
+    groups = [
+      {
+        id: "rule-group-1",
+        title: fallbackTitle,
+        points: pointsForGroup(
+          {
+            title: fallbackTitle,
+            rows: [
+              {
+                lineNo: 1,
+                name: fallbackTitle,
+                spec: text(ctx.fields.specification),
+                unit: text(ctx.fields.unit),
+                qty: ctx.fields.quantity ?? 0,
+              },
+            ],
+          },
+          ctx,
+        ),
+      },
+    ];
   }
 
-  items.push({
-    id: "rule-price",
-    category: "价格税费",
-    title: "确认含税价、运费与报价有效期",
-    detail: "不同供应商对含税、含运、税率和有效期的口径不同，必须统一后才能按落地成本比价。",
-    question: `您好，请针对「${title}」按${qty !== null && unit ? ` ${qty}${unit}` : "采购清单"}报价，并明确：报价是否含税（税率及发票类型）、是否含运费及送货地址、报价有效期，以及原材料波动时是否调价。请尽量按分项列明货值、运费和税费。`,
-    priority: "HIGH",
-  });
-
-  items.push({
-    id: "rule-delivery",
-    category: "交付安排",
-    title: "确认交期、送货地址与分批安排",
-    detail: delivery
-      ? `采购文件要求「${delivery}」，需要确认产能和物流能否稳定满足。`
-      : "交付时间未明确，容易出现中标后无法按期供货的风险。",
-    question: `您好，${deadlineText}。关于「${title}」的交期，${
-      delivery ? `招标文件要求「${delivery}」` : "请说明贵司正常生产/备货周期"
-    }。请确认合同签订后最快交货天数、能否分批送货、送货地址和卸货要求，以及逾期交付的处理方式。`,
-    priority: "MEDIUM",
-  });
-
-  items.push({
-    id: "rule-acceptance",
-    category: "验收标准",
-    title: "确认验收方式与不合格处理",
-    detail: acceptance
-      ? `采购文件约定「${acceptance}」，需确认抽检比例、检测费用和不合格品处理责任。`
-      : "验收标准未明确时，供应商可能按行业最低标准交付，影响最终验收。",
-    question: `您好，关于「${title}」的验收，${
-      acceptance ? `招标文件约定「${acceptance}」` : "请说明贵司通常执行的验收标准"
-    }。请确认执行标准、抽检比例、检测报告由谁提供及费用承担方式；如出现不合格品，是补发、换货还是退货，相关运费由谁承担。`,
-    priority: "MEDIUM",
-  });
-
-  items.push({
-    id: "rule-package",
-    category: "包装运输",
-    title: "确认包装方式与运输破损责任",
-    detail: "包装和运输责任不清，到货破损时容易产生额外成本和工期延误。",
-    question: `您好，请确认「${title}」的包装方式（单件/整箱/托盘）、外包装标识要求，以及运输过程中的破损、短少由谁负责和如何赔付。若需送到指定仓库，请一并说明卸货和二次搬运安排。`,
-    priority: "MEDIUM",
-  });
-
-  const qualificationCategory =
-    /劳保|防护|安全|手套|安全帽|工作服|口罩|鞋/.test(`${product}${title}`)
-      ? {
-          title: "确认劳保用品资质与检测报告",
-          detail: "劳保用品涉及安全防护，资质、检测报告和有效期是投标与验收的硬性门槛。",
-          question: `您好，关于「${title}」的${product}，请提供产品的生产许可证/LA 标志（如适用）、第三方检测报告、合格证及批次生产日期，并确认报告在投标和交付时均处于有效期内。若部分型号无法提供，请明确替代方案。`,
-        }
-      : /电气|电缆|低压|开关|配电/.test(`${product}${title}`)
-        ? {
-            title: "确认电气产品认证与质保",
-            detail: "电气类产品需要 CCC 等认证，认证缺失会直接影响投标合规性。",
-            question: `您好，关于「${title}」的电气产品，请确认是否具备 CCC 等强制认证，提供认证证书和检测报告，并说明质保期限、故障响应时间和备件供应方式。`,
-          }
-        : {
-            title: "确认质保期限与售后响应",
-            detail: "质保和售后责任需要在报价阶段锁定，避免中标后追加成本。",
-            question: `您好，请确认「${title}」的质保期限、质保范围、故障响应时间和备件供应周期；质保期内出现质量问题时的维修、更换及运费由谁承担，也请一并说明。`,
-          };
-  items.push({
-    id: "rule-warranty",
-    category: /资质|认证|检测/.test(qualificationCategory.title) ? "资质文件" : "质保售后",
-    title: qualificationCategory.title,
-    detail: qualificationCategory.detail,
-    question: qualificationCategory.question,
-    priority: "MEDIUM",
-  });
-
-  if (blankSpec.length > 0 || blankQty.length > 0) {
-    const names = Array.from(
-      new Set([...blankSpec, ...blankQty].map((row) => row.name).filter(Boolean)),
-    )
-      .slice(0, 5)
-      .join("、");
-    items.push({
-      id: "rule-lines",
-      category: "规格型号",
-      title: "逐项补齐标的明细的规格与数量",
-      detail: `需求行中${names}的规格或数量仍为空，直接询价会导致供应商无法准确报价。`,
-      question: `您好，关于「${title}」，采购清单中${names}等标的的规格型号或数量还需要进一步确认。请贵司先按可提供的常规规格给出建议型号、对应数量单位和单价，并注明与招标要求的差异，我们再统一核对。`,
-      priority: "HIGH",
-    });
-  }
-
-  items.push({
-    id: "rule-payment",
-    category: "价格税费",
-    title: "确认付款方式与开票要求",
-    detail: payment
-      ? `采购文件约定「${payment}」，需确认供应商能否接受该账期及开票节点。`
-      : "付款方式和开票要求未明确，可能影响供应商报价积极性与资金成本。",
-    question: `您好，关于「${title}」的付款，${
-      payment ? `招标文件约定「${payment}」` : "请说明贵司可接受的付款方式"
-    }。请确认是否接受该账期、发票类型和税率、开票时间节点；如账期不同，请分别给出报价供我们比较。`,
-    priority: "MEDIUM",
-  });
-
-  items.sort((a, b) => PRIORITY_WEIGHT[a.priority] - PRIORITY_WEIGHT[b.priority]);
+  const pointCount = groups.reduce((sum, group) => sum + group.points.length, 0);
+  const categoryText = ctx.categoryName ?? text(ctx.fields.product) ?? "本项目";
 
   return {
     opportunityId,
-    summary: `已按${categoryText}的采购要求梳理 ${items.length} 项询价确认要点，重点确认规格、数量口径与含税含运价格。`,
-    items: items.slice(0, 8),
+    summary: `已按${categoryText}梳理 ${groups.length} 组商品、共 ${pointCount} 条询价确认点，重点确认规格、数量口径与含税含运价格。`,
+    groups,
+    items: [],
     source: "RULE",
     model: null,
     generatedAt,
   };
 }
 
-/** 读取 opportunity.inquiryChecklistJson；损坏或为空返回 null。 */
+/** 读取 opportunity.inquiryChecklistJson；兼容旧版 items 格式。 */
 export function readInquiryChecklist(
   raw: string | null | undefined,
   opportunityId: string,
 ): InquiryChecklist | null {
   const value = parseJson<Partial<InquiryChecklist> | null>(raw, null);
-  if (!value || typeof value !== "object" || !Array.isArray(value.items)) {
-    return null;
+  if (!value || typeof value !== "object") return null;
+
+  const groups: InquiryChecklistGroup[] = [];
+  if (Array.isArray(value.groups)) {
+    for (const group of value.groups) {
+      if (!group || typeof group !== "object") continue;
+      const title = typeof group.title === "string" ? group.title.trim() : "";
+      const points = Array.isArray(group.points)
+        ? group.points
+            .map((point) => (typeof point === "string" ? point.trim() : ""))
+            .filter(Boolean)
+            .slice(0, MAX_POINTS_PER_GROUP)
+        : [];
+      if (!title || points.length === 0) continue;
+      groups.push({
+        id:
+          typeof group.id === "string" && group.id
+            ? group.id
+            : `group-${groups.length + 1}`,
+        title,
+        points,
+      });
+      if (groups.length >= MAX_GROUPS) break;
+    }
   }
-  const items = value.items.filter(
-    (item): item is InquiryChecklistItem =>
-      Boolean(item) &&
-      typeof item === "object" &&
-      typeof item.title === "string" &&
-      typeof item.question === "string",
-  );
-  if (items.length === 0) return null;
+
+  const items = Array.isArray(value.items)
+    ? value.items.filter(
+        (item): item is InquiryChecklistItem =>
+          Boolean(item) &&
+          typeof item === "object" &&
+          typeof item.title === "string" &&
+          typeof item.question === "string",
+      )
+    : [];
+
+  if (groups.length === 0 && items.length === 0) return null;
+
   return {
     opportunityId,
     summary: typeof value.summary === "string" ? value.summary : null,
+    groups,
     items: items.slice(0, 8),
     source: value.source === "AI" ? "AI" : "RULE",
     model: typeof value.model === "string" ? value.model : null,

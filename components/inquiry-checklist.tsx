@@ -9,23 +9,11 @@ import {
   generateInquiryChecklist,
   getInquiryChecklist,
 } from "@/lib/actions/inquiry";
-import type {
-  InquiryChecklist,
-  InquiryChecklistItem,
-  InquiryChecklistPriority,
-} from "@/lib/types";
+import type { InquiryChecklist } from "@/lib/types";
 
-const PRIORITY_META: Record<
-  InquiryChecklistPriority,
-  { label: string; className: string }
-> = {
-  HIGH: { label: "优先确认", className: "bg-status-danger/10 text-status-danger" },
-  MEDIUM: { label: "建议确认", className: "bg-status-warn/10 text-status-warn" },
-  LOW: { label: "可选确认", className: "bg-line text-ink-muted" },
-};
-
-function priorityMeta(priority: InquiryChecklistPriority) {
-  return PRIORITY_META[priority] ?? PRIORITY_META.MEDIUM;
+interface DisplayGroup {
+  title: string;
+  points: string[];
 }
 
 async function copyText(value: string): Promise<boolean> {
@@ -50,65 +38,36 @@ async function copyText(value: string): Promise<boolean> {
   }
 }
 
-function buildCopyAll(checklist: InquiryChecklist): string {
-  const lines = checklist.items.map(
-    (item, index) => `${index + 1}. ${item.title}\n${item.question}`,
-  );
-  return [
-    "【询价沟通清单】",
-    checklist.summary ?? "",
-    "",
-    ...lines,
-  ]
-    .filter((line) => line !== "")
-    .join("\n");
+/** 新格式优先；旧格式按条目转成单点分组。 */
+function displayGroups(checklist: InquiryChecklist): DisplayGroup[] {
+  if (checklist.groups && checklist.groups.length > 0) {
+    return checklist.groups.map((group) => ({
+      title: group.title,
+      points: group.points,
+    }));
+  }
+  return checklist.items.map((item) => ({
+    title: item.title,
+    points: [item.question],
+  }));
 }
 
-function ItemCard({
-  item,
-  index,
-  onCopy,
-}: {
-  item: InquiryChecklistItem;
-  index: number;
-  onCopy: (item: InquiryChecklistItem) => void;
-}) {
-  const meta = priorityMeta(item.priority);
-  return (
-    <div className="rounded-lg border border-line bg-surface/50 px-3.5 py-3">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span
-          className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 ${meta.className}`}
-        >
-          {meta.label}
-        </span>
-        <span className="inline-flex items-center rounded bg-brand-soft px-1.5 py-0.5 text-[11px] leading-4 text-brand">
-          {item.category}
-        </span>
-        <span className="min-w-0 text-[13px] font-medium text-ink">
-          {index + 1}. {item.title}
-        </span>
-      </div>
+/** 生成可一键复制的纯文本清单。 */
+export function buildInquiryCopyText(checklist: InquiryChecklist): string {
+  const groups = displayGroups(checklist);
+  const lines = ["【询价沟通清单】"];
+  if (checklist.summary) lines.push(checklist.summary);
+  lines.push("");
 
-      <p className="mt-1.5 text-[12px] leading-5 text-ink-muted">{item.detail}</p>
+  groups.forEach((group, groupIndex) => {
+    lines.push(`【${groupIndex + 1}. ${group.title}】`);
+    group.points.forEach((point, pointIndex) => {
+      lines.push(`${pointIndex + 1}. ${point}`);
+    });
+    lines.push("");
+  });
 
-      <div className="mt-2 rounded-md border border-line bg-white px-3 py-2">
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium tracking-wide text-ink-faint">
-            询问话术
-          </span>
-          <button
-            type="button"
-            onClick={() => onCopy(item)}
-            className="rounded px-1.5 py-0.5 text-[11px] font-medium text-brand hover:bg-brand-soft"
-          >
-            复制话术
-          </button>
-        </div>
-        <p className="text-[12px] leading-5 text-ink">{item.question}</p>
-      </div>
-    </div>
-  );
+  return lines.join("\n").trim();
 }
 
 export function InquiryChecklistPanel({
@@ -125,7 +84,7 @@ export function InquiryChecklistPanel({
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [open, setOpen] = useState(!compact);
-  const [showAll, setShowAll] = useState(false);
+  const [copying, setCopying] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -164,8 +123,13 @@ export function InquiryChecklistPanel({
       if (result.ok) {
         setChecklist(result.data);
         setOpen(true);
+        const groups = displayGroups(result.data).length;
+        const points = displayGroups(result.data).reduce(
+          (sum, group) => sum + group.points.length,
+          0,
+        );
         show(
-          `已生成 ${result.data.items.length} 项询价确认要点${
+          `已生成 ${groups} 组 / ${points} 条确认点${
             result.data.source === "AI" ? "" : "（规则兜底）"
           }`,
         );
@@ -181,19 +145,25 @@ export function InquiryChecklistPanel({
     }
   }, [opportunityId, show]);
 
-  const handleCopyOne = useCallback(
-    async (item: InquiryChecklistItem) => {
-      const ok = await copyText(item.question);
-      show(ok ? "话术已复制" : "复制失败，请手动选择文本", ok ? "success" : "error");
-    },
-    [show],
-  );
-
-  const handleCopyAll = useCallback(async () => {
+  const handleCopy = useCallback(async () => {
     if (!checklist) return;
-    const ok = await copyText(buildCopyAll(checklist));
-    show(ok ? "全部话术已复制" : "复制失败，请手动选择文本", ok ? "success" : "error");
+    setCopying(true);
+    try {
+      const ok = await copyText(buildInquiryCopyText(checklist));
+      show(ok ? "询价沟通清单已复制" : "复制失败，请手动选择文本", ok ? "success" : "error");
+    } finally {
+      setCopying(false);
+    }
   }, [checklist, show]);
+
+  const groups = useMemo(
+    () => (checklist ? displayGroups(checklist) : []),
+    [checklist],
+  );
+  const pointCount = useMemo(
+    () => groups.reduce((sum, group) => sum + group.points.length, 0),
+    [groups],
+  );
 
   const sourceBadge = useMemo(() => {
     if (!checklist) return null;
@@ -260,7 +230,7 @@ export function InquiryChecklistPanel({
               <span className="text-[14px] font-medium text-ink">AI 询价沟通清单</span>
             </div>
             <p className="mt-2 max-w-2xl text-[12px] leading-5 text-ink-muted">
-              发送询价前，让大模型根据标讯解析结果和采购清单，梳理需要和供应商确认的规格、数量、交期、验收、税费等细节，并生成可直接复制的话术。
+              按商品/大类聚合需要和供应商确认的细节，生成可直接复制发送的清单。
             </p>
           </div>
           <Button onClick={handleGenerate} disabled={generating}>
@@ -270,12 +240,6 @@ export function InquiryChecklistPanel({
       </section>
     );
   }
-
-  const visibleItems = open
-    ? showAll
-      ? checklist.items
-      : checklist.items.slice(0, 4)
-    : checklist.items.slice(0, 1);
 
   return (
     <section className="card mb-4 overflow-hidden">
@@ -296,7 +260,7 @@ export function InquiryChecklistPanel({
             <h2 className="text-[14px] font-semibold text-ink">AI 询价沟通清单</h2>
             {sourceBadge}
             <span className="text-[12px] text-ink-muted">
-              {checklist.items.length} 项 · {formatDateTime(checklist.generatedAt)}
+              {groups.length} 组 / {pointCount} 条 · {formatDateTime(checklist.generatedAt)}
             </span>
           </div>
           {checklist.summary ? (
@@ -307,11 +271,9 @@ export function InquiryChecklistPanel({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {checklist.items.length > 0 ? (
-            <Button variant="secondary" size="sm" onClick={handleCopyAll}>
-              复制全部话术
-            </Button>
-          ) : null}
+          <Button onClick={handleCopy} disabled={copying || groups.length === 0}>
+            {copying ? "复制中…" : "一键复制清单"}
+          </Button>
           <Button variant="secondary" size="sm" onClick={handleGenerate} disabled={generating}>
             {generating ? "AI 梳理中…" : "重新生成"}
           </Button>
@@ -322,47 +284,39 @@ export function InquiryChecklistPanel({
       </div>
 
       <div className="px-5 py-4">
+        {error ? <p className="mb-2 text-[12px] text-status-danger">{error}</p> : null}
         {!open ? (
           <button
             type="button"
             onClick={() => setOpen(true)}
             className="w-full rounded-lg border border-dashed border-line bg-surface/50 px-4 py-3 text-left text-[12px] leading-5 text-ink-muted hover:border-brand hover:text-ink"
           >
-            已梳理 {checklist.items.length} 项需要和供应商确认的细节，点击展开查看话术。
-            {checklist.items[0] ? ` 首项：${checklist.items[0].title}` : ""}
+            共 {groups.length} 组、{pointCount} 条确认点，点击展开查看；也可直接一键复制。
           </button>
+        ) : groups.length === 0 ? (
+          <div className="rounded-md border border-dashed border-line px-4 py-6 text-center text-[12px] text-ink-muted">
+            还没有可用的确认点，请点击「重新生成」。
+          </div>
         ) : (
-          <>
-            {error ? (
-              <p className="mb-2 text-[12px] text-status-danger">{error}</p>
-            ) : null}
-            <div className="grid gap-2 lg:grid-cols-2">
-              {visibleItems.map((item, index) => (
-                <ItemCard
-                  key={item.id}
-                  item={item}
-                  index={index}
-                  onCopy={handleCopyOne}
-                />
-              ))}
-            </div>
-            {checklist.items.length > 4 ? (
-              <div className="mt-3 flex justify-center">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowAll((value) => !value)}
-                >
-                  {showAll
-                    ? "收起，只看前 4 项"
-                    : `展开全部 ${checklist.items.length} 项`}
-                </Button>
+          <div className="space-y-4">
+            {groups.map((group, groupIndex) => (
+              <div key={`${group.title}-${groupIndex}`}>
+                <h3 className="text-[13px] font-medium text-ink">
+                  {groupIndex + 1}. {group.title}
+                </h3>
+                <ol className="mt-1.5 space-y-1 pl-5 text-[12px] leading-5 text-ink-muted">
+                  {group.points.map((point, pointIndex) => (
+                    <li key={pointIndex} className="list-decimal">
+                      {point}
+                    </li>
+                  ))}
+                </ol>
               </div>
-            ) : null}
-            <p className="mt-3 text-[11px] leading-5 text-ink-faint">
-              话术由模型基于当前标讯信息生成，发送前请结合与供应商的实际沟通情况调整；报价口径仍以采购文件和最终合同为准。
+            ))}
+            <p className="text-[11px] leading-5 text-ink-faint">
+              清单由模型基于当前标讯信息生成，发送前请结合与供应商的实际沟通情况调整。
             </p>
-          </>
+          </div>
         )}
       </div>
     </section>
