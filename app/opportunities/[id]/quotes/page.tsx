@@ -7,7 +7,6 @@ import { Button, buttonClass } from "@/components/button";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { InquiryChecklistPanel } from "@/components/inquiry-checklist";
 import { formatDate } from "@/components/format";
 import { Money } from "@/components/money";
 import { readDemoUser } from "@/components/demo-user";
@@ -383,8 +382,6 @@ export default function QuotesPage() {
           )}
         </div>
       </section>
-
-      <InquiryChecklistPanel opportunityId={id} compact />
 
       {error ? (
         <div className="card">
