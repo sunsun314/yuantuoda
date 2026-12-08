@@ -690,3 +690,12 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 技能管理自动补全新增类型的系统内置版本，当前共 6 类；
 - 已将用户上传的 `test_filter_skill` 规则迁移为 NOTICE_SCREENING 的启用版本，NOTICE_CLASSIFY 恢复内置；
 - 实测：分类规则 Skill → AI 输出 SIMPLE 及理由；筛选规则 Skill → 山东高速标讯 PASSED。
+
+## 技能管理：按功能隔离与上传来源记录（2026-12-08）
+
+- 每类 Skill 页面只展示本类型的上传记录，`listSkillPackages` 严格按 `type` 过滤；
+- 清理迁移产生的重复记录：`test_filter_skill` 只保留在「标讯筛选」下，「招标识别」只保留 `test_split_skill` 与内置版本；
+- 上传接口新增 `sourcePage` 参数，校验页面 slug 与 `type` 一致，避免跨功能上传；
+- 上传日志记录 `typeLabel` 与 `sourcePage`，方便追溯该 Skill 属于哪个功能；
+- 版本列表新增「所属功能」列，显示该记录归属的 Skill 类型；
+- 实测两个页面互不可见对方上传的记录。

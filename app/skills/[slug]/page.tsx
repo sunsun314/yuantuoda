@@ -99,6 +99,7 @@ export default function SkillDetailPage() {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("type", meta.type);
+      formData.append("sourcePage", meta.slug);
       formData.append("actorId", user.id);
 
       const response = await fetch("/api/skills/upload", {
@@ -246,6 +247,14 @@ export default function SkillDetailPage() {
             {item.description ?? "—"}
           </p>
         </div>
+      ),
+    },
+    {
+      key: "feature",
+      header: "所属功能",
+      width: "min-w-[150px]",
+      render: (item) => (
+        <span className="text-[12px] text-ink-muted">{item.typeLabel}</span>
       ),
     },
     {

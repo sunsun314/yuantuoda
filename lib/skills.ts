@@ -97,6 +97,8 @@ export function skillTypeBySlug(slug: string): SkillTypeMeta | null {
 export interface SkillPackageSummary {
   id: string;
   type: SkillType;
+  /** 所属功能名称（用于展示与审计） */
+  typeLabel: string;
   name: string;
   version: string;
   description: string | null;

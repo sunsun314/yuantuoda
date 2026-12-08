@@ -11,7 +11,7 @@ import {
   type ParsedSkillPackage,
 } from "@/lib/skill-package";
 import { analyzeSkillRules } from "@/lib/skill-rules";
-import { isSkillType, skillTypeMeta } from "@/lib/skills";
+import { isSkillType, skillTypeBySlug, skillTypeMeta } from "@/lib/skills";
 import {
   removeStorageFile,
   safeFileName,
@@ -35,10 +35,17 @@ export async function POST(request: Request): Promise<Response> {
     const formData = await request.formData();
     const file = formData.get("file");
     const type = formData.get("type");
+    const sourcePage = formData.get("sourcePage");
     const actorId = formData.get("actorId");
 
     if (!isSkillType(type)) {
       return errorResponse("Skill 类型不合法", 400);
+    }
+    if (sourcePage !== null && sourcePage !== undefined) {
+      const pageMeta = skillTypeBySlug(String(sourcePage));
+      if (!pageMeta || pageMeta.type !== type) {
+        return errorResponse("上传页面与 Skill 类型不匹配，请刷新页面后重试", 400);
+      }
     }
     if (!(file instanceof File)) {
       return errorResponse("请选择要上传的 Skill 文档（.md）或 ZIP 包", 400);
@@ -144,6 +151,8 @@ export async function POST(request: Request): Promise<Response> {
       before: null,
       after: {
         type,
+        typeLabel: skillTypeMeta(type).label,
+        sourcePage: typeof sourcePage === "string" ? sourcePage : null,
         name: parsed.name,
         version: parsed.version,
         fileName: file.name,

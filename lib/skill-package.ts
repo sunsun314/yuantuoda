@@ -9,7 +9,7 @@ import type { SkillPackage } from "@prisma/client";
 
 import { parseJsonArray } from "./json";
 import { storageUrl } from "./storage";
-import type { SkillPackageSummary, SkillType } from "./skills";
+import { skillTypeMeta, type SkillPackageSummary, type SkillType } from "./skills";
 
 export class SkillPackageParseError extends Error {
   constructor(message: string) {
@@ -210,6 +210,7 @@ export function skillPackageToSummary(row: SkillPackage): SkillPackageSummary {
   return {
     id: row.id.toString(),
     type: row.type as SkillType,
+    typeLabel: skillTypeMeta(row.type as SkillType).label,
     name: row.name,
     version: row.version,
     description: row.description,
