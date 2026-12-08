@@ -45,6 +45,11 @@ export interface SupplierListItem {
   supplierType: SupplierType;
   regionCode: string | null;
   regionName: string | null;
+  province: string | null;
+  city: string | null;
+  primaryCategory: string | null;
+  mainProducts: string | null;
+  supplyCategorySummary: string | null;
   contactName: string | null;
   contactPhone: string | null;
   /** 自由文本：微信号 / 微信昵称 / 绑定手机 */
@@ -81,6 +86,11 @@ export interface SupplierInput {
   supplierType: SupplierType;
   creditCode?: string;
   regionCode?: string;
+  province?: string;
+  city?: string;
+  primaryCategory?: string;
+  mainProducts?: string;
+  supplyCategorySummary?: string;
   address?: string;
   contactName?: string;
   contactPhone?: string;

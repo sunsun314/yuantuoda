@@ -133,8 +133,16 @@ model Supplier {
   id           Int     @id @default(autoincrement())
   /// 演示业务编号 SUP-001 ~ SUP-010
   supplierCode String? @unique @map("supplier_code")
-  name         String
+  /// 供应商全称；Excel 批量导入以 name 作为唯一键
+  name         String  @unique
   shortName    String? @map("short_name") @db.Text
+  /// Excel 导入：所属省 / 城市
+  province     String? @db.VarChar(64)
+  city         String? @db.VarChar(64)
+  /// Excel 导入：一级品类 / 主营产品 / 可供应品类简述
+  primaryCategory      String? @map("primary_category") @db.VarChar(120)
+  mainProducts         String? @map("main_products") @db.Text
+  supplyCategorySummary String? @map("supply_category_summary") @db.Text
   /// MANUFACTURER / TRADER / AGENT / OTHER
   supplierType String  @default("TRADER") @map("supplier_type")
   creditCode   String? @map("credit_code") @db.Text
@@ -174,7 +182,8 @@ model Supplier {
 
   @@index([regionCode, status])
   @@index([blacklisted])
-  @@index([name])
+  @@index([province, city])
+  @@index([primaryCategory])
   @@map("supplier")
 }
 

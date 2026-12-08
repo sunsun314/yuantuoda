@@ -173,6 +173,13 @@ export function toSupplierListItem(raw: unknown): SupplierListItem {
     regionName:
       textOrNull(row.regionName ?? row.region_name) ??
       (regionCode ? regionName(regionCode) : null),
+    province: textOrNull(row.province),
+    city: textOrNull(row.city),
+    primaryCategory: textOrNull(row.primaryCategory ?? row.primary_category),
+    mainProducts: textOrNull(row.mainProducts ?? row.main_products),
+    supplyCategorySummary: textOrNull(
+      row.supplyCategorySummary ?? row.supply_category_summary,
+    ),
     contactName: textOrNull(row.contactName ?? row.contact_name),
     contactPhone: textOrNull(row.contactPhone ?? row.contact_phone),
     wechat: textOrNull(row.wechat),

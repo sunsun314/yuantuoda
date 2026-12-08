@@ -7,11 +7,12 @@
  * 筛选条件放 URL query，刷新后保留；分页 20 条/页。
  */
 
-import { Suspense, useCallback, useEffect, useState, useTransition, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, useTransition, type ChangeEvent, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/button";
 import { cn } from "@/components/cn";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { readDemoUser } from "@/components/demo-user";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { FilterBar, FilterField } from "@/components/filter-bar";
@@ -126,8 +127,60 @@ function SuppliersContent() {
   const [saving, setSaving] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
+
+  const handleImportFile = useCallback(
+    async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (!file) return;
+
+      setImporting(true);
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("actorId", readDemoUser()?.id ?? "");
+        const response = await fetch("/api/suppliers/import", {
+          method: "POST",
+          body: formData,
+        });
+        const payload = (await response.json().catch(() => null)) as
+          | {
+              ok?: boolean;
+              error?: string;
+              data?: {
+                created: number;
+                updated: number;
+                skipped: number;
+                errors: string[];
+              };
+            }
+          | null;
+        if (!response.ok || !payload?.ok || !payload.data) {
+          show(payload?.error ?? "供应商导入失败", "error");
+          return;
+        }
+        const result = payload.data;
+        show(
+          `供应商导入完成：新增 ${result.created}，更新 ${result.updated}，跳过 ${result.skipped}`,
+        );
+        if (result.errors.length > 0) {
+          window.alert(
+            `部分行未导入：\n${result.errors.slice(0, 10).join("\n")}`,
+          );
+        }
+        reload();
+      } catch {
+        show("供应商导入失败，请稍后重试", "error");
+      } finally {
+        setImporting(false);
+      }
+    },
+    [reload, show],
+  );
 
   // 列表
   useEffect(() => {
@@ -414,6 +467,13 @@ function SuppliersContent() {
       width: "min-w-[110px]",
       render: (row) => {
         const names = row.categories.map((item) => item.name);
+        if (names.length === 0 && row.primaryCategory) {
+          return (
+            <span className="block max-w-[130px] truncate text-[12px] text-ink-muted" title={row.primaryCategory}>
+              {row.primaryCategory}
+            </span>
+          );
+        }
         return names.length === 0 ? (
           <span className="text-[12px] text-ink-faint">—</span>
         ) : (
@@ -433,6 +493,14 @@ function SuppliersContent() {
       width: "min-w-[100px]",
       render: (row) => {
         const labels = regionLabels(row.regions);
+        if (labels.length === 0 && (row.province || row.city)) {
+          const location = [row.province, row.city].filter(Boolean).join(" ");
+          return (
+            <span className="block max-w-[120px] truncate text-[12px] text-ink-muted" title={location}>
+              {location}
+            </span>
+          );
+        }
         return labels.length === 0 ? (
           <span className="text-[12px] text-ink-faint">—</span>
         ) : (
@@ -590,7 +658,25 @@ function SuppliersContent() {
       <PageHeader
         title="供应商管理"
         subtitle={subtitle}
-        actions={<Button onClick={openCreate}>新增供应商</Button>}
+        actions={
+          <>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={handleImportFile}
+            />
+            <Button
+              variant="secondary"
+              onClick={() => importInputRef.current?.click()}
+              disabled={importing}
+            >
+              {importing ? "导入中…" : "批量导入"}
+            </Button>
+            <Button onClick={openCreate}>新增供应商</Button>
+          </>
+        }
       />
 
       <form onSubmit={applyFilters}>

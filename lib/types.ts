@@ -388,6 +388,11 @@ export interface SupplierListItem {
   supplierType: SupplierType;
   regionCode: string | null;
   regionName: string | null;
+  province: string | null;
+  city: string | null;
+  primaryCategory: string | null;
+  mainProducts: string | null;
+  supplyCategorySummary: string | null;
   contactName: string | null;
   contactPhone: string | null;
   /** 自由文本：微信号、微信昵称、绑定手机等 */
@@ -1018,6 +1023,11 @@ export interface SupplierInput {
   supplierType: SupplierType;
   creditCode?: string | null;
   regionCode?: string | null;
+  province?: string | null;
+  city?: string | null;
+  primaryCategory?: string | null;
+  mainProducts?: string | null;
+  supplyCategorySummary?: string | null;
   address?: string | null;
   contactName?: string | null;
   contactPhone?: string | null;
@@ -1051,6 +1061,13 @@ export interface SetSupplierBlacklistInput {
 export interface DeleteSupplierInput {
   id: IdInput;
   actorId?: IdInput;
+}
+
+export interface SupplierImportResult {
+  created: number;
+  updated: number;
+  skipped: number;
+  errors: string[];
 }
 
 /** listSuppliers 返回 */

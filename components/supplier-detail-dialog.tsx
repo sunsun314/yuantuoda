@@ -102,7 +102,11 @@ export function SupplierDetailDialog({
                 <Field label="联系人" value={detail.contactName} />
                 <Field label="联系电话" value={detail.contactPhone} />
                 <Field label="评分" value={detail.rating === null ? "—" : detail.rating.toFixed(1)} />
+                <Field label="所属省 / 城市" value={[detail.province, detail.city].filter(Boolean).join(" / ")} />
                 <Field label="品类" value={categories} />
+                <Field label="一级品类" value={detail.primaryCategory} />
+                <Field label="主营产品" value={detail.mainProducts} />
+                <Field label="可供应品类简述" value={detail.supplyCategorySummary} />
                 <Field label="覆盖地区" value={regions} />
                 <Field label="结算方式" value={detail.paymentTerms} />
                 <Field label="产能" value={detail.capacity === null ? "—" : String(detail.capacity)} />
