@@ -45,9 +45,6 @@ function nullText(value: unknown): string | null {
 
 function flagReason(candidate: SupplierRecommendCandidate): string {
   const reasons: string[] = [];
-  if (candidate.hasBusinessLicense && !candidate.licenseExpired) {
-    reasons.push("营业执照有效");
-  }
   if (candidate.coversDeliveryProvince) reasons.push("覆盖交付省份");
   if (candidate.categoryHit) reasons.push("品类匹配");
   if (candidate.hasDealHistory) reasons.push("有历史成交记录");
@@ -56,8 +53,6 @@ function flagReason(candidate: SupplierRecommendCandidate): string {
 }
 
 function riskOf(candidate: SupplierRecommendCandidate): string | null {
-  if (candidate.licenseExpired) return "资质已过期，需重新核验";
-  if (!candidate.hasBusinessLicense) return "缺少有效营业执照";
   if (candidate.missing.length > 0) return candidate.missing.join("；");
   return null;
 }

@@ -243,16 +243,17 @@ timeout       默认 180s（调用方可传 timeoutMs）
 
 #### 输入信号
 
-必需四项：
+必需三项：
 
 - `hasDealHistory`：`dealCount > 0`
 - `coversDeliveryProvince`：`supplier.regions` 覆盖 `opportunity.regionCode`（支持省级码兜底）
-- `hasBusinessLicense`：存在未过期的 `BUSINESS_LICENSE`
 - `photoCount`：`photos` 数组长度，最多 10，**只传数量**
 
 补充结构化信号（用于提高区分度）：
 
-- `licenseExpired`、`categoryHit`、`rating`、`quoteCount`、`dealCount`、`ruleScore`、`missing`
+- `categoryHit`、`rating`、`quoteCount`、`dealCount`、`ruleScore`、`missing`
+
+**不使用**：营业执照 / 资质有效期。推荐侧规则打分也会忽略营业执照过期，仅其他资质过期仍参与规则判断。
 
 **不传**：资质文件内容/路径、图片本身、联系人信息、备注自由文本。
 

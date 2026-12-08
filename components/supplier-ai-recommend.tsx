@@ -133,7 +133,7 @@ export function SupplierAiRecommendPanel({
               <span className="text-[14px] font-medium text-ink">AI 供应商推荐</span>
             </div>
             <p className="mt-2 max-w-2xl text-[12px] leading-5 text-ink-muted">
-              基于规则评分从候选中选出 30 家，再由模型结合「历史合作、交付省份覆盖、营业执照、品类匹配、评分与照片数量」排序。
+              基于规则评分从候选中选出 30 家，再由模型结合「历史合作、交付省份覆盖、品类匹配、评分与照片数量」排序。
               只使用结构化信号，不读取资质文件和图片内容。
             </p>
             {error ? <p className="mt-1.5 text-[12px] text-status-danger">{error}</p> : null}
@@ -209,7 +209,7 @@ export function SupplierAiRecommendPanel({
           </div>
         ) : null}
         <p className="mt-3 text-[11px] leading-5 text-ink-faint">
-          推荐基于结构化信号生成，未读取资质文件与图片；采用前请人工核验营业执照有效期与交付能力。
+          推荐基于结构化信号生成，未读取资质文件与图片，也不使用营业执照有效期；采用前请人工核验交付能力。
         </p>
       </div>
     </section>

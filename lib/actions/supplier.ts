@@ -66,16 +66,6 @@ function hasExpiredCredential(
   return qualifications.some((item) => isExpired(item.expires_at, now));
 }
 
-/** 是否有未过期的营业执照。 */
-function hasBusinessLicense(
-  qualifications: ReturnType<typeof readSupplierQualifications>,
-  now: number,
-): boolean {
-  return qualifications.some(
-    (item) => item.type === "BUSINESS_LICENSE" && !isExpired(item.expires_at, now),
-  );
-}
-
 /** 供应商品类是否覆盖商机品类（按 code 精确匹配）。 */
 function matchesCategory(categoryCodes: string[], target: string | null): boolean {
   return Boolean(target && categoryCodes.includes(target));
@@ -94,7 +84,6 @@ interface ScoredSupplier {
   categoryHit: boolean;
   regionHit: boolean;
   credentialExpired: boolean;
-  businessLicenseValid: boolean;
   photoCount: number;
 }
 
@@ -114,6 +103,7 @@ function scoreSuppliers(
   categoryLabel: string,
   regionLabel: string,
   now: number,
+  options: { ignoreBusinessLicenseExpiry?: boolean } = {},
 ): ScoredSupplier[] {
   const scored: ScoredSupplier[] = [];
 
@@ -129,7 +119,12 @@ function scoreSuppliers(
     const categoryCodes = categoryList.map((item) => item.code);
     const categoryHit = matchesCategory(categoryCodes, targetCategory);
     const regionHit = coversRegion(regionList, targetRegion);
-    const credentialExpired = hasExpiredCredential(qualifications, now);
+    // 推荐场景可以忽略营业执照有效期；其他过期资质仍参与规则判断
+    const credentialExpired = options.ignoreBusinessLicenseExpiry
+      ? qualifications.some(
+          (item) => item.type !== "BUSINESS_LICENSE" && isExpired(item.expires_at, now),
+        )
+      : hasExpiredCredential(qualifications, now);
 
     const reasons: string[] = [];
     const missing: string[] = [];
@@ -178,7 +173,6 @@ function scoreSuppliers(
       categoryHit,
       regionHit,
       credentialExpired,
-      businessLicenseValid: hasBusinessLicense(qualifications, now),
       photoCount: readSupplierPhotos(row.photos).length,
       match: {
         supplierId: row.id.toString(),
@@ -267,8 +261,6 @@ function toCandidate(scored: ScoredSupplier): SupplierRecommendCandidate {
     name: match.name,
     hasDealHistory: row.dealCount > 0,
     coversDeliveryProvince: scored.regionHit,
-    hasBusinessLicense: scored.businessLicenseValid,
-    licenseExpired: scored.credentialExpired,
     photoCount: scored.photoCount,
     categoryHit: scored.categoryHit,
     rating: match.rating,
@@ -325,6 +317,7 @@ export async function recommendSuppliersWithAi(
       categoryLabel,
       regionLabel,
       Date.now(),
+      { ignoreBusinessLicenseExpiry: true },
     );
 
     if (scored.length === 0) {
