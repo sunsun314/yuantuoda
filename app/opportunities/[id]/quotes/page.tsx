@@ -407,7 +407,7 @@ export default function QuotesPage() {
         <div className="card">
           <EmptyState
             title="还没有报价，先标记已发送询价"
-            description="在供应商匹配页选中候选供应商并点击「已发送询价」，收到 ≥ 3 家有效报价后即可在比价表中选定供应商。"
+            description="在供应商匹配页选中候选供应商并点击「去填写报价」，收到 ≥ 3 家有效报价后即可在比价表中选定供应商。"
             action={
               <>
                 <Link href={`/opportunities/${id}/match`} className={buttonClass()}>
@@ -431,7 +431,7 @@ export default function QuotesPage() {
           empty={
             <EmptyState
               title="还没有报价，先标记已发送询价"
-              description="在供应商匹配页标记「已发送询价」后，报价会以落地成本口径汇总到这里。"
+              description="在供应商匹配页点击「去填写报价」后，报价会以落地成本口径汇总到这里。"
               action={
                 <Link href={`/opportunities/${id}/match`} className={buttonClass()}>
                   去匹配供应商
