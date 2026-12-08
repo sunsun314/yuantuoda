@@ -2,7 +2,7 @@
 
 /**
  * AI 标讯筛选：
- * - 使用「招标内容识别划分」Skill（NOTICE_CLASSIFY）当前启用版本的业务规则；
+ * - 使用「标讯筛选」Skill（NOTICE_SCREENING）当前启用版本的业务规则；
  * - 调用模型输出 PASSED / FAILED、理由与置信度；
  * - 未配置规则或模型失败时，回落到原有“分类 + 置信度”规则；
  * - 结果写回 parsedJson，可在详情页手动重新触发。
@@ -89,7 +89,7 @@ export async function screenNotice(input: {
 
     const parsed = readParsed(row.parsedJson);
     const screenedAt = new Date();
-    const rules = await loadActiveSkillRules("NOTICE_CLASSIFY");
+    const rules = await loadActiveSkillRules("NOTICE_SCREENING");
     const config = getDeepSeekConfig();
 
     let status: "PASSED" | "FAILED";

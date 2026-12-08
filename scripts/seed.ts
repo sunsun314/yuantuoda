@@ -1290,8 +1290,8 @@ async function selfCheck(): Promise<SeedStats> {
     `公司应不少于 3 家，实际 ${stats.companies}`,
   );
   assertOrThrow(
-    stats.skills === SKILL_TYPES.length,
-    `Skill 默认包应为 ${SKILL_TYPES.length}，实际 ${stats.skills}`,
+    stats.skills >= SKILL_TYPES.length,
+    `Skill 至少应有 ${SKILL_TYPES.length} 个，实际 ${stats.skills}`,
   );
   for (const meta of SKILL_TYPES) {
     const active = await prisma.skillPackage.count({

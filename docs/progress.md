@@ -680,3 +680,13 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - `listNotices` 新增 `screening` 参数，按 `parsedJson` 中的 `aiScreening` 精确过滤；
 - URL 支持 `?screening=PASSED|FAILED`，翻页与重置保留该条件；
 - 实测：全部 267 条、通过 1 条、不通过 264 条，页面筛选与分页正常。
+
+## AI 标讯分类接入 Skill（2026-12-08）
+
+- 新增独立 Skill 类型 `NOTICE_SCREENING`（标讯筛选），AI 筛选改用它；`NOTICE_CLASSIFY` 只负责分类；
+- 新增 `lib/actions/notice-classify.ts` 与 `lib/ai/prompts/notice-classify`：按分类 Skill 规则输出 SIMPLE / COMPLEX / UNKNOWN；
+- 无 PDF 的爬虫入库后自动先分类、再筛选；有 PDF 的由 worker 解析时分类、解析后筛选；
+- 标讯详情新增「重新 AI 分类」按钮，显示分类来源、模型与时间；
+- 技能管理自动补全新增类型的系统内置版本，当前共 6 类；
+- 已将用户上传的 `test_filter_skill` 规则迁移为 NOTICE_SCREENING 的启用版本，NOTICE_CLASSIFY 恢复内置；
+- 实测：分类规则 Skill → AI 输出 SIMPLE 及理由；筛选规则 Skill → 山东高速标讯 PASSED。

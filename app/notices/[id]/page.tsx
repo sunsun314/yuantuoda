@@ -18,6 +18,7 @@ import { NoticeAiStatusBadges } from "@/components/notice-ai-status";
 import { NoticeCaseAction } from "@/components/notice-case-action";
 import { NoticeEditAction } from "@/components/notice-edit-dialog";
 import { NoticeLogButton } from "@/components/notice-log-timeline";
+import { NoticeReclassifyAction } from "@/components/notice-reclassify-action";
 import { NoticeRescreenAction } from "@/components/notice-rescreen-action";
 import { PageHeader } from "@/components/page-header";
 import { StatusTag } from "@/components/status-tag";
@@ -96,6 +97,7 @@ export default async function NoticeDetailPage({
               返回列表
             </Link>
             <NoticeLogButton noticeId={notice.id} title={notice.title} />
+            <NoticeReclassifyAction noticeId={notice.id} />
             <NoticeRescreenAction noticeId={notice.id} />
             <NoticeEditAction notice={notice} />
             <NoticeCaseAction
@@ -235,6 +237,13 @@ export default async function NoticeDetailPage({
               <p className="mt-1.5 text-[12px] leading-5 text-ink-muted">
                 {parsed.classificationReason}
               </p>
+              {parsed.classifiedAt ? (
+                <p className="mt-0.5 text-[11px] text-ink-faint">
+                  {parsed.classificationSource === "AI" ? "AI 分类" : "规则兜底"}
+                  {parsed.classificationModel ? ` · ${parsed.classificationModel}` : ""}
+                  {` · ${formatDateTime(parsed.classifiedAt)}`}
+                </p>
+              ) : null}
             </div>
 
             <div>

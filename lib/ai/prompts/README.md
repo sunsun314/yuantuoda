@@ -36,6 +36,8 @@ lib/ai/prompts/
 | `quote-advice` | `QUOTE_ADVICE_SYSTEM_PROMPT` | `buildQuoteAdvicePrompt(ctx)` | `lib/actions/quote-advice.ts` |
 | `supplier-recommend` | `SUPPLIER_RECOMMEND_SYSTEM_PROMPT` | `buildSupplierRecommendPrompt(ctx)` | `lib/actions/supplier.ts` |
 | `skill-rules-extract` | `SKILL_RULES_SYSTEM_PROMPT` | `buildSkillRulesPrompt(md)` | `lib/skill-rules.ts` |
+| `notice-classify` | `NOTICE_CLASSIFY_SYSTEM_PROMPT` | `buildNoticeClassifyPrompt(ctx)` | `lib/actions/notice-classify.ts` |
+| `notice-screening` | `NOTICE_SCREENING_SYSTEM_PROMPT` | `buildNoticeScreeningPrompt(ctx)` | `lib/actions/notice-screening.ts` |
 
 ## 新增接入点的步骤
 

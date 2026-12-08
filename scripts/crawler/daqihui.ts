@@ -26,6 +26,7 @@ import {
 
 import { prisma } from "../../lib/db";
 import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
+import { classifyNotice } from "../../lib/actions/notice-classify";
 import { screenNotice } from "../../lib/actions/notice-screening";
 import { stringifyJson } from "../../lib/json";
 import type {
@@ -628,10 +629,13 @@ async function persistNotice(
         console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
       });
     } else {
-      // 没有可解析 PDF 时，直接基于当前文本做 AI 筛选
-      await screenNotice({ noticeId: created.id }).catch((error) => {
-        console.warn(`[crawler:${SOURCE}] AI 筛选失败：`, error);
-      });
+      // 没有可解析 PDF 时，先按分类规则重新分类，再做 AI 筛选
+      try {
+        await classifyNotice({ noticeId: created.id });
+        await screenNotice({ noticeId: created.id });
+      } catch (error) {
+        console.warn(`[crawler:${SOURCE}] AI 分类/筛选失败：`, error);
+      }
     }
 
     return { id: created.id };

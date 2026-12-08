@@ -293,7 +293,8 @@ Skill 类型与调用点对应：
 
 | Skill 类型 | 运行时调用点 |
 |---|---|
-| `NOTICE_CLASSIFY` | `scripts/ai/worker.ts` 标讯解析 |
+| `NOTICE_CLASSIFY` | `scripts/ai/worker.ts` 标讯解析、`lib/actions/notice-classify.ts` |
+| `NOTICE_SCREENING` | `lib/actions/notice-screening.ts` |
 | `INQUIRY_CHECKLIST` | `lib/actions/inquiry.ts` |
 | `QUOTE_ADVICE` | `lib/actions/quote-advice.ts` |
 | `SUPPLIER_MATCH` | `lib/actions/supplier.ts` |
@@ -313,7 +314,7 @@ Skill 类型与调用点对应：
 |---|---|
 | 触发 | 详情页「重新 AI 筛选」；AI 解析 worker 成功后自动执行；无 PDF 的爬虫入库后执行 |
 | 调用 | `lib/actions/notice-screening.ts:143` `chatJson()` |
-| 业务规则 | 「招标内容识别划分」Skill（NOTICE_CLASSIFY）当前启用版本的 `rules_text` |
+| 业务规则 | 「标讯筛选」Skill（NOTICE_SCREENING）当前启用版本的 `rules_text` |
 | 输出 | `{ passed, reason, confidence }`，写回 `parsed_json` 的 `aiScreening / screeningReason / screenedAt` |
 | 兜底 | 无规则、无 Key 或模型失败时，按分类 + 置信度 + 截止时间规则判定 |
 | 手动重跑 | `components/notice-rescreen-action.tsx` → `screenNotice()` |
@@ -324,6 +325,16 @@ Skill 类型与调用点对应：
 |---|---|
 | `NOTICE_SCREENING_SYSTEM_PROMPT` | `lib/ai/prompts/notice-screening/index.ts:12` |
 | `buildNoticeScreeningPrompt(ctx)` | `:54` |
+
+### 3.7 AI 标讯分类（同步）
+
+| 项目 | 内容 |
+|---|---|
+| 触发 | 详情页「重新 AI 分类」；无 PDF 的爬虫入库后执行 |
+| 调用 | `lib/actions/notice-classify.ts` |
+| 业务规则 | 「招标内容识别划分」Skill（NOTICE_CLASSIFY）当前启用版本 |
+| 输出 | `SIMPLE / COMPLEX / UNKNOWN` + 理由 + 置信度，写回 parsedJson |
+| 兜底 | 无规则 / 无 Key / 模型失败时保留原分类 |
 
 ## 4. 提示词目录与方法总表
 
@@ -362,7 +373,7 @@ lib/ai/prompts/
 
 ## 6. Skill 管理现状
 
-- 定义：`lib/skills.ts`，5 类 `NOTICE_CLASSIFY / SUPPLIER_MATCH / INQUIRY_CHECKLIST / QUOTE_ADVICE / DOCUMENT_GENERATE`；
+- 定义：`lib/skills.ts`，6 类 `NOTICE_CLASSIFY / NOTICE_SCREENING / SUPPLIER_MATCH / INQUIRY_CHECKLIST / QUOTE_ADVICE / DOCUMENT_GENERATE`；
 - 上传与解析：`app/api/skills/upload/route.ts`、`lib/skill-package.ts`；
 - 状态管理：`lib/actions/skill.ts`；
 - **运行时未加载**：worker 与三个 Server Action 都使用内置提示词，不读取启用的 Skill 包。

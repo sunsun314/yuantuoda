@@ -19,6 +19,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from "@playwri
 
 import { prisma } from "../../lib/db";
 import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
+import { classifyNotice } from "../../lib/actions/notice-classify";
 import { screenNotice } from "../../lib/actions/notice-screening";
 import { stringifyJson } from "../../lib/json";
 import { contentTypeFor, writeStorageFile } from "../../lib/storage";
@@ -512,9 +513,10 @@ async function main(): Promise<void> {
       }
     } else {
       try {
+        await classifyNotice({ noticeId: created.id });
         await screenNotice({ noticeId: created.id });
       } catch (error) {
-        console.warn("[crawler:crecgec] AI 筛选失败：", error);
+        console.warn("[crawler:crecgec] AI 分类/筛选失败：", error);
       }
     }
 

@@ -30,6 +30,7 @@ const ACTION_LABELS: Record<string, string> = {
   "notice.update": "人工修正标讯",
   "notice.update_ai_status": "修改 AI 状态",
   "notice.screen": "AI 筛选标讯",
+  "notice.classify": "AI 分类标讯",
   "notice.submit_project": "提交立项",
   "approval.project_approved": "立项审批通过",
   "approval.project_rejected": "立项审批驳回",
@@ -107,6 +108,12 @@ function toParsedJson(parsed: ApiParsedNotice | null): ParsedJson {
     screeningSource:
       parsed.screeningSource === "AI" || parsed.screeningSource === "RULE"
         ? parsed.screeningSource
+        : undefined,
+    classificationModel: parsed.classificationModel,
+    classifiedAt: parsed.classifiedAt,
+    classificationSource:
+      parsed.classificationSource === "AI" || parsed.classificationSource === "RULE"
+        ? parsed.classificationSource
         : undefined,
     fields: toFieldRecord(parsed.fields),
     missing: parsed.missing ?? [],

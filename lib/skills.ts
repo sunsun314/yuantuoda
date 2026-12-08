@@ -16,6 +16,17 @@ export const SKILL_TYPES = [
     defaultVersion: "1.0.0",
   },
   {
+    type: "NOTICE_SCREENING",
+    slug: "notice-screening",
+    label: "标讯筛选规则Skill管理",
+    shortLabel: "标讯筛选",
+    description:
+      "按业务规则判断标讯是否通过 AI 筛选（通过 / 不通过），与招标识别分类分开维护。",
+    defaultDescription:
+      "系统内置规则：默认按分类、置信度与截止时间判断；可上传业务规则覆盖。",
+    defaultVersion: "1.0.0",
+  },
+  {
     type: "SUPPLIER_MATCH",
     slug: "supplier-match",
     label: "供应商匹配选择Skill管理",

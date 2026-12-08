@@ -38,6 +38,9 @@ export interface ParsedJson {
   screeningModel?: string;
   screenedAt?: string;
   screeningSource?: "AI" | "RULE";
+  classificationModel?: string;
+  classifiedAt?: string;
+  classificationSource?: "AI" | "RULE";
   fields: Record<string, string>;
   missing: string[];
   /** 字段对应的公告原文摘录，用于左右对照 */

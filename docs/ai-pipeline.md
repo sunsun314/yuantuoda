@@ -22,7 +22,7 @@
 - worker 独立轮询，失败自动重试 3 次；
 - 未配置 `DEEPSEEK_API_KEY` 时 worker 不消费任务，任务保持 `PENDING`；
 - 同一公告可多次解析，历史调用记录在 `ai_run`；
-- 解析成功后，worker 会调用 AI 筛选，使用「招标内容识别划分」Skill 的业务规则给出通过 / 不通过。
+- 解析成功后，worker 会调用 AI 筛选，使用「标讯筛选」Skill（NOTICE_SCREENING）的业务规则给出通过 / 不通过；分类使用「招标内容识别划分」Skill（NOTICE_CLASSIFY）。
 
 ## 表
 

@@ -19,6 +19,7 @@ import type {
   SkillType,
 } from "../skills";
 import { skillPackageToSummary } from "../skill-package";
+import { ensureAllSkillDefaults, ensureBuiltinSkill } from "../skill-defaults";
 import type { ActionResult } from "../types";
 import { writeLog } from "./log";
 
@@ -38,6 +39,7 @@ export async function listSkillPackages(input: {
   }
 
   try {
+    await ensureBuiltinSkill(type);
     const rows = await prisma.skillPackage.findMany({
       where: { type },
       orderBy: [{ isActive: "desc" }, { createdAt: "desc" }, { id: "desc" }],
@@ -70,6 +72,7 @@ export async function listSkillOverview(input: {
   if (!guard.ok) return guard;
 
   try {
+    await ensureAllSkillDefaults();
     const rows = await prisma.skillPackage.findMany({
       orderBy: [{ type: "asc" }, { isActive: "desc" }, { createdAt: "desc" }],
     });

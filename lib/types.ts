@@ -126,6 +126,12 @@ export interface ParsedNotice {
   screenedAt?: string;
   /** 筛选来源：AI / RULE */
   screeningSource?: "AI" | "RULE";
+  /** 分类使用的模型或 rule:fallback */
+  classificationModel?: string;
+  /** 分类时间 ISO */
+  classifiedAt?: string;
+  /** 分类来源：AI / RULE */
+  classificationSource?: "AI" | "RULE";
   model?: string;
   parsedAt?: string;
   fields: ParsedFields;
@@ -1214,6 +1220,16 @@ export interface TransitionResult {
 // ------------------------------------------------------------
 // 公司主体（管理智能仓）
 // ------------------------------------------------------------
+
+export interface NoticeClassificationResult {
+  noticeId: string;
+  classification: Classification;
+  reason: string;
+  confidence: number;
+  source: "AI" | "RULE";
+  model: string;
+  classifiedAt: string;
+}
 
 export interface NoticeScreeningResult {
   noticeId: string;
