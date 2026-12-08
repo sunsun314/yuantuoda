@@ -49,6 +49,7 @@ RESET_STORAGE="${RESET_STORAGE:-yes}"
 RESET_CRAWLER_STATE="${RESET_CRAWLER_STATE:-no}"
 DB_BACKUP="${DB_BACKUP:-no}"
 BASELINE_PASSWORD="${BASELINE_PASSWORD:-demo123}"
+SCRIPT_VERSION="2026-12-09.2"
 
 log() { printf '\n\033[1;34m[%s] %s\033[0m\n' "$(date +%H:%M:%S)" "$*"; }
 warn() { printf '\n\033[1;33m[warn] %s\033[0m\n' "$*"; }
@@ -95,6 +96,7 @@ if ! systemctl list-unit-files 2>/dev/null | grep -q "^${APP_NAME}\.service"; th
 fi
 
 log "全量升级包：$TARBALL"
+log "脚本版本：$SCRIPT_VERSION"
 log "旧版本：$APP_DIR"
 log "新版本临时目录：$STAGE"
 log "升级后：数据库重建、历史附件清空（RESET_STORAGE=$RESET_STORAGE）"
@@ -129,7 +131,10 @@ parse_db_url() {
   DB_NAME="${DB_NAME%%\?*}"
   DB_HOST="${hostport%%:*}"
   DB_PORT="${hostport#*:}"
-  [ "$DB_PORT" = "$DB_HOST" ] && DB_PORT=3306
+  if [ "$DB_PORT" = "$DB_HOST" ]; then
+    DB_PORT=3306
+  fi
+  return 0
 }
 
 parse_db_url
@@ -147,6 +152,7 @@ storage_dir_from_env() {
     /*) DATA_DIR="$value" ;;
     *) DATA_DIR="$APP_DIR/$value" ;;
   esac
+  return 0
 }
 
 storage_dir_from_env

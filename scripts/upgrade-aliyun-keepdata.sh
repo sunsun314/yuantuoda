@@ -104,7 +104,10 @@ parse_db_url() {
   DB_NAME="${DB_NAME%%\?*}"
   DB_HOST="${hostport%%:*}"
   DB_PORT="${hostport#*:}"
-  [ "$DB_PORT" = "$DB_HOST" ] && DB_PORT=3306
+  if [ "$DB_PORT" = "$DB_HOST" ]; then
+    DB_PORT=3306
+  fi
+  return 0
 }
 
 parse_db_url
