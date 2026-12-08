@@ -168,7 +168,21 @@ DQH_HEADLESS=0 npm run crawler:daqihui
 | `DQH_DELAY_MIN_MS` / `DQH_DELAY_MAX_MS` | 带附件随机间隔，默认 10000~30000 毫秒 |
 | `DQH_HEADLESS` | `0` 表示有头运行 |
 
-## 8. 已知限制
+## 8. 清理采集数据
+
+重新验证功能前，可以清理指定来源的采集数据（不可恢复）：
+
+```bash
+# 只清理大企汇
+npm run data:clear-crawled -- --source=daqihui
+
+# 清理全部爬虫来源（crecgec / crccep / daqihui）
+npm run data:clear-crawled
+```
+
+会删除标讯、爬虫运行记录、AI 解析任务、附件与相关日志；保留用户、供应商、公司、Skill 与爬虫配置。
+
+## 9. 已知限制
 
 - 地区暂未映射为系统内部地区码，`regionCode` 为空；
 - 平台部分商机没有附件，此时不会创建 AI 解析任务；

@@ -665,3 +665,11 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 标讯详情页新增「重新 AI 筛选」按钮，并展示筛选理由、来源、模型与时间，便于人工补充数据后重新判定；
 - 新增提示词 `lib/ai/prompts/notice-screening`，业务规则通过 `NOTICE_CLASSIFY` Skill 追加；
 - 实测：上传筛选规则 Skill → 规则解析 → 启用 → AI 判定并返回命中规则理由；测试 Skill 已清理并恢复内置版本。
+
+## 清理爬虫采集数据脚本（2026-12-08）
+
+- 新增 `scripts/clear-crawled-data.ts` 与 `npm run data:clear-crawled`；
+- 默认清理 crecgec / crccep / daqihui 三个来源，可用 `--source=daqihui` 指定；
+- 删除标讯（级联报价、审批、AI 任务）、ai_run、crawl_run、附件文件与相关操作日志；
+- 保留用户、供应商、公司、Skill 与爬虫配置；
+- 本次清理：216 条大企汇标讯、6 条运行记录、48 个附件文件，数据库业务数据归零，等待重新触发验证。
