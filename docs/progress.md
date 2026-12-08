@@ -763,3 +763,12 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 
 - 删除询价与报价页内嵌的 `InquiryChecklistPanel`；
 - 沟通清单统一保留在供应商匹配页，避免同一功能在多处重复展示。
+
+## 阿里云升级：tar 包升级脚本（2026-12-09）
+
+- 新增 `scripts/upgrade-aliyun.sh`：从 `bidops-deploy.tar.gz` 升级现有 `/opt/bidops`；
+- 升级前自动备份数据库、旧代码和 `.env`，并检查 `Supplier.name` 重名；
+- 在临时目录完成依赖安装、Prisma 同步和构建，成功后才停服切换，健康检查失败自动回滚代码；
+- 保留 `.env`、`.data`、`storage`，支持 `SKIP_DB_BACKUP`、`SKIP_BROWSER_INSTALL`、`APP_NAME`、`APP_DIR` 等参数；
+- 新增 `docs/upgrade-aliyun.md` 说明上传、升级、备份与回滚流程；
+- 已生成 `bidops-deploy.tar.gz` 及 SHA256 校验文件。
