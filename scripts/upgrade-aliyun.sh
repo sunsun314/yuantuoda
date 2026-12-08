@@ -62,6 +62,13 @@ run_as_app() {
   fi
 }
 
+restart_services() {
+  systemctl start "$APP_NAME" 2>/dev/null || true
+  if systemctl list-unit-files 2>/dev/null | grep -q "^${APP_NAME}-ai-worker.service"; then
+    systemctl start "${APP_NAME}-ai-worker" 2>/dev/null || true
+  fi
+}
+
 [ "$(id -u)" -eq 0 ] || die "请使用 sudo 或 root 运行"
 [ -f "$TARBALL" ] || die "找不到升级包：$TARBALL"
 [ -d "$APP_DIR" ] || die "找不到旧版本目录：$APP_DIR"
@@ -219,6 +226,8 @@ systemctl stop "${APP_NAME}-ai-worker" 2>/dev/null || true
 
 log "强制重建数据库（清空所有表和数据）"
 if ! run_as_app "cd '$STAGE' && npx prisma db push --force-reset --accept-data-loss --skip-generate"; then
+  warn "数据库重建失败，尝试恢复旧服务"
+  restart_services
   die "数据库重建失败。
 请确认 .env 中数据库用户可以 DROP/CREATE 数据库 ${DB_NAME}：
   GRANT ALL PRIVILEGES ON \`${DB_NAME}\`.* TO '<user>'@'127.0.0.1';
@@ -227,8 +236,14 @@ if ! run_as_app "cd '$STAGE' && npx prisma db push --force-reset --accept-data-l
 fi
 
 log "写入最小基础账号"
-run_as_app \
-  "cd '$STAGE' && BASELINE_PASSWORD='$BASELINE_PASSWORD' npx tsx --env-file=.env scripts/seed-baseline.ts"
+if ! run_as_app \
+  "cd '$STAGE' && BASELINE_PASSWORD='$BASELINE_PASSWORD' npx tsx --env-file=.env scripts/seed-baseline.ts"; then
+  warn "基础账号写入失败，尝试恢复旧服务"
+  restart_services
+  die "基础数据初始化失败，请查看上面的错误。
+新版本已构建完成：$STAGE
+旧版本仍保留在：$APP_DIR"
+fi
 
 # ------------------------------------------------------------
 # 5. 清空历史附件（可选）
