@@ -17,6 +17,13 @@ const FEE_LABELS = ["标书费用", "标书费"];
 const DEPOSIT_LABELS = ["保证金", "投标保证金"];
 const REGISTER_BUTTON_PATTERN = /^(立即报名|报名)$/;
 
+/** 暂时跳过包含这些关键词的标书：不报名、不采集。 */
+export const CRCCEP_EXCLUDED_KEYWORDS = ["劳务"];
+
+export function containsExcludedKeyword(text: string): boolean {
+  return CRCCEP_EXCLUDED_KEYWORDS.some((keyword) => text.includes(keyword));
+}
+
 export interface CrccepRegisterDetail {
   title: string;
   bidFee: number | null;
@@ -27,6 +34,7 @@ export interface CrccepRegisterDetail {
     | "SKIPPED_FEE"
     | "SKIPPED_NO_MODAL"
     | "SKIPPED_AMBIGUOUS"
+    | "SKIPPED_EXCLUDED"
     | "SKIPPED_ALREADY"
     | "FAILED";
   message?: string;
@@ -38,6 +46,7 @@ export interface CrccepRegisterResult {
   skippedNoModal: number;
   skippedFee: number;
   skippedAmbiguous: number;
+  skippedExcluded: number;
   skippedAlready: number;
   failed: number;
   details: CrccepRegisterDetail[];
@@ -338,6 +347,7 @@ export async function registerZeroFeeTenders(
     skippedNoModal: 0,
     skippedFee: 0,
     skippedAmbiguous: 0,
+    skippedExcluded: 0,
     skippedAlready: 0,
     failed: 0,
     details: [],
@@ -366,6 +376,22 @@ export async function registerZeroFeeTenders(
     result.scanned += 1;
 
     const rowText = await target.row.innerText().catch(() => "");
+
+    if (containsExcludedKeyword(rowText)) {
+      result.skippedExcluded += 1;
+      result.details.push({
+        title: target.title,
+        bidFee: null,
+        deposit: null,
+        status: "SKIPPED_EXCLUDED",
+        message: `包含排除关键词：${CRCCEP_EXCLUDED_KEYWORDS.filter((keyword) => rowText.includes(keyword)).join("、")}`,
+      });
+      console.log(
+        `[crawler:crccep] 跳过（包含排除关键词）：${target.title}`,
+      );
+      continue;
+    }
+
     if (/已报名|报名成功/.test(rowText)) {
       result.skippedAlready += 1;
       result.details.push({
@@ -496,7 +522,8 @@ export async function registerZeroFeeTenders(
   console.log(
     `[crawler:crccep] 报名扫描 ${result.scanned} 条：成功 ${result.registered}，` +
       `非零费用 ${result.skippedFee}，无弹窗 ${result.skippedNoModal}，` +
-      `无法确认 ${result.skippedAmbiguous}，已报名 ${result.skippedAlready}，失败 ${result.failed}`,
+      `无法确认 ${result.skippedAmbiguous}，排除 ${result.skippedExcluded}，` +
+      `已报名 ${result.skippedAlready}，失败 ${result.failed}`,
   );
 
   return result;

@@ -88,7 +88,7 @@ async function collectCandidates(
   );
 
   // TODO 下一轮迭代：只采集 collectable 中已报名成功的标书；
-  // 非零费用、无弹窗、费用无法确认的标书一律不采集。
+  // 非零费用、无弹窗、费用无法确认、包含「劳务」的标书一律不采集。
   return [];
 }
 
@@ -184,7 +184,8 @@ async function main(): Promise<void> {
           `${filters.onlyRegisterable ? "仅显示可报名的" : "未限制"}；` +
           `报名扫描 ${registration.scanned} 条，成功 ${registration.registered}，` +
           `非零费用 ${registration.skippedFee}，无弹窗 ${registration.skippedNoModal}，` +
-          `无法确认 ${registration.skippedAmbiguous}；列表解析尚未接入`,
+          `无法确认 ${registration.skippedAmbiguous}，排除 ${registration.skippedExcluded}；` +
+          "列表解析尚未接入",
       });
       console.log(
         `[crawler:${SOURCE}] 登录、筛选、报名检查完成；列表解析待接入，本轮不写入标讯`,

@@ -851,3 +851,10 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 支持 `CRCCEP_REGISTER_DRY_RUN=1` 只检查不提交；
 - `crccep.ts` 在报名前后保存调试快照，`crawl_run` 记录扫描/成功/跳过统计；
 - 后续数据采集只允许处理 `REGISTERED` 状态的标书。
+
+## 中建云采：劳务标书排除（2026-12-10）
+
+- 列表标题/内容包含「劳务」的标书整条跳过，不报名、不采集；
+- 排除规则常量 `CRCCEP_EXCLUDED_KEYWORDS` 与 `containsExcludedKeyword()` 放在 `crccep-register.ts`；
+- 报名统计新增 `skippedExcluded`，并写入 `crawl_run` 错误摘要；
+- 后续列表/详情采集继续复用该排除规则。
