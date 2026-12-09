@@ -2,6 +2,7 @@
 import type { Classification } from "@/components/app-types";
 
 export const PARSE_FIELD_LABELS: Array<{ key: string; label: string }> = [
+  { key: "bidDeadline", label: "投标截止时间" },
   { key: "projectLocation", label: "项目地点" },
   { key: "product", label: "采购品类" },
   { key: "specification", label: "规格要求" },

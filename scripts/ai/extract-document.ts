@@ -24,6 +24,7 @@ function numberOf(value: unknown): number | null {
 
 const CLASSIFICATIONS: Classification[] = ["SIMPLE", "COMPLEX", "UNKNOWN"];
 const FIELD_LABELS = [
+  "投标截止时间",
   "项目地点",
   "采购品类",
   "规格要求",
@@ -45,6 +46,7 @@ export function parseExtraction(value: unknown): ParsedNotice {
   const rawFields = asRecord(root.fields);
 
   const fields: ParsedFields = {
+    bidDeadline: stringOrNull(rawFields.bidDeadline),
     projectLocation: stringOrNull(rawFields.projectLocation),
     product: stringOrNull(rawFields.product),
     specification: stringOrNull(rawFields.specification),

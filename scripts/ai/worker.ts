@@ -35,6 +35,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 const FIELD_BY_LABEL: Record<string, keyof ParsedFields> = {
+  投标截止时间: "bidDeadline",
   项目地点: "projectLocation",
   采购品类: "product",
   规格要求: "specification",
@@ -50,6 +51,28 @@ const FIELD_BY_LABEL: Record<string, keyof ParsedFields> = {
   项目联系人: "contactName",
   联系电话: "contactPhone",
 };
+
+function parseDeadline(value: string | null | undefined): Date | null {
+  if (!value?.trim()) return null;
+  let normalized = value
+    .trim()
+    .replace(/年|月/g, "-")
+    .replace(/日/g, " ")
+    .replace(/时|点/g, ":")
+    .replace(/分/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+    normalized += "T23:59:59+08:00";
+  } else {
+    normalized = normalized.replace(" ", "T");
+    if (!/[zZ]|[+-]\d{2}:?\d{2}$/.test(normalized)) {
+      normalized += "+08:00";
+    }
+  }
+  const date = new Date(normalized);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
 
 function reconcileMissing(
   labels: string[],
@@ -206,11 +229,13 @@ async function processJob(
 
   const now = new Date();
   const inputHash = createHash("sha256").update(documentText).digest("hex");
+  const bidDeadline = parseDeadline(mergedFields.bidDeadline);
 
   await prisma.$transaction(async (tx) => {
     await tx.opportunity.update({
       where: { id: opportunity.id },
       data: {
+        ...(bidDeadline ? { bidDeadline } : {}),
         parsedJson: stringifyJson(merged),
         aiMissing: stringifyJson(merged.missing ?? []),
         parseConfidence: merged.confidence ?? null,

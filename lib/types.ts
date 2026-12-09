@@ -55,6 +55,8 @@ export type BizType = "OPPORTUNITY" | "SUPPLIER" | "QUOTE" | "USER" | "SKILL" | 
 // ------------------------------------------------------------
 
 export interface ParsedFields {
+  /** 投标/报价截止时间，ISO 8601 字符串 */
+  bidDeadline?: string | null;
   projectLocation?: string | null;
   product?: string | null;
   specification?: string | null;

@@ -71,7 +71,7 @@ timeout       默认 180s（调用方可传 timeoutMs）
 | 回写 | `opportunity.parsed_json / ai_missing / parse_confidence / parse_model / parsed_at` |
 | 调用记录 | `ai_run`（`schema.prisma:394`），`taskType=EXTRACT` |
 | 操作日志 | `operation_log.action = ai.parse_document` |
-| 提示词版本 | `document-extract-v1`（`lib/ai/prompts/document-extract/index.ts:9`） |
+| 提示词版本 | `document-extract-v3`（`lib/ai/prompts/document-extract/index.ts:9`） |
 | 重试 | `attempts < 3` 回 `PENDING`，否则 `FAILED`（`worker.ts:281`） |
 | 跳过条件 | 无可解析附件、附件抽不出文本、旧版 .doc、扫描件 → `SKIPPED` |
 
@@ -81,7 +81,7 @@ timeout       默认 180s（调用方可传 timeoutMs）
 
 | 方法 | 位置 | 说明 |
 |---|---|---|
-| `PROMPT_VERSION` | `lib/ai/prompts/document-extract/index.ts:9` | `document-extract-v1` |
+| `PROMPT_VERSION` | `lib/ai/prompts/document-extract/index.ts:9` | `document-extract-v3` |
 | `SYSTEM_PROMPT` | `:11` | 解析规则、注入防护、只输出 JSON |
 | `buildUserPrompt(documentText)` | `:22` | 固定 JSON 结构 + 文档文本 |
 | `parseExtraction(value)` | `scripts/ai/extract-document.ts:38` | 模型输出 → `ParsedNotice`，逐字段兜底 |
@@ -94,6 +94,7 @@ timeout       默认 180s（调用方可传 timeoutMs）
   "classificationReason": "一句话理由",
   "confidence": 0.0,
   "fields": {
+    "bidDeadline": "2026-12-11T17:00:00+08:00",
     "projectLocation": null, "product": null, "specification": null,
     "unit": null, "quantity": 1, "batch": null,
     "delivery": null, "acceptance": null, "payment": null
@@ -105,7 +106,7 @@ timeout       默认 180s（调用方可传 timeoutMs）
 
 硬约束：
 
-- `missing` 只保留 9 个白名单标签；
+- `missing` 只保留白名单标签；
 - `classification` 非法 → `UNKNOWN`；
 - `confidence` clamp 到 0-1；
 - `requirements` 最多 100 行；
