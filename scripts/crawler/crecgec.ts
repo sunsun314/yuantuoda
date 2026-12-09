@@ -1,7 +1,9 @@
 /**
  * 中铁鲁班（crecgec）后台采集：每轮只处理一条新公告。
  *
- * 前置：npm run crawler:login 完成一次人工登录（图片验证码）。
+ * 登录：账号密码从 crawler_config 读取，优先复用 .data/crecgec-state.json；
+ * 会话失效时自动登录；遇到图片验证码会转为 NEED_MANUAL_LOGIN，
+ * 需执行一次 npm run crawler:login 人工完成。
  * 运行：npm run crawler:crecgec
  *
  * 流程：
@@ -13,11 +15,16 @@
  *
  * Linux 服务器无桌面时用：xvfb-run -a npm run crawler:crecgec
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import { launchCrawlerBrowser } from "./browser";
+import {
+  NeedsManualLoginError,
+  ensureCrecgecSession,
+  loadCrecgecConfig,
+} from "./crecgec-auth";
 
 import { prisma } from "../../lib/db";
 import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
@@ -33,7 +40,6 @@ import type { DemoFile } from "../../lib/types";
 const SOURCE = "crecgec";
 const SOURCE_LABEL = "中国中铁采购电子商务平台";
 const HOME_URL = "https://eproport.crecgec.com/#/home";
-const STATE_PATH = path.join(process.cwd(), ".data", "crecgec-state.json");
 const DEBUG_DIR = path.join(process.cwd(), ".data", "crawler-debug");
 
 interface Candidate {
@@ -273,41 +279,57 @@ async function main(): Promise<void> {
   let browser: Browser | null = null;
   let context: BrowserContext | null = null;
   let debugPage: Page | null = null;
-  try {
-    await readFile(STATE_PATH);
-  } catch {
-    await prisma.crawlRun.update({
-      where: { id: run.id },
-      data: {
-        status: "FAILED",
-        finishedAt: new Date(),
-        errorMessage: "缺少登录会话，请先执行 npm run crawler:login",
-      },
-    });
-    console.error("[crawler:crecgec] 缺少登录会话，请先执行 npm run crawler:login");
-    process.exit(1);
-  }
 
   try {
+    const config = await loadCrecgecConfig();
+    if (!config.enabled) {
+      await prisma.crawlRun.update({
+        where: { id: run.id },
+        data: {
+          status: "STOPPED",
+          finishedAt: new Date(),
+          errorMessage: "采集源已停用，未执行",
+        },
+      });
+      console.log("[crawler:crecgec] 采集源已停用");
+      return;
+    }
+
+    const forceRun = process.env.CRECGEC_FORCE_RUN === "1";
+    if (!forceRun && config.lastRunAt) {
+      const elapsed = Date.now() - config.lastRunAt.getTime();
+      const intervalMs = Math.max(30, config.intervalMinutes) * 60_000;
+      if (elapsed < intervalMs) {
+        const minutes = Math.ceil((intervalMs - elapsed) / 60_000);
+        await prisma.crawlRun.update({
+          where: { id: run.id },
+          data: {
+            status: "STOPPED",
+            finishedAt: new Date(),
+            errorMessage: `距离上次运行不足 ${config.intervalMinutes} 分钟，请 ${minutes} 分钟后再试`,
+          },
+        });
+        console.log(
+          `[crawler:crecgec] 频率限制：请 ${minutes} 分钟后再运行`,
+        );
+        return;
+      }
+    }
+
     browser = await launchCrawlerBrowser({
       headless: process.env.CRECGEC_HEADLESS === "1",
       args: ["--disable-blink-features=AutomationControlled"],
     });
-    context = await browser.newContext({
-      storageState: STATE_PATH,
-      viewport: { width: 1440, height: 900 },
-      locale: "zh-CN",
-      acceptDownloads: true,
-    });
+    context = await ensureCrecgecSession(browser, config, { manual: false });
+    await prisma.crawlerConfig.updateMany({
+      where: { source: SOURCE },
+      data: { lastRunAt: startedAt },
+    }).catch(() => undefined);
+
     const page = await context.newPage();
     debugPage = page;
     await page.goto(HOME_URL, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await page.waitForTimeout(4000);
-
-    const homeText = await page.locator("body").innerText().catch(() => "");
-    if (homeText.includes("请登录") && !homeText.includes("退出")) {
-      throw new Error("登录会话已失效，请重新执行 npm run crawler:login");
-    }
 
     const candidates = await collectCandidates(page);
     let next: Candidate | null = null;
@@ -559,6 +581,25 @@ async function main(): Promise<void> {
     console.log(`[crawler:crecgec] 附件 ${files.length} 个`);
     await browser.close();
   } catch (error) {
+    if (error instanceof NeedsManualLoginError) {
+      await prisma.crawlRun.update({
+        where: { id: run.id },
+        data: {
+          status: "NEED_MANUAL_LOGIN",
+          finishedAt: new Date(),
+          errorMessage: error.screenshotPath
+            ? `${error.message}；截图：${error.screenshotPath}`
+            : error.message,
+        },
+      });
+      console.error("[crawler:crecgec] 需要人工登录：", error.message);
+      if (error.screenshotPath) {
+        console.error("[crawler:crecgec] 登录截图：", error.screenshotPath);
+      }
+      process.exitCode = 1;
+      return;
+    }
+
     const message = error instanceof Error ? error.message : String(error);
     await prisma.crawlRun.update({
       where: { id: run.id },

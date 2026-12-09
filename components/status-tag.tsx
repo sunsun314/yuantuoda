@@ -56,6 +56,7 @@ const CRAWL: Record<string, { label: string; tone: Tone }> = {
   PARTIAL: { label: "部分成功", tone: "orange" },
   FAILED: { label: "失败", tone: "red" },
   STOPPED: { label: "已停止", tone: "gray" },
+  NEED_MANUAL_LOGIN: { label: "需人工登录", tone: "orange" },
 };
 
 /** AI成交反馈状态 */

@@ -71,8 +71,7 @@ function computeNextRun(
 }
 
 function defaultsFor(source: string) {
-  const loginMode: CrawlerLoginMode =
-    source === "crecgec" ? "SESSION" : "PASSWORD";
+  const loginMode: CrawlerLoginMode = "PASSWORD";
   return {
     source,
     baseUrl: CRAWLER_DEFAULT_BASE_URLS[source] ?? "",
@@ -180,6 +179,9 @@ export async function saveCrawlerConfig(
   const intervalMinutes = Math.trunc(Number(input.intervalMinutes));
   if (!Number.isFinite(intervalMinutes) || intervalMinutes < 5 || intervalMinutes > 1440) {
     return invalid("调度间隔需在 5–1440 分钟之间");
+  }
+  if (source === "crecgec" && intervalMinutes < 30) {
+    return invalid("中铁鲁班建议调度间隔不少于 30 分钟，避免超出正常人工操作频率");
   }
 
   const maxItemsPerRun = Math.trunc(Number(input.maxItemsPerRun));

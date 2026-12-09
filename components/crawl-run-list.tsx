@@ -20,6 +20,7 @@ const STATUS_OPTIONS: Array<{ value: CrawlRunStatus | "ALL"; label: string }> = 
   { value: "PARTIAL", label: "部分成功" },
   { value: "FAILED", label: "失败" },
   { value: "STOPPED", label: "已停止" },
+  { value: "NEED_MANUAL_LOGIN", label: "需人工登录" },
   { value: "RUNNING", label: "运行中" },
 ];
 

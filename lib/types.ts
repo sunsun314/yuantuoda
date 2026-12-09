@@ -639,7 +639,13 @@ export interface ListBidHistoryParams {
   pageSize?: number | null;
 }
 
-export type CrawlRunStatus = "RUNNING" | "SUCCESS" | "PARTIAL" | "FAILED" | "STOPPED";
+export type CrawlRunStatus =
+  | "RUNNING"
+  | "SUCCESS"
+  | "PARTIAL"
+  | "FAILED"
+  | "STOPPED"
+  | "NEED_MANUAL_LOGIN";
 
 export interface CrawlRunItem {
   noticeId: string | null;

@@ -33,6 +33,7 @@ const STATUSES: CrawlRunStatus[] = [
   "PARTIAL",
   "FAILED",
   "STOPPED",
+  "NEED_MANUAL_LOGIN",
 ];
 
 function parseItems(raw: string): CrawlRunItem[] {
@@ -156,6 +157,29 @@ export async function triggerCrawlerRun(
   }
   if (runningTriggers.has(source)) {
     return { ok: false, code: "RUNNING", error: "该来源正在触发，请稍候" };
+  }
+
+  const config = await prisma.crawlerConfig.findUnique({
+    where: { source },
+    select: { enabled: true, intervalMinutes: true, lastRunAt: true },
+  });
+  if (config && !config.enabled) {
+    return { ok: false, code: "DISABLED", error: "该来源已停用，请先在爬虫管理中启用" };
+  }
+  if (config?.lastRunAt) {
+    const minInterval = source === "crecgec" ? 30 : 1;
+    const intervalMinutes = Math.max(minInterval, config.intervalMinutes || minInterval);
+    const elapsed = Date.now() - config.lastRunAt.getTime();
+    if (elapsed < intervalMinutes * 60_000) {
+      const minutes = Math.ceil(
+        (intervalMinutes * 60_000 - elapsed) / 60_000,
+      );
+      return {
+        ok: false,
+        code: "RATE_LIMITED",
+        error: `距离上次采集不足 ${intervalMinutes} 分钟，请 ${minutes} 分钟后再试`,
+      };
+    }
   }
 
   const running = await prisma.crawlRun.findFirst({

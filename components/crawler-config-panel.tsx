@@ -253,6 +253,14 @@ export function CrawlerConfigPanel({
               </div>
             ) : null}
 
+            {source === "crecgec" ? (
+              <div className="rounded-md border border-brand/20 bg-brand-soft/40 px-3 py-2 text-[12px] leading-5 text-ink-muted">
+                账号密码用于自动登录；如出现图片验证码，需执行一次
+                <code className="mx-1 rounded bg-white px-1 py-0.5 text-[11px]">npm run crawler:login</code>
+                人工登录，之后自动复用会话。
+              </div>
+            ) : null}
+
             <div className="grid grid-cols-2 gap-4">
               <Field
                 label="账号"
@@ -337,7 +345,14 @@ export function CrawlerConfigPanel({
             </label>
 
             <div className="grid grid-cols-2 gap-4">
-              <Field label="调度间隔（分钟）" hint="最小 5 分钟，最大 1440 分钟。">
+              <Field
+                label="调度间隔（分钟）"
+                hint={
+                  source === "crecgec"
+                    ? "中铁鲁班最少 30 分钟，最大 1440 分钟。"
+                    : "最小 5 分钟，最大 1440 分钟。"
+                }
+              >
                 <input
                   className="input"
                   inputMode="numeric"
