@@ -18,7 +18,7 @@ const DEPOSIT_LABELS = ["保证金", "投标保证金"];
 const REGISTER_BUTTON_PATTERN = /^(立即报名|报名)$/;
 
 /** 暂时跳过包含这些关键词的标书：不报名、不采集。 */
-export const CRCCEP_EXCLUDED_KEYWORDS = ["劳务"];
+export const CRCCEP_EXCLUDED_KEYWORDS = ["劳务", "租赁"];
 
 export function containsExcludedKeyword(text: string): boolean {
   return CRCCEP_EXCLUDED_KEYWORDS.some((keyword) => text.includes(keyword));
