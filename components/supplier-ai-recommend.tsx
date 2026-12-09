@@ -213,7 +213,7 @@ export function SupplierAiRecommendPanel({
           {recommendation.sourcing && recommendation.sourcing.length > 0 ? (
             <div className="mt-2 rounded-md border border-line bg-surface/50 px-3 py-2">
               <div className="text-[11px] font-medium text-ink-faint">
-                阶段 1 · 货品来源
+                阶段 1 · 货品来源（固定规则）
               </div>
               <div className="mt-1 flex flex-wrap gap-1.5">
                 {recommendation.sourcing.map((item) => (
@@ -230,6 +230,9 @@ export function SupplierAiRecommendPanel({
                     ) : null}
                   </span>
                 ))}
+              </div>
+              <div className="mt-1 text-[10px] leading-4 text-ink-faint">
+                阶段 1 使用固定规则；阶段 2 的推荐规则由「供应商匹配」Skill 管理。
               </div>
             </div>
           ) : null}

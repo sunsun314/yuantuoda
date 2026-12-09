@@ -51,6 +51,9 @@ const AI_CANDIDATE_LIMIT = 30;
 /** AI 推荐超时，比询价/报价略长，候选更多。 */
 const AI_TIMEOUT_MS = 45_000;
 
+/** 第二阶段加载的 Skill 类型；第一阶段来源选择不使用 Skill。 */
+const SUPPLIER_MATCH_SKILL = "SUPPLIER_MATCH" as const;
+
 /** 手机号 / 座机脱敏：保留前 3 位与后 4 位，中间用 ****。 */
 function maskPhone(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -380,6 +383,7 @@ export async function recommendSuppliersWithAi(
     const regionLabel =
       regionShortName(targetRegion) ?? targetRegion ?? "目标地区";
 
+    // 第一阶段：固定规则选择货品来源，不读取 Skill 文档。
     const parsed = readParsed(opportunity.parsedJson);
     const basisRows = await prisma.supplierSelectionBasis.findMany({
       select: { type: true, market: true, location: true, mainProducts: true },
@@ -426,7 +430,7 @@ export async function recommendSuppliersWithAi(
       try {
         const systemPrompt = await systemPromptWithSkillRules(
           SUPPLIER_RECOMMEND_SYSTEM_PROMPT,
-          "SUPPLIER_MATCH",
+          SUPPLIER_MATCH_SKILL,
         );
         const result = await chatJson({
           config,
