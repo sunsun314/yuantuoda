@@ -32,6 +32,7 @@ import {
 } from "@/components/supplier-data";
 import { SupplierFormDialog } from "@/components/supplier-form-dialog";
 import { SupplierDetailDialog } from "@/components/supplier-detail-dialog";
+import { SupplierTabs } from "@/components/supplier-tabs";
 import {
   isSupplierStatus,
   SUPPLIER_TYPE_LABELS,
@@ -678,6 +679,8 @@ function SuppliersContent() {
           </>
         }
       />
+
+      <SupplierTabs />
 
       <form onSubmit={applyFilters}>
         <FilterBar
