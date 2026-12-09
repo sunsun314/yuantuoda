@@ -170,8 +170,8 @@ export function SupplierAiRecommendPanel({
               <span className="text-[14px] font-medium text-ink">AI 供应商推荐</span>
             </div>
             <p className="mt-2 max-w-2xl text-[12px] leading-5 text-ink-muted">
-              基于规则评分从候选中选出 30 家，再由模型结合「历史合作、交付省份覆盖、品类匹配、评分与照片数量」排序。
-              只使用结构化信号，不读取资质文件和图片内容。
+              先根据「供应商选择依据」确定每个商品的货品来源（优先附近集散地，其次产地），
+              再按来源地查询供应商并推荐。只使用结构化信号，不读取资质文件和图片内容。
             </p>
             {error ? <p className="mt-1.5 text-[12px] text-status-danger">{error}</p> : null}
           </div>
@@ -210,6 +210,29 @@ export function SupplierAiRecommendPanel({
           <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
             {recommendation.summary}
           </p>
+          {recommendation.sourcing && recommendation.sourcing.length > 0 ? (
+            <div className="mt-2 rounded-md border border-line bg-surface/50 px-3 py-2">
+              <div className="text-[11px] font-medium text-ink-faint">
+                阶段 1 · 货品来源
+              </div>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {recommendation.sourcing.map((item) => (
+                  <span
+                    key={`${item.product}-${item.location ?? item.typeLabel}`}
+                    className="inline-flex max-w-full items-center gap-1 rounded bg-white px-2 py-1 text-[11px] leading-4 text-ink-muted ring-1 ring-line"
+                    title={item.reason}
+                  >
+                    <span className="font-medium text-ink">{item.product}</span>
+                    <span className="text-ink-faint">→</span>
+                    <span>{item.typeLabel}</span>
+                    {item.location ? (
+                      <span className="truncate">：{item.location}</span>
+                    ) : null}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {recommendation.note ? (
             <p className="mt-1 text-[11px] leading-4 text-ink-faint">
               {recommendation.note}

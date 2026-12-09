@@ -11,6 +11,7 @@ import type {
   SupplierRecommendCandidate,
   SupplierRecommendContext,
 } from "./ai/prompts/supplier-recommend";
+import type { SupplierSourcingItem } from "./supplier-sourcing";
 
 const MAX_ITEMS = 10;
 
@@ -24,6 +25,8 @@ export interface SupplierRecommendItem {
 
 export interface SupplierRecommendation {
   opportunityId: string;
+  /** 第一阶段货品来源；旧数据可能没有 */
+  sourcing?: SupplierSourcingItem[];
   summary: string;
   items: SupplierRecommendItem[];
   source: "AI" | "RULE";
@@ -45,6 +48,7 @@ function nullText(value: unknown): string | null {
 
 function flagReason(candidate: SupplierRecommendCandidate): string {
   const reasons: string[] = [];
+  if (candidate.sourcing) reasons.push(candidate.sourcing);
   if (candidate.coversDeliveryProvince) reasons.push("覆盖交付省份");
   if (candidate.categoryHit) reasons.push("品类匹配");
   if (candidate.hasDealHistory) reasons.push("有历史成交记录");
@@ -99,6 +103,7 @@ export function normalizeAiSupplierRecommendation(
 
   return {
     opportunityId,
+    sourcing: ctx.sourcing,
     summary:
       text(root.summary) ||
       `从 ${ctx.candidates.length} 家候选中推荐 ${items.length} 家优先询价。`,
@@ -128,6 +133,7 @@ export function buildFallbackSupplierRecommendation(
 
   return {
     opportunityId,
+    sourcing: ctx.sourcing,
     summary: `按规则评分从 ${ctx.candidates.length} 家候选中推荐 ${items.length} 家优先询价。`,
     items,
     source: "RULE",

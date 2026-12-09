@@ -4,8 +4,9 @@ import type { Supplier } from "@prisma/client";
 
 import { prisma } from "../db";
 import { decimalToNumber, pickId } from "../convert";
-import { categoryName, regionShortName } from "../dictionaries";
+import { categoryName, regionName, regionShortName } from "../dictionaries";
 import {
+  readParsed,
   readSupplierCategories,
   readSupplierPhotos,
   readSupplierQualifications,
@@ -33,6 +34,12 @@ import {
 } from "../supplier-recommend";
 import { systemPromptWithSkillRules } from "../skill-rules";
 import { parseJson, stringifyJson } from "../json";
+import {
+  buildSupplierSourcingPlan,
+  supplierMatchesSourcingLocation,
+  supplierMatchesSourcingProduct,
+  type SupplierSourcingItem,
+} from "../supplier-sourcing";
 import { resolveActor, writeLog } from "./log";
 
 /** 匹配页最多展示的候选数量（契约要求 5~6 个）。 */
@@ -132,20 +139,24 @@ function scoreSuppliers(
     const missing: string[] = [];
     let score = 40;
 
-    if (categoryHit) {
-      score += 25;
-      reasons.push(`品类匹配：${categoryLabel}`);
-    } else {
-      score -= 15;
-      missing.push(`品类不覆盖：${categoryLabel}`);
+    if (targetCategory) {
+      if (categoryHit) {
+        score += 25;
+        reasons.push(`品类匹配：${categoryLabel}`);
+      } else {
+        score -= 15;
+        missing.push(`品类不覆盖：${categoryLabel}`);
+      }
     }
 
-    if (regionHit) {
-      score += 15;
-      reasons.push(`覆盖${regionLabel}`);
-    } else {
-      score -= 10;
-      missing.push(`不覆盖${regionLabel}`);
+    if (targetRegion) {
+      if (regionHit) {
+        score += 15;
+        reasons.push(`覆盖${regionLabel}`);
+      } else {
+        score -= 10;
+        missing.push(`不覆盖${regionLabel}`);
+      }
     }
 
     if (credentialExpired) {
@@ -256,7 +267,10 @@ export async function matchSuppliers(
   }
 }
 
-function toCandidate(scored: ScoredSupplier): SupplierRecommendCandidate {
+function toCandidate(
+  scored: ScoredSupplier,
+  sourcingLabel?: string | null,
+): SupplierRecommendCandidate {
   const { row, match } = scored;
   return {
     supplierId: match.supplierId,
@@ -269,8 +283,61 @@ function toCandidate(scored: ScoredSupplier): SupplierRecommendCandidate {
     quoteCount: match.quoteCount,
     dealCount: match.dealCount,
     ruleScore: match.matchScore,
-    missing: match.missing,
+    missing: sourcingLabel
+      ? match.missing.filter(
+          (item) =>
+            !item.startsWith("不覆盖") && !item.startsWith("品类不覆盖"),
+        )
+      : match.missing,
+    sourcing: sourcingLabel ?? null,
   };
+}
+
+/** 按第一阶段来源筛选第二阶段候选供应商。 */
+function sourceCandidatePool(
+  suppliers: Supplier[],
+  sourcing: SupplierSourcingItem[],
+): {
+  pool: Supplier[];
+  labels: Map<number, string>;
+  note: string | null;
+} {
+  const labels = new Map<number, string>();
+  const known = sourcing.filter(
+    (item) => item.kind !== "UNKNOWN" && item.location,
+  );
+  if (known.length === 0) {
+    return { pool: suppliers, labels, note: null };
+  }
+
+  const selected = new Map<number, Supplier>();
+  for (const item of known) {
+    const productRows = suppliers.filter((supplier) =>
+      supplierMatchesSourcingProduct(supplier, item.product),
+    );
+    if (productRows.length === 0) continue;
+    const locationRows = productRows.filter((supplier) =>
+      supplierMatchesSourcingLocation(supplier, item.location),
+    );
+    const chosen = locationRows.length > 0 ? locationRows : productRows;
+    const label = `${item.product} → ${item.typeLabel}：${item.location}${
+      item.market ? `（${item.market}）` : ""
+    }`;
+    for (const supplier of chosen) {
+      selected.set(supplier.id, supplier);
+      if (!labels.has(supplier.id)) labels.set(supplier.id, label);
+    }
+  }
+
+  if (selected.size === 0) {
+    return {
+      pool: suppliers,
+      labels,
+      note: "来源地没有匹配供应商，第二阶段回退到全部供应商",
+    };
+  }
+
+  return { pool: [...selected.values()], labels, note: null };
 }
 
 /**
@@ -295,6 +362,7 @@ export async function recommendSuppliersWithAi(
         title: true,
         categoryCode: true,
         regionCode: true,
+        parsedJson: true,
       },
     });
     if (!opportunity) {
@@ -312,8 +380,21 @@ export async function recommendSuppliersWithAi(
     const regionLabel =
       regionShortName(targetRegion) ?? targetRegion ?? "目标地区";
 
+    const parsed = readParsed(opportunity.parsedJson);
+    const basisRows = await prisma.supplierSelectionBasis.findMany({
+      select: { type: true, market: true, location: true, mainProducts: true },
+    });
+    const sourcing = buildSupplierSourcingPlan({
+      requirements: parsed?.requirements ?? [],
+      fallbackProduct: parsed?.fields?.product ?? null,
+      projectLocation:
+        parsed?.fields?.projectLocation ?? regionName(targetRegion) ?? null,
+      basisRows,
+    });
+    const sourcePool = sourceCandidatePool(suppliers, sourcing);
+
     const scored = scoreSuppliers(
-      suppliers,
+      sourcePool.pool,
       targetCategory,
       targetRegion,
       categoryLabel,
@@ -330,7 +411,10 @@ export async function recommendSuppliersWithAi(
       projectTitle: opportunity.title,
       categoryName: categoryLabel,
       regionName: regionLabel,
-      candidates: scored.slice(0, AI_CANDIDATE_LIMIT).map(toCandidate),
+      sourcing,
+      candidates: scored
+        .slice(0, AI_CANDIDATE_LIMIT)
+        .map((item) => toCandidate(item, sourcePool.labels.get(item.row.id))),
     };
 
     const generatedAt = new Date();
@@ -375,6 +459,12 @@ export async function recommendSuppliersWithAi(
         aiError ?? "模型未返回有效结果，已使用规则排序",
         generatedAt.toISOString(),
       );
+    }
+
+    if (sourcePool.note) {
+      recommendation.note = [recommendation.note, sourcePool.note]
+        .filter(Boolean)
+        .join("；");
     }
 
     try {
