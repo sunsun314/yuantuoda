@@ -3,8 +3,8 @@
  *
  * 目标筛选：
  * 1. 状态：进行中
- * 2. 采购方式：快速询价 + 询比采购
- * 3. 仅显示可报名的
+ * 2. 采购方式：快速询价 / 询比采购（页面单选，分两轮执行）
+ * 3. 仅显示可报名
  *
  * 页面结构可能随前端版本变化，因此这里按“文字标签 + 常见 Element/Ant Design
  * 组件结构”做多级兜底。若某项找不到，会抛出明确错误并保留调试截图。
@@ -15,8 +15,8 @@ export const CRCCEP_FILTERS = {
   status: "进行中",
   methodLabel: "采购方式",
   methods: ["快速询价", "询比采购"],
-  onlyRegisterable: "仅显示可报名的",
-  searchButtons: ["查询", "搜索"],
+  onlyRegisterable: "仅显示可报名",
+  searchButtons: ["搜索", "查询"],
 } as const;
 
 async function isVisible(locator: Locator): Promise<boolean> {
@@ -86,6 +86,29 @@ async function applyStatusFilter(
 ): Promise<void> {
   const scope = root ?? page;
 
+  const statusTab = page.getByRole("tab", { name: new RegExp(CRCCEP_FILTERS.status) }).first();
+  if (await statusTab.count().catch(() => 0)) {
+    if (await isVisible(statusTab)) {
+      await statusTab.click().catch(() => undefined);
+      return;
+    }
+  }
+
+  const tabItem = page
+    .locator(".el-tabs__item")
+    .filter({ hasText: CRCCEP_FILTERS.status })
+    .first();
+  if (await tabItem.count().catch(() => 0)) {
+    if (await isVisible(tabItem)) {
+      await tabItem.click().catch(() => undefined);
+      return;
+    }
+  }
+
+  // 文本可能带前后空格，先用非精确匹配。
+  if (await clickVisibleText(scope, CRCCEP_FILTERS.status, false)) {
+    return;
+  }
   if (await clickVisibleText(scope, CRCCEP_FILTERS.status, true)) {
     return;
   }
@@ -142,31 +165,41 @@ async function applyStatusFilter(
 async function selectProcurementMethods(
   page: Page,
   root: Locator | null,
+  methods: string[] = [...CRCCEP_FILTERS.methods],
 ): Promise<void> {
   const scope = root ?? page;
   const label = scope.getByText(CRCCEP_FILTERS.methodLabel, { exact: true }).first();
-  if (!(await label.count().catch(() => 0))) {
-    throw new Error(`筛选失败：页面上没有找到「${CRCCEP_FILTERS.methodLabel}」`);
+  let trigger: Locator | null = null;
+
+  if (await label.count().catch(() => 0)) {
+    const formItem = label.locator(
+      "xpath=ancestor::*[contains(@class,'el-form-item') or contains(@class,'ant-form-item') or contains(@class,'form-item') or contains(@class,'filter-item')][1]",
+    );
+    const itemScope = (await formItem.count().catch(() => 0))
+      ? formItem
+      : label.locator("xpath=..");
+    trigger = itemScope.locator(".el-select, .ant-select, select").first();
   }
 
-  const formItem = label.locator(
-    "xpath=ancestor::*[contains(@class,'el-form-item') or contains(@class,'ant-form-item') or contains(@class,'form-item') or contains(@class,'filter-item')][1]",
-  );
-  const itemScope = (await formItem.count().catch(() => 0))
-    ? formItem
-    : label.locator("xpath=..");
+  if (!trigger || !(await trigger.count().catch(() => 0))) {
+    const input = page
+      .getByPlaceholder(CRCCEP_FILTERS.methodLabel)
+      .first();
+    if (await input.count().catch(() => 0)) {
+      trigger = input.locator(
+        "xpath=ancestor::*[contains(@class,'el-select') or contains(@class,'ant-select')][1]",
+      );
+      if (!(await trigger.count().catch(() => 0))) trigger = input;
+    }
+  }
 
-  const trigger = itemScope
-    .locator(".el-select, .ant-select, select")
-    .first();
-
-  if (await trigger.count().catch(() => 0)) {
+  if (trigger && (await trigger.count().catch(() => 0))) {
     const tagName = await trigger
       .evaluate((element) => element.tagName.toLowerCase())
       .catch(() => "");
 
     if (tagName === "select") {
-      for (const method of CRCCEP_FILTERS.methods) {
+      for (const method of methods) {
         await trigger
           .selectOption({ label: method })
           .catch(async () => {
@@ -181,33 +214,45 @@ async function selectProcurementMethods(
 
     const triggerText = await trigger.innerText().catch(() => "");
 
-    for (const method of CRCCEP_FILTERS.methods) {
+    for (const method of methods) {
       if (triggerText.includes(method)) {
         console.log(`[crawler:crccep] 采购方式已选中：${method}`);
         continue;
       }
 
-      let clicked = await clickVisibleText(page, method, true);
-      if (!clicked) clicked = await clickVisibleText(page, method, false);
+      // 必须限定在可见的下拉选项中，页面卡片里也有“询比采购”等文字。
+      let option = page
+        .locator(".el-select-dropdown:visible .el-select-dropdown__item")
+        .filter({ hasText: method })
+        .first();
+      let clicked =
+        (await option.count().catch(() => 0)) > 0 &&
+        (await isVisible(option));
+      if (clicked) await option.click().catch(() => undefined);
 
-      // 单选框可能在选完第一项后关闭，重新打开再试一次。
+      // 下拉可能已经关闭，重新打开再找一次。
       if (!clicked) {
         await trigger.click().catch(() => undefined);
-        await page.waitForTimeout(500);
-        clicked = await clickVisibleText(page, method, true);
-        if (!clicked) clicked = await clickVisibleText(page, method, false);
+        await page.waitForTimeout(700);
+        option = page
+          .locator(".el-select-dropdown:visible .el-select-dropdown__item")
+          .filter({ hasText: method })
+          .first();
+        clicked =
+          (await option.count().catch(() => 0)) > 0 &&
+          (await isVisible(option));
+        if (clicked) await option.click().catch(() => undefined);
       }
 
-      // 兜底：采购方式可能是直接展示的复选项。
+      // 最后才退回全页面文字匹配。
       if (!clicked) {
-        clicked = await clickVisibleText(scope, method, true);
-        if (!clicked) clicked = await clickVisibleText(scope, method, false);
+        clicked = await clickVisibleText(page, method, true);
       }
 
       if (!clicked) {
         throw new Error(`筛选失败：采购方式里没有找到「${method}」`);
       }
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(500);
     }
 
     await page.keyboard.press("Escape").catch(() => undefined);
@@ -215,7 +260,7 @@ async function selectProcurementMethods(
   }
 
   // 兜底：采购方式可能是直接展示的复选/单选项。
-  for (const method of CRCCEP_FILTERS.methods) {
+  for (const method of methods) {
     let clicked = await clickVisibleText(scope, method, true);
     if (!clicked) clicked = await clickVisibleText(scope, method, false);
     if (!clicked) {
@@ -232,6 +277,14 @@ async function checkOnlyRegisterable(
   const label = scope
     .getByText(CRCCEP_FILTERS.onlyRegisterable, { exact: false })
     .first();
+
+  // 选择采购方式/状态后页面可能短暂刷新，等筛选栏重新出现。
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if ((await label.count().catch(() => 0)) > 0 && (await isVisible(label))) {
+      break;
+    }
+    await page.waitForTimeout(500);
+  }
 
   if (!(await label.count().catch(() => 0))) {
     throw new Error(
@@ -287,23 +340,23 @@ async function checkOnlyRegisterable(
  */
 export async function applyCrccepFilters(
   page: Page,
-  options: { onlyRegisterable?: boolean } = {},
+  options: { method?: string; onlyRegisterable?: boolean } = {},
 ): Promise<{
   status: string;
   methods: string[];
   onlyRegisterable: boolean;
 }> {
-  const root = await findFilterRoot(page);
-  if (!root) {
-    console.warn(
-      "[crawler:crccep] 未定位到筛选容器，将按页面文字匹配筛选控件",
-    );
-  }
+  // 真实页面里“采购方式”是下拉框 placeholder，不是文字标签；
+  // 卡片里也有“采购方式”文字，不能再拿它当筛选容器锚点。
+  const root: Locator | null = null;
 
   await applyStatusFilter(page, root);
   await page.waitForTimeout(500);
 
-  await selectProcurementMethods(page, root);
+  const methods = options.method
+    ? [options.method]
+    : [...CRCCEP_FILTERS.methods];
+  await selectProcurementMethods(page, root, methods);
   await page.waitForTimeout(500);
 
   const onlyRegisterable = options.onlyRegisterable !== false;
@@ -322,13 +375,13 @@ export async function applyCrccepFilters(
 
   console.log(
     `[crawler:crccep] 已应用筛选：${CRCCEP_FILTERS.status} / ` +
-      `${CRCCEP_FILTERS.methods.join(" + ")}` +
+      `${methods.join(" + ")}` +
       (onlyRegisterable ? ` / ${CRCCEP_FILTERS.onlyRegisterable}` : ""),
   );
 
   return {
     status: CRCCEP_FILTERS.status,
-    methods: [...CRCCEP_FILTERS.methods],
+    methods,
     onlyRegisterable,
   };
 }

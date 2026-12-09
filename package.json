@@ -24,6 +24,7 @@
     "crawler:daqihui-login": "tsx --env-file=.env scripts/crawler/daqihui-login.ts",
     "crawler:crccep": "tsx --env-file=.env scripts/crawler/crccep.ts",
     "crawler:crccep-login": "tsx --env-file=.env scripts/crawler/crccep-login.ts",
+    "crawler:crccep-inspect": "tsx --env-file=.env scripts/crawler/crccep-inspect.ts",
     "crawler:backfill": "tsx --env-file=.env scripts/crawler/crecgec-backfill.ts",
     "ai:worker": "tsx --env-file=.env scripts/ai/worker.ts",
     "ai:once": "tsx --env-file=.env scripts/ai/worker.ts --once",

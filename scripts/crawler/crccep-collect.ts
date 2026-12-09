@@ -264,6 +264,28 @@ async function openDetail(
     };
   }
 
+  // 真实页面：点「查看」后在当前页切换到详情视图，URL 可能仍是 ManageInfo。
+  const detailMarker = listPage.getByText("采购项目详情", { exact: false }).first();
+  const backMarker = listPage.getByText("返回列表", { exact: false }).first();
+  try {
+    await Promise.race([
+      detailMarker.waitFor({ state: "visible", timeout: 10_000 }),
+      backMarker.waitFor({ state: "visible", timeout: 10_000 }),
+    ]);
+  } catch {
+    // 继续按 URL 判断。
+  }
+
+  if (await isVisible(backMarker)) {
+    return {
+      page: listPage,
+      close: async () => {
+        await backMarker.click().catch(() => undefined);
+        await listPage.waitForTimeout(3_000);
+      },
+    };
+  }
+
   if (listPage.url() !== beforeUrl) {
     return {
       page: listPage,
@@ -289,29 +311,34 @@ async function openDetail(
 /** 找到「采购文件」附件区域；找不到时返回 null，避免误下载其它文件。 */
 async function findPurchaseFileScope(page: Page): Promise<Locator | null> {
   let label = page.getByText("采购文件", { exact: false }).first();
-  if (await label.count().catch(() => 0)) {
-    if (await isVisible(label)) {
-      // 如果文字本身就在附件链接里，不要点击，避免提前触发下载。
-      const insideLink = await label
-        .evaluate((element) => Boolean(element.closest("a[href]")))
-        .catch(() => false);
-      if (!insideLink) {
-        await label.click({ timeout: 5_000 }).catch(() => undefined);
-        await page.waitForTimeout(1_500);
-        label = page.getByText("采购文件", { exact: false }).first();
-      }
+  if (!(await label.count().catch(() => 0))) return null;
+
+  // 真实详情页：采购文件在一个 .file-box 里，文件名无 href，右侧图标触发下载。
+  const fileBox = label.locator(
+    "xpath=ancestor::*[contains(@class,'file-box')][1]",
+  );
+  if (await fileBox.count().catch(() => 0)) return fileBox;
+
+  if (await isVisible(label)) {
+    const insideLink = await label
+      .evaluate((element) => Boolean(element.closest("a[href]")))
+      .catch(() => false);
+    if (!insideLink) {
+      await label.click({ timeout: 5_000 }).catch(() => undefined);
+      await page.waitForTimeout(1_500);
+      label = page.getByText("采购文件", { exact: false }).first();
     }
   }
 
-  if (await label.count().catch(() => 0)) {
-    for (let level = 1; level <= 10; level += 1) {
-      const node = label.locator(`xpath=ancestor::*[${level}]`);
-      if (!(await node.count().catch(() => 0))) break;
-      const controls = node.locator("a[href], button, .el-button, .ant-btn");
-      if (await controls.count().catch(() => 0)) {
-        const text = await node.innerText().catch(() => "");
-        if (text.length < 30_000) return node;
-      }
+  for (let level = 1; level <= 10; level += 1) {
+    const node = label.locator(`xpath=ancestor::*[${level}]`);
+    if (!(await node.count().catch(() => 0))) break;
+    const controls = node.locator(
+      "a[href], button, .el-button, .ant-btn, .file-preview-group",
+    );
+    if (await controls.count().catch(() => 0)) {
+      const text = await node.innerText().catch(() => "");
+      if (text.length < 30_000) return node;
     }
   }
 
@@ -424,7 +451,7 @@ async function downloadByClick(
   }
 }
 
-async function downloadAttachments(
+export async function downloadAttachments(
   context: BrowserContext,
   detailPage: Page,
   externalId: string,
@@ -436,6 +463,28 @@ async function downloadAttachments(
   }
   const files: DemoFile[] = [];
   const seen = new Set<string>();
+
+  // 真实详情页的附件：文件名 + 右侧下载图标，文件名本身没有 href。
+  const fileGroups = scope.locator(".file-preview-group");
+  const fileGroupCount = await fileGroups.count().catch(() => 0);
+  for (let index = 0; index < fileGroupCount; index += 1) {
+    const group = fileGroups.nth(index);
+    const name = (await group.locator("a").first().innerText().catch(() => "")).trim();
+    if (!name || seen.has(`group:${name}`)) continue;
+    seen.add(`group:${name}`);
+    const icon = group.locator(".file-preview-icon").first();
+    if (!(await icon.count().catch(() => 0))) continue;
+    if (!(await isVisible(icon))) continue;
+    const file = await downloadByClick(
+      detailPage,
+      icon,
+      name,
+      externalId,
+      files.length,
+    );
+    if (file) files.push(file);
+  }
+  if (files.length > 0) return files;
 
   const anchors = scope.locator("a[href]");
   const anchorCount = await anchors.count().catch(() => 0);
@@ -504,12 +553,19 @@ async function collectDetail(
   files: DemoFile[];
 }> {
   const body = await detailPage.locator("body").innerText().catch(() => "");
+  // 详情是在当前页切换视图，列表里的 h1 仍然在 DOM 中；不能用 h1，
+  // 否则会取到列表第一张卡片的标题。以详情头部标题为准，兜底用行标题。
   const heading = await detailPage
-    .locator("h1")
+    .locator(".bid-detail-header .el-tooltip.item")
     .first()
     .innerText()
     .catch(() => "");
-  const title = (heading || fallbackTitle).trim().slice(0, 500);
+  const fallback = fallbackTitle.trim();
+  const title = (
+    fallback && fallback !== "(未识别标题)" ? fallback : heading
+  )
+    .trim()
+    .slice(0, 500);
   const detailUrl = detailPage.url();
   const externalId = externalIdFromUrl(detailUrl, title);
   const files = await downloadAttachments(context, detailPage, externalId);

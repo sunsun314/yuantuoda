@@ -6,7 +6,7 @@
  * - 改为账号密码登录 → 进入 ManageInfo 管理页 → 后续从登录后的页面/接口采集；
  * - 登录身份固定为「客户及供应商」，不会选择中国铁建/分供商等身份；
  * - 登录、会话复用、入口页验证、列表筛选；
- * - 筛选：进行中 + 快速询价/询比采购 + 仅显示可报名的；
+ * - 筛选：进行中 + 「快速询价」「询比采购」分两轮 + 仅显示可报名；
  * - 零费用报名：标书费用和保证金都为 0 时自动勾选并提交报名；
  * - 报名成功后从「查看」进入详情，下载「采购文件」附件并入库。
  *
@@ -31,9 +31,15 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { prisma } from "../../lib/db";
 import { stringifyJson } from "../../lib/json";
 import { launchCrawlerBrowser } from "./browser";
-import { applyCrccepFilters } from "./crccep-filters";
-import { collectRegisteredTenders } from "./crccep-collect";
-import { registerZeroFeeTenders } from "./crccep-register";
+import { applyCrccepFilters, CRCCEP_FILTERS } from "./crccep-filters";
+import {
+  collectRegisteredTenders,
+  type CrccepCollectResult,
+} from "./crccep-collect";
+import {
+  registerZeroFeeTenders,
+  type CrccepRegisterResult,
+} from "./crccep-register";
 import {
   CRCCEP_MANAGE_URL,
   ensureCrccepSession,
@@ -58,6 +64,62 @@ async function saveDebugPage(
   } catch (error) {
     console.warn(`[crawler:${SOURCE}] 调试快照保存失败`, error);
   }
+}
+
+function emptyRegistration(): CrccepRegisterResult {
+  return {
+    scanned: 0,
+    registered: 0,
+    skippedNoModal: 0,
+    skippedFee: 0,
+    skippedAmbiguous: 0,
+    skippedExcluded: 0,
+    skippedAlready: 0,
+    failed: 0,
+    details: [],
+  };
+}
+
+function emptyCollection(): CrccepCollectResult {
+  return {
+    scanned: 0,
+    collected: 0,
+    skippedDuplicate: 0,
+    skippedNoFiles: 0,
+    skippedUnregistered: 0,
+    failed: 0,
+    items: [],
+    details: [],
+  };
+}
+
+function mergeRegistration(
+  target: CrccepRegisterResult,
+  source: CrccepRegisterResult,
+): void {
+  target.scanned += source.scanned;
+  target.registered += source.registered;
+  target.skippedNoModal += source.skippedNoModal;
+  target.skippedFee += source.skippedFee;
+  target.skippedAmbiguous += source.skippedAmbiguous;
+  target.skippedExcluded += source.skippedExcluded;
+  target.skippedAlready += source.skippedAlready;
+  target.failed += source.failed;
+  target.details.push(...source.details);
+}
+
+function mergeCollection(
+  target: CrccepCollectResult,
+  source: CrccepCollectResult,
+): void {
+  target.scanned += source.scanned;
+  target.collected += source.collected;
+  target.skippedDuplicate += source.skippedDuplicate;
+  target.skippedNoFiles += source.skippedNoFiles;
+  target.skippedUnregistered += source.skippedUnregistered;
+  target.failed += source.failed;
+  target.items.push(...source.items);
+  target.details.push(...source.details);
 }
 
 async function markRun(
@@ -133,50 +195,83 @@ async function main(): Promise<void> {
       throw new Error("登录后仍被重定向到 SSO 登录页，请重新登录");
     }
 
-    await saveDebugPage(page, run.id, "before-filters");
-    const filters = await applyCrccepFilters(page);
-    await saveDebugPage(page, run.id, "after-filters");
+    const registrationTotal = emptyRegistration();
+    const collectionTotal = emptyCollection();
+    const appliedFilters: string[] = [];
 
-    const registration = await registerZeroFeeTenders(page);
-    await saveDebugPage(page, run.id, "after-register");
+    for (const [index, method] of CRCCEP_FILTERS.methods.entries()) {
+      if (index > 0) {
+        await page.goto(CRCCEP_MANAGE_URL, {
+          waitUntil: "domcontentloaded",
+          timeout: 60_000,
+        });
+        await page.waitForTimeout(5_000);
+      }
 
-    if (registration.registered > 0) {
-      console.log(`[crawler:${SOURCE}] 刷新列表，等待报名行变为「查看」`);
-      await page.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });
-      await page.waitForTimeout(5_000);
-      // 报名后行按钮会变成「查看」，重新加载时不再勾选「仅显示可报名的」，
-      // 否则已报名标书可能被过滤掉。
-      await applyCrccepFilters(page, { onlyRegisterable: false });
-      await saveDebugPage(page, run.id, "after-reload");
+      const filters = await applyCrccepFilters(page, { method });
+      appliedFilters.push(
+        `${filters.status}/${method}` +
+          (filters.onlyRegisterable ? "/仅显示可报名" : ""),
+      );
+      await saveDebugPage(
+        page,
+        run.id,
+        `method-${index + 1}-${method}-filters`,
+      );
+
+      const registration = await registerZeroFeeTenders(page);
+      mergeRegistration(registrationTotal, registration);
+      await saveDebugPage(
+        page,
+        run.id,
+        `method-${index + 1}-${method}-register`,
+      );
+
+      if (registration.registered > 0) {
+        console.log(
+          `[crawler:${SOURCE}] ${method} 报名成功 ${registration.registered} 条，刷新列表等待「查看」`,
+        );
+        await page.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });
+        await page.waitForTimeout(5_000);
+        // 报名后行按钮会变成「查看」，重新加载时不再勾选「仅显示可报名的」，
+        // 否则已报名标书可能被过滤掉。
+        await applyCrccepFilters(page, {
+          method,
+          onlyRegisterable: false,
+        });
+        const collection = await collectRegisteredTenders(
+          context,
+          page,
+          registration,
+        );
+        mergeCollection(collectionTotal, collection);
+        await saveDebugPage(
+          page,
+          run.id,
+          `method-${index + 1}-${method}-collect`,
+        );
+      }
     }
 
-    const collection = await collectRegisteredTenders(
-      context,
-      page,
-      registration,
-    );
-    await saveDebugPage(page, run.id, "after-collect");
-
     const status =
-      collection.failed > 0 || collection.skippedNoFiles > 0
+      collectionTotal.failed > 0 || collectionTotal.skippedNoFiles > 0
         ? "PARTIAL"
         : "SUCCESS";
     await markRun(run.id, {
       status,
-      scannedCount: collection.scanned,
-      newCount: collection.collected,
-      itemsJson: stringifyJson(collection.items),
+      scannedCount: collectionTotal.scanned,
+      newCount: collectionTotal.collected,
+      itemsJson: stringifyJson(collectionTotal.items),
       errorMessage:
-        `筛选：${filters.status} / ${filters.methods.join(" + ")} / ` +
-        `${filters.onlyRegisterable ? "仅显示可报名的" : "未限制"}；` +
-        `报名成功 ${registration.registered}；` +
-        `采集 ${collection.collected} 条，重复 ${collection.skippedDuplicate}，` +
-        `无采购文件 ${collection.skippedNoFiles}，失败 ${collection.failed}`,
+        `筛选：${appliedFilters.join("；")}；` +
+        `报名成功 ${registrationTotal.registered}；` +
+        `采集 ${collectionTotal.collected} 条，重复 ${collectionTotal.skippedDuplicate}，` +
+        `无采购文件 ${collectionTotal.skippedNoFiles}，失败 ${collectionTotal.failed}`,
     });
     console.log(
-      `[crawler:${SOURCE}] 完成：报名 ${registration.registered} 条，` +
-        `采集 ${collection.collected} 条，无附件 ${collection.skippedNoFiles}，` +
-        `失败 ${collection.failed}`,
+      `[crawler:${SOURCE}] 完成：报名 ${registrationTotal.registered} 条，` +
+        `采集 ${collectionTotal.collected} 条，无附件 ${collectionTotal.skippedNoFiles}，` +
+        `失败 ${collectionTotal.failed}`,
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

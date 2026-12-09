@@ -246,6 +246,99 @@ async function controlIsChecked(control: Locator): Promise<boolean> {
     .catch(() => false);
 }
 
+function parseNumberCell(value: string): number | null {
+  const compact = value.replace(/,/g, "").replace(/\s+/g, "");
+  const match = compact.match(/-?\d+(?:\.\d+)?/);
+  if (!match) return null;
+  const amount = Number(match[0]);
+  return Number.isFinite(amount) ? amount : null;
+}
+
+interface FeeTableRow {
+  row: Locator;
+  fee: number | null;
+  deposit: number | null;
+  status: string;
+  checked: boolean;
+}
+
+export interface FeeTable {
+  headers: string[];
+  rows: FeeTableRow[];
+}
+
+/** 读取真实「报名信息」表格：标书费用/保证金按表头定位。 */
+export async function readFeeTable(dialog: Locator): Promise<FeeTable | null> {
+  // Element UI 把表头和表体拆成两个 table，必须从同一个 .el-table 容器分别取。
+  const tableRoots = dialog.locator(".el-table");
+  const rootCount = await tableRoots.count().catch(() => 0);
+
+  for (let rootIndex = 0; rootIndex < rootCount; rootIndex += 1) {
+    const tableRoot = tableRoots.nth(rootIndex);
+    const headerCells = tableRoot
+      .locator(".el-table__header-wrapper thead tr, thead tr")
+      .first()
+      .locator("th");
+    const headers = (await headerCells.allInnerTexts().catch(() => []))
+      .map((item) => item.replace(/\s+/g, "").trim());
+    const feeIndex = headers.findIndex((item) => item.includes("标书费用"));
+    const depositIndex = headers.findIndex((item) => item.includes("保证金"));
+    const statusIndex = headers.findIndex((item) => item === "状态");
+    if (feeIndex < 0 || depositIndex < 0) continue;
+
+    let rowLocators = tableRoot.locator(
+      ".el-table__body-wrapper tbody tr",
+    );
+    if (!(await rowLocators.count().catch(() => 0))) {
+      rowLocators = tableRoot.locator("tbody tr");
+    }
+    const rowCount = await rowLocators.count().catch(() => 0);
+    const rows: FeeTableRow[] = [];
+
+    for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
+      const row = rowLocators.nth(rowIndex);
+      const cells = (await row.locator("td").allInnerTexts().catch(() => []))
+        .map((item) => item.replace(/\s+/g, " ").trim());
+      if (cells.some((cell) => cell.includes("暂无数据"))) continue;
+      const checkbox = row.locator("input[type='checkbox']").first();
+      rows.push({
+        row,
+        fee: parseNumberCell(cells[feeIndex] ?? ""),
+        deposit: parseNumberCell(cells[depositIndex] ?? ""),
+        status: statusIndex >= 0 ? cells[statusIndex] ?? "" : "",
+        checked: await checkbox.isChecked().catch(() => false),
+      });
+    }
+
+    if (rows.length > 0) return { headers, rows };
+  }
+
+  return null;
+}
+
+/** 勾选零费用行；返回实际勾选的行数。 */
+async function checkZeroFeeRows(rows: FeeTableRow[]): Promise<number> {
+  let checked = 0;
+  for (const item of rows) {
+    if (item.checked) {
+      checked += 1;
+      continue;
+    }
+    const box = item.row.locator(".el-checkbox").first();
+    if (await box.count().catch(() => 0)) {
+      await box.click().catch(() => undefined);
+      checked += 1;
+      continue;
+    }
+    const input = item.row.locator("input[type='checkbox']").first();
+    if (await input.count().catch(() => 0)) {
+      await input.check({ force: true }).catch(() => undefined);
+      checked += 1;
+    }
+  }
+  return checked;
+}
+
 /** 勾选弹窗里的「报名」选项；无法确认时返回 false，不提交。 */
 async function ensureRegistrationChecked(dialog: Locator): Promise<boolean> {
   const candidateText = dialog
@@ -287,7 +380,17 @@ async function ensureRegistrationChecked(dialog: Locator): Promise<boolean> {
 }
 
 async function clickDialogSubmit(dialog: Locator): Promise<boolean> {
-  const preferred = ["确认报名", "报名", "提交", "确定", "确认"];
+  const preferred = [
+    "确认报名",
+    "确认响应",
+    "提交报名",
+    "提交响应",
+    "报名",
+    "响应",
+    "提交",
+    "确定",
+    "确认",
+  ];
   const buttons = dialog.locator("button, .el-button, .ant-btn");
   const count = await buttons.count().catch(() => 0);
 
@@ -346,7 +449,7 @@ async function waitForRegistrationResult(
     await page.waitForTimeout(500);
     if (!(await isVisible(dialog))) return true;
     const body = await page.locator("body").innerText().catch(() => "");
-    if (/报名成功|提交成功|操作成功/.test(body)) return true;
+    if (/报名成功|响应成功|提交成功|操作成功/.test(body)) return true;
   }
   return false;
 }
@@ -357,10 +460,13 @@ async function waitForRegistrationResult(
  */
 export async function registerZeroFeeTenders(
   page: Page,
-  options: { dryRun?: boolean } = {},
+  options: { dryRun?: boolean; limit?: number } = {},
 ): Promise<CrccepRegisterResult> {
   const dryRun =
     options.dryRun ?? process.env.CRCCEP_REGISTER_DRY_RUN === "1";
+  const envLimit = Number(process.env.CRCCEP_REGISTER_LIMIT ?? "");
+  const limit =
+    options.limit ?? (Number.isFinite(envLimit) && envLimit > 0 ? envLimit : Infinity);
   const result: CrccepRegisterResult = {
     scanned: 0,
     registered: 0,
@@ -376,6 +482,7 @@ export async function registerZeroFeeTenders(
   const maxRounds = 100;
 
   for (let round = 0; round < maxRounds; round += 1) {
+    if (result.scanned >= limit) break;
     const buttons = page.getByText(REGISTER_BUTTON_PATTERN);
     const count = await buttons.count().catch(() => 0);
     let target: { button: Locator; row: Locator; title: string } | null = null;
@@ -436,6 +543,141 @@ export async function registerZeroFeeTenders(
         message: "点击报名后没有出现费用弹窗",
       });
       console.log(`[crawler:crccep] 跳过（无弹窗）：${target.title}`);
+      continue;
+    }
+
+    const feeTable = await readFeeTable(dialog);
+    if (feeTable) {
+      const rows = feeTable.rows;
+      const unknownRows = rows.filter(
+        (item) => item.fee === null || item.deposit === null,
+      );
+      const blockedRows = rows.filter((item) =>
+        /已报名|已响应|已投标|已中标/.test(item.status),
+      );
+      const zeroRows = rows.filter(
+        (item) =>
+          item.fee === 0 &&
+          item.deposit === 0 &&
+          !/已报名|已响应|已投标|已中标/.test(item.status),
+      );
+      const sample = rows.find(
+        (item) => item.fee !== null || item.deposit !== null,
+      );
+
+      console.log(
+        `[crawler:crccep] 报名弹窗 ${rows.length} 个包件，零费用 ${zeroRows.length} 个`,
+      );
+
+      if (zeroRows.length === 0) {
+        if (unknownRows.length > 0) {
+          result.skippedAmbiguous += 1;
+          result.details.push({
+            title: target.title,
+            bidFee: sample?.fee ?? null,
+            deposit: sample?.deposit ?? null,
+            status: "SKIPPED_AMBIGUOUS",
+            message: "部分包件费用无法确认",
+          });
+          console.log(
+            `[crawler:crccep] 跳过（包件费用无法确认）：${target.title}`,
+          );
+        } else if (blockedRows.length === rows.length) {
+          result.skippedAlready += 1;
+          result.details.push({
+            title: target.title,
+            bidFee: sample?.fee ?? null,
+            deposit: sample?.deposit ?? null,
+            status: "SKIPPED_ALREADY",
+          });
+          console.log(`[crawler:crccep] 跳过（包件已报名/已响应）：${target.title}`);
+        } else {
+          result.skippedFee += 1;
+          result.details.push({
+            title: target.title,
+            bidFee: sample?.fee ?? null,
+            deposit: sample?.deposit ?? null,
+            status: "SKIPPED_FEE",
+          });
+          console.log(
+            `[crawler:crccep] 跳过（非零费用）：${target.title} 标书=${sample?.fee ?? "?"} 保证金=${sample?.deposit ?? "?"}`,
+          );
+        }
+        await closeDialog(page, dialog);
+        continue;
+      }
+
+      if (dryRun) {
+        result.details.push({
+          title: target.title,
+          bidFee: 0,
+          deposit: 0,
+          status: "DRY_RUN",
+        });
+        console.log(
+          `[crawler:crccep] DRY RUN：${target.title} 有 ${zeroRows.length} 个零费用包件，未提交`,
+        );
+        await closeDialog(page, dialog);
+        continue;
+      }
+
+      const checkedCount = await checkZeroFeeRows(zeroRows);
+      if (checkedCount === 0) {
+        result.skippedAmbiguous += 1;
+        result.details.push({
+          title: target.title,
+          bidFee: 0,
+          deposit: 0,
+          status: "SKIPPED_AMBIGUOUS",
+          message: "零费用包件无法勾选",
+        });
+        console.log(`[crawler:crccep] 跳过（零费用包件无法勾选）：${target.title}`);
+        await closeDialog(page, dialog);
+        continue;
+      }
+
+      await page.waitForTimeout(600);
+      const submitted = await clickDialogSubmit(dialog);
+      if (!submitted) {
+        result.failed += 1;
+        result.details.push({
+          title: target.title,
+          bidFee: 0,
+          deposit: 0,
+          status: "FAILED",
+          message: "找不到报名/响应提交按钮",
+        });
+        console.log(
+          `[crawler:crccep] 失败（找不到提交按钮）：${target.title}`,
+        );
+        await closeDialog(page, dialog);
+        continue;
+      }
+
+      const success = await waitForRegistrationResult(page, dialog);
+      if (success) {
+        result.registered += 1;
+        result.details.push({
+          title: target.title,
+          bidFee: 0,
+          deposit: 0,
+          status: "REGISTERED",
+        });
+        console.log(
+          `[crawler:crccep] 报名成功：${target.title}（${checkedCount} 个零费用包件）`,
+        );
+      } else {
+        result.failed += 1;
+        result.details.push({
+          title: target.title,
+          bidFee: 0,
+          deposit: 0,
+          status: "FAILED",
+          message: "提交后未确认成功",
+        });
+        console.log(`[crawler:crccep] 报名结果未确认：${target.title}`);
+        await closeDialog(page, dialog);
+      }
       continue;
     }
 
