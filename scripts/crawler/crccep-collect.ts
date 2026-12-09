@@ -24,6 +24,7 @@ import {
 } from "../../lib/crawler-dedup";
 import { stringifyJson } from "../../lib/json";
 import { safeFileName, writeStorageFile } from "../../lib/storage";
+import { isSupportedDocument } from "../ai/document-text";
 import type { DemoFile } from "../../lib/types";
 import type { CrccepRegisterResult } from "./crccep-register";
 
@@ -665,7 +666,7 @@ async function createOpportunity(params: {
     },
   });
 
-  if (params.files.some((file) => file.name.toLowerCase().endsWith(".pdf"))) {
+  if (params.files.some((file) => isSupportedDocument(file.path))) {
     await enqueueAiParseJobOnce(created.id).catch((error) => {
       console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
     });

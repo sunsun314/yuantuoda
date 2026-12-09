@@ -6,7 +6,7 @@
  *   npm run ai:once          # 处理一个任务后退出
  *
  * 任务来源：爬虫入库后写入 ai_parse_job（PENDING）。
- * 处理流程：取 PDF → 本地提取文本 → DeepSeek 抽取 JSON → 回写 opportunity。
+ * 处理流程：取 PDF/DOCX/XLSX → 本地提取文本 → DeepSeek 抽取 JSON → 回写 opportunity。
  * 未配置 DEEPSEEK_API_KEY 时不会消费任务，任务保持 PENDING。
  */
 import { createHash } from "node:crypto";
@@ -24,7 +24,7 @@ import {
   PROMPT_VERSION,
   SYSTEM_PROMPT,
 } from "../../lib/ai/prompts/document-extract";
-import { extractPdfText } from "./pdf-text";
+import { extractDocumentText, isSupportedDocument } from "./document-text";
 
 const MAX_DOCUMENT_CHARS = 50_000;
 const MAX_ATTEMPTS = 3;
@@ -115,30 +115,64 @@ async function processJob(
   }
 
   const files = readFiles(opportunity.files);
-  const pdf = files.find(
-    (file) => file.type === "TENDER" && file.path.toLowerCase().endsWith(".pdf"),
-  ) ?? files.find((file) => file.path.toLowerCase().endsWith(".pdf"));
+  const supported = files.filter((file) => isSupportedDocument(file.path));
+  const tenderFiles = supported.filter((file) => file.type === "TENDER");
+  const documents = tenderFiles.length > 0 ? tenderFiles : supported;
 
-  if (!pdf) {
+  if (documents.length === 0) {
     await markJob(job.id, {
       status: "SKIPPED",
-      error: "没有可解析的 PDF 文件",
+      error: "没有可解析的 PDF / Word / Excel 文件",
       finishedAt: new Date(),
     });
     return;
   }
 
-  const { text, pages } = await extractPdfText(pdf.path);
-  if (text.trim().length < 80) {
+  const extractedDocuments: Array<{
+    name: string;
+    path: string;
+    text: string;
+    pages: number;
+  }> = [];
+  let pages = 0;
+
+  for (const document of documents) {
+    try {
+      const extracted = await extractDocumentText(document.path);
+      if (extracted.text.trim().length < 20) {
+        console.warn(
+          `[ai:worker] #${job.id} 附件文本过短，跳过：${document.name}`,
+        );
+        continue;
+      }
+      extractedDocuments.push({
+        name: document.name,
+        path: document.path,
+        text: extracted.text,
+        pages: extracted.pages,
+      });
+      pages += extracted.pages;
+    } catch (error) {
+      console.warn(
+        `[ai:worker] #${job.id} 附件提取失败：${document.name}`,
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
+
+  if (extractedDocuments.length === 0) {
     await markJob(job.id, {
       status: "SKIPPED",
-      error: "PDF 无法提取文本（可能是扫描件），需要 OCR",
+      error: "附件无法提取文本（可能是扫描件、旧版 .doc 或不支持的格式）",
       finishedAt: new Date(),
     });
     return;
   }
 
-  const documentText = text.slice(0, MAX_DOCUMENT_CHARS);
+  const documentText = extractedDocuments
+    .map((document) => `## 文件：${document.name}\n${document.text}`)
+    .join("\n\n")
+    .slice(0, MAX_DOCUMENT_CHARS);
   const systemPrompt = await systemPromptWithSkillRules(
     SYSTEM_PROMPT,
     "NOTICE_CLASSIFY",
@@ -203,7 +237,9 @@ async function processJob(
         model: config.model,
         promptVersion: PROMPT_VERSION,
         inputHash,
-        inputRef: `opportunity:${opportunity.id};pdf:${pdf.path};pages:${pages}`,
+        inputRef: `opportunity:${opportunity.id};files:${extractedDocuments
+          .map((document) => document.path)
+          .join(",")};pages:${pages}`,
         outputJson: stringifyJson(extracted),
         confidence: merged.confidence ?? null,
         latencyMs: result.latencyMs,
@@ -220,7 +256,9 @@ async function processJob(
         action: "ai.parse_document",
         bizType: "OPPORTUNITY",
         bizId: opportunity.id,
-        summary: `DeepSeek 解析文档：${pdf.name}`,
+        summary: `DeepSeek 解析文档：${extractedDocuments
+          .map((document) => document.name)
+          .join("、")}`,
         afterJson: stringifyJson({
           model: config.model,
           confidence: merged.confidence,

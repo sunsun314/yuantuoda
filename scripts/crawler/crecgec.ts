@@ -27,6 +27,7 @@ import { stringifyJson } from "../../lib/json";
 import { contentTypeFor, writeStorageFile } from "../../lib/storage";
 import { extractLineItems } from "./extract";
 import { generateItemsPdf } from "./items-pdf";
+import { isSupportedDocument } from "../ai/document-text";
 import type { DemoFile } from "../../lib/types";
 
 const SOURCE = "crecgec";
@@ -503,10 +504,8 @@ async function main(): Promise<void> {
       throw error;
     }
 
-    const hasPdf = files.some((file) =>
-      file.path.toLowerCase().endsWith(".pdf"),
-    );
-    if (files.length > 0 && hasPdf) {
+    const hasParsable = files.some((file) => isSupportedDocument(file.path));
+    if (files.length > 0 && hasParsable) {
       try {
         await enqueueAiParseJobOnce(created.id);
       } catch (error) {

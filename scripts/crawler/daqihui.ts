@@ -29,6 +29,7 @@ import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-ded
 import { classifyNotice } from "../../lib/actions/notice-classify";
 import { screenNotice } from "../../lib/actions/notice-screening";
 import { stringifyJson } from "../../lib/json";
+import { isSupportedDocument } from "../ai/document-text";
 import type {
   Classification,
   DemoFile,
@@ -619,17 +620,15 @@ async function persistNotice(
       },
     });
 
-    const hasPdf = detail.files.some(
-      (file) =>
-        file.name.toLowerCase().endsWith(".pdf") ||
-        file.path.toLowerCase().endsWith(".pdf"),
+    const hasParsable = detail.files.some((file) =>
+      isSupportedDocument(file.path),
     );
-    if (hasPdf) {
+    if (hasParsable) {
       await enqueueAiParseJobOnce(created.id).catch((error) => {
         console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
       });
     } else {
-      // 没有可解析 PDF 时，先按分类规则重新分类，再做 AI 筛选
+      // 没有可解析附件时，先按分类规则重新分类，再做 AI 筛选
       try {
         await classifyNotice({ noticeId: created.id });
         await screenNotice({ noticeId: created.id });

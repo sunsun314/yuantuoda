@@ -928,3 +928,13 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 采购人、项目编号已按真实详情页校正；
 - docx 附件当前不投递 AI 解析任务，仅 PDF 触发；
 - crawl_run id=15 状态 SUCCESS，扫描 4 条，新增 1 条。
+
+## AI 解析：支持 DOCX / XLSX（2026-12-10）
+
+- 新增 `scripts/ai/document-text.ts`，统一提取 PDF / DOCX / XLSX / XLS / TXT / CSV 文本；
+- DOCX 直接解压 `word/document.xml` 提取段落和表格文本；
+- XLSX/XLS 使用 `xlsx` 转为工作表 CSV 文本；
+- AI worker 从“只找 PDF”改为“优先 TENDER 附件中的可解析文档”；
+- 中建云采采购文件为 docx 时也会投递 AI 解析任务；
+- 已用真实柴油询价 docx 验证：解析出柴油、0#、85 吨、交付/验收/付款/联系人等字段，页面需求明细正常展示；
+- 旧版 .doc 和扫描 PDF 仍不支持，会标记 SKIPPED 并提示原因。

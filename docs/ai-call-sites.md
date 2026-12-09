@@ -65,7 +65,7 @@ timeout       默认 180s（调用方可传 timeoutMs）
 | 取任务 | `worker.ts:229` `claimJob()`：`PENDING → RUNNING`，`attempts+1`，条件更新防并发 |
 | 主循环 | `worker.ts:249` `main()`：5 秒轮询、`--once`、SIGINT 优雅退出 |
 | 单任务处理 | `worker.ts:94` `processJob()` |
-| PDF 取文 | `scripts/ai/pdf-text.ts:35` `extractPdfText()` |
+| 附件取文 | `scripts/ai/document-text.ts` `extractDocumentText()`（PDF/DOCX/XLSX/XLS/TXT/CSV） |
 | 模型调用 | `worker.ts:135` |
 | 结果解析 | `scripts/ai/extract-document.ts:38` `parseExtraction()` |
 | 回写 | `opportunity.parsed_json / ai_missing / parse_confidence / parse_model / parsed_at` |
@@ -73,7 +73,7 @@ timeout       默认 180s（调用方可传 timeoutMs）
 | 操作日志 | `operation_log.action = ai.parse_document` |
 | 提示词版本 | `document-extract-v1`（`lib/ai/prompts/document-extract/index.ts:9`） |
 | 重试 | `attempts < 3` 回 `PENDING`，否则 `FAILED`（`worker.ts:281`） |
-| 跳过条件 | 无 PDF、PDF 抽不出文本（<80 字符，疑似扫描件）→ `SKIPPED` |
+| 跳过条件 | 无可解析附件、附件抽不出文本、旧版 .doc、扫描件 → `SKIPPED` |
 
 输入限制：文档文本截断 5 万字符（`worker.ts:27` `MAX_DOCUMENT_CHARS`）。
 
