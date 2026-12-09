@@ -332,5 +332,7 @@ storage/crccep/<externalId>/
 | `CRCCEP_MANUAL_LOGIN=1` | 无头模式下也等待人工验证 |
 | `CRCCEP_MANAGE_URL` | 覆盖登录后入口地址 |
 | `CRCCEP_REGISTER_DRY_RUN=1` | 只检查零费用标书，不提交报名 |
+| `CRCCEP_REGISTER_TARGET=标题片段` | 只处理匹配的标书，用于单条全流程测试 |
+| `CRCCEP_REGISTER_LIMIT=1` | 限制单轮扫描条数，调试用 |
 | `CRAWLER_BROWSER=chromium` | 强制使用 Playwright Chromium |
 | `CRAWLER_BROWSER=chrome` | 强制使用系统 Chrome |

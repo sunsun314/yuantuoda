@@ -177,11 +177,18 @@ function externalIdFromUrl(url: string, title: string): string {
 
 function textAfterLabel(body: string, labels: string[]): string | null {
   for (const label of labels) {
-    const pattern = new RegExp(`${label}\\s*[：:]\\s*([^\\n\\r]{1,120})`);
+    const pattern = new RegExp(
+      `${label}\\s*[：:]?\\s*([^\\n\\r]{1,120})`,
+    );
     const match = body.match(pattern);
     if (match?.[1]?.trim()) return match[1].trim();
   }
   return null;
+}
+
+function projectCodeFromTitle(title: string): string | null {
+  const match = title.match(/^([A-Za-z0-9][A-Za-z0-9._\-()（）]{2,})\s+/);
+  return match?.[1] ?? null;
 }
 
 function filenameFromDisposition(value: string): string | null {
@@ -552,8 +559,15 @@ async function collectDetail(
   body: string;
   files: DemoFile[];
 }> {
-  const body = await detailPage.locator("body").innerText().catch(() => "");
-  // 详情是在当前页切换视图，列表里的 h1 仍然在 DOM 中；不能用 h1，
+  // 详情是在当前页切换视图，body 里还包含隐藏的列表；只取详情容器。
+  const detailScope = detailPage
+    .locator(".bid-detail-main, .bid-detail-data-content")
+    .first();
+  const body =
+    (await detailScope.count().catch(() => 0)) > 0
+      ? await detailScope.innerText().catch(() => "")
+      : await detailPage.locator("body").innerText().catch(() => "");
+  // 不能用 h1，隐藏列表里还有卡片标题；
   // 否则会取到列表第一张卡片的标题。以详情头部标题为准，兜底用行标题。
   const heading = await detailPage
     .locator(".bid-detail-header .el-tooltip.item")
@@ -587,8 +601,19 @@ async function createOpportunity(params: {
   });
   if (duplicate.duplicate) return null;
 
-  const purchaser = textAfterLabel(params.body, ["采购人", "招标人", "采购单位"]);
-  const projectCode = textAfterLabel(params.body, ["项目编号", "招标编号", "采购编号"]);
+  const purchaser = textAfterLabel(params.body, [
+    "采购组织单位",
+    "采购人",
+    "招标人",
+    "采购单位",
+  ]);
+  const projectCode =
+    textAfterLabel(params.body, [
+      "项目编号",
+      "招标编号",
+      "采购编号",
+      "项目编码",
+    ]) ?? projectCodeFromTitle(params.title);
   const missing = ["品类", "规格要求", "数量", "验收方式", "付款方式"];
   const parsed = {
     classification: "UNKNOWN",

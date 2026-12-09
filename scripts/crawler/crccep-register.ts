@@ -464,6 +464,7 @@ export async function registerZeroFeeTenders(
 ): Promise<CrccepRegisterResult> {
   const dryRun =
     options.dryRun ?? process.env.CRCCEP_REGISTER_DRY_RUN === "1";
+  const targetKeyword = (process.env.CRCCEP_REGISTER_TARGET ?? "").replace(/\s+/g, "");
   const envLimit = Number(process.env.CRCCEP_REGISTER_LIMIT ?? "");
   const limit =
     options.limit ?? (Number.isFinite(envLimit) && envLimit > 0 ? envLimit : Infinity);
@@ -494,6 +495,10 @@ export async function registerZeroFeeTenders(
       const row = await findRowRoot(button);
       const title = await rowTitle(row);
       if (processed.has(title)) continue;
+      if (targetKeyword && !title.replace(/\s+/g, "").includes(targetKeyword)) {
+        processed.add(title);
+        continue;
+      }
       target = { button, row, title };
       break;
     }
