@@ -99,7 +99,27 @@ async function findRowRoot(button: Locator): Promise<Locator> {
     if (await node.count().catch(() => 0)) return node;
   }
 
-  return button.locator("xpath=ancestor::*[3]");
+  // 没有标准行容器时，向上找最近的、包含标题文本的祖先，避免爬到 body/html
+  // 后把多个标书当成同一行。
+  for (let level = 1; level <= 8; level += 1) {
+    const node = button.locator(`xpath=ancestor::*[${level}]`);
+    if (!(await node.count().catch(() => 0))) break;
+    const text = await node.innerText().catch(() => "");
+    const lines = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const hasTitle = lines.some(
+      (line) =>
+        line.length >= 2 &&
+        !/^(报名|立即报名|已报名|查看详情|进行中|快速询价|询比采购)$/u.test(
+          line,
+        ),
+    );
+    if (hasTitle) return node;
+  }
+
+  return button.locator("xpath=ancestor::*[2]");
 }
 
 async function rowTitle(row: Locator): Promise<string> {

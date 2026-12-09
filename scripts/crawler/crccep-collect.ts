@@ -1,0 +1,754 @@
+/**
+ * 中建云采：已报名标书的详情采集。
+ *
+ * 触发条件：
+ * - 本轮自动报名成功（REGISTERED）的标书；
+ * - 报名后列表行按钮变为「查看」；
+ * - 点击查看进入详情页，找到「采购文件」附件列表；
+ * - 下载附件并保存到 storage/crccep/<externalId>/。
+ *
+ * 只采集本轮报名成功的标书；劳务、租赁、非零费用、无弹窗的标书不会进入这里。
+ */
+import { createHash } from "node:crypto";
+import { readFile, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import type { BrowserContext, Locator, Page } from "@playwright/test";
+
+import { prisma } from "../../lib/db";
+import {
+  enqueueAiParseJobOnce,
+  findCrawlDuplicate,
+  normalizeCrawlTitle,
+} from "../../lib/crawler-dedup";
+import { stringifyJson } from "../../lib/json";
+import { safeFileName, writeStorageFile } from "../../lib/storage";
+import type { DemoFile } from "../../lib/types";
+import type { CrccepRegisterResult } from "./crccep-register";
+
+const SOURCE = "crccep";
+const VIEW_PATTERN = /^(查看|查看详情)$/;
+
+const FILE_EXTENSION_PATTERN =
+  /\.(pdf|docx?|xlsx?|zip|rar|7z)(?:$|[?#])/i;
+const DOWNLOAD_HINT_PATTERN = /下载|附件|采购文件|招标文件|询价文件/;
+const DOWNLOAD_URL_PATTERN = /download|attach|file|fujian|oss/i;
+
+export interface CrccepCollectItem {
+  noticeId: string;
+  externalId: string;
+  title: string;
+  sourceUrl: string;
+}
+
+export interface CrccepCollectDetail {
+  title: string;
+  status:
+    | "COLLECTED"
+    | "SKIPPED_DUPLICATE"
+    | "SKIPPED_NO_FILES"
+    | "SKIPPED_UNREGISTERED"
+    | "FAILED";
+  files: number;
+  message?: string;
+}
+
+export interface CrccepCollectResult {
+  scanned: number;
+  collected: number;
+  skippedDuplicate: number;
+  skippedNoFiles: number;
+  skippedUnregistered: number;
+  failed: number;
+  items: CrccepCollectItem[];
+  details: CrccepCollectDetail[];
+}
+
+async function isVisible(locator: Locator): Promise<boolean> {
+  return locator.isVisible().catch(() => false);
+}
+
+function titleMatches(actual: string, expected: string[]): boolean {
+  const normalizedActual = normalizeCrawlTitle(actual);
+  if (!normalizedActual) return false;
+  return expected.some((title) => {
+    const normalizedExpected = normalizeCrawlTitle(title);
+    if (!normalizedExpected) return false;
+    return (
+      normalizedActual === normalizedExpected ||
+      (normalizedExpected.length >= 12 &&
+        normalizedActual.includes(normalizedExpected)) ||
+      (normalizedActual.length >= 12 &&
+        normalizedExpected.includes(normalizedActual))
+    );
+  });
+}
+
+async function findRowRoot(button: Locator): Promise<Locator> {
+  for (const tag of ["tr", "li"]) {
+    const node = button.locator(`xpath=ancestor::${tag}[1]`);
+    if (await node.count().catch(() => 0)) return node;
+  }
+  for (const className of [
+    "el-table__row",
+    "ant-table-row",
+    "el-card",
+    "ant-card",
+    "list-item",
+    "card",
+    "item",
+  ]) {
+    const node = button.locator(
+      `xpath=ancestor::*[contains(@class,'${className}')][1]`,
+    );
+    if (await node.count().catch(() => 0)) return node;
+  }
+
+  // 没有标准行容器时，向上找最近的、包含标题文本的祖先，避免爬到 body/html
+  // 后把多个标书当成同一行。
+  for (let level = 1; level <= 8; level += 1) {
+    const node = button.locator(`xpath=ancestor::*[${level}]`);
+    if (!(await node.count().catch(() => 0))) break;
+    const text = await node.innerText().catch(() => "");
+    const lines = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const hasTitle = lines.some(
+      (line) =>
+        line.length >= 2 &&
+        !/^(报名|立即报名|已报名|查看|查看详情|进行中|快速询价|询比采购)$/u.test(
+          line,
+        ),
+    );
+    if (hasTitle) return node;
+  }
+
+  return button.locator("xpath=ancestor::*[2]");
+}
+
+async function rowTitle(row: Locator): Promise<string> {
+  const text = await row.innerText().catch(() => "");
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const candidate = lines.find(
+    (line) =>
+      line.length >= 8 &&
+      !/^(报名|立即报名|已报名|查看|查看详情|进行中|快速询价|询比采购)$/u.test(
+        line,
+      ),
+  );
+  return (candidate ?? lines[0] ?? "(未识别标题)").slice(0, 160);
+}
+
+function externalIdFromUrl(url: string, title: string): string {
+  const keys = ["id", "noticeId", "projectId", "tenderId", "bidId", "purchaseId"];
+  const queryCandidates: string[] = [];
+
+  if (url.includes("?")) {
+    queryCandidates.push(url.slice(url.indexOf("?") + 1).split("#")[0]);
+  }
+  const hashIndex = url.indexOf("#");
+  if (hashIndex >= 0) {
+    const hash = url.slice(hashIndex);
+    const question = hash.indexOf("?");
+    if (question >= 0) queryCandidates.push(hash.slice(question + 1));
+  }
+
+  for (const query of queryCandidates) {
+    const params = new URLSearchParams(query);
+    for (const key of keys) {
+      const value = params.get(key)?.trim();
+      if (value) return value;
+    }
+  }
+
+  const numeric = url.match(/\/(\d{5,})(?:[/?#]|$)/);
+  if (numeric?.[1]) return numeric[1];
+
+  return `crccep-${createHash("sha1")
+    .update(title || url)
+    .digest("hex")
+    .slice(0, 16)}`;
+}
+
+function textAfterLabel(body: string, labels: string[]): string | null {
+  for (const label of labels) {
+    const pattern = new RegExp(`${label}\\s*[：:]\\s*([^\\n\\r]{1,120})`);
+    const match = body.match(pattern);
+    if (match?.[1]?.trim()) return match[1].trim();
+  }
+  return null;
+}
+
+function filenameFromDisposition(value: string): string | null {
+  if (!value) return null;
+  const utf8 = value.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (utf8) {
+    try {
+      return decodeURIComponent(utf8);
+    } catch {
+      return utf8;
+    }
+  }
+  const plain = value.match(/filename="?([^";]+)"?/i)?.[1];
+  return plain?.trim() || null;
+}
+
+function filenameFromUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    const name = decodeURIComponent(parsed.pathname.split("/").pop() || "");
+    return name || null;
+  } catch {
+    return null;
+  }
+}
+
+function isFileLike(href: string, text: string): boolean {
+  return (
+    FILE_EXTENSION_PATTERN.test(href) ||
+    DOWNLOAD_URL_PATTERN.test(href) ||
+    DOWNLOAD_HINT_PATTERN.test(text)
+  );
+}
+
+async function waitForDetailLoad(page: Page): Promise<void> {
+  await page.waitForLoadState("domcontentloaded").catch(() => undefined);
+  await page.waitForTimeout(3_000);
+}
+
+async function openDetail(
+  context: BrowserContext,
+  listPage: Page,
+  view: Locator,
+): Promise<{ page: Page; close: () => Promise<void> }> {
+  const href = await view
+    .evaluate((element) => {
+      const anchor = element.closest("a");
+      return anchor instanceof HTMLAnchorElement ? anchor.href : "";
+    })
+    .catch(() => "");
+
+  if (href && /^https?:/i.test(href)) {
+    const detailPage = await context.newPage();
+    await detailPage.goto(href, {
+      waitUntil: "domcontentloaded",
+      timeout: 60_000,
+    });
+    await waitForDetailLoad(detailPage);
+    return {
+      page: detailPage,
+      close: async () => {
+        await detailPage.close().catch(() => undefined);
+      },
+    };
+  }
+
+  const beforeUrl = listPage.url();
+  const pagesBefore = new Set(context.pages());
+  await view.click();
+  await listPage.waitForTimeout(3_000);
+
+  const newPage = context.pages().find((item) => !pagesBefore.has(item));
+  if (newPage) {
+    await waitForDetailLoad(newPage);
+    return {
+      page: newPage,
+      close: async () => {
+        await newPage.close().catch(() => undefined);
+      },
+    };
+  }
+
+  if (listPage.url() !== beforeUrl) {
+    return {
+      page: listPage,
+      close: async () => {
+        await listPage
+          .goBack({ waitUntil: "domcontentloaded", timeout: 60_000 })
+          .catch(() => undefined);
+        await waitForDetailLoad(listPage);
+      },
+    };
+  }
+
+  // 详情可能是当前页弹窗/抽屉。
+  return {
+    page: listPage,
+    close: async () => {
+      await listPage.keyboard.press("Escape").catch(() => undefined);
+      await listPage.waitForTimeout(500);
+    },
+  };
+}
+
+/** 找到「采购文件」附件区域；找不到时返回 null，避免误下载其它文件。 */
+async function findPurchaseFileScope(page: Page): Promise<Locator | null> {
+  let label = page.getByText("采购文件", { exact: false }).first();
+  if (await label.count().catch(() => 0)) {
+    if (await isVisible(label)) {
+      // 如果文字本身就在附件链接里，不要点击，避免提前触发下载。
+      const insideLink = await label
+        .evaluate((element) => Boolean(element.closest("a[href]")))
+        .catch(() => false);
+      if (!insideLink) {
+        await label.click({ timeout: 5_000 }).catch(() => undefined);
+        await page.waitForTimeout(1_500);
+        label = page.getByText("采购文件", { exact: false }).first();
+      }
+    }
+  }
+
+  if (await label.count().catch(() => 0)) {
+    for (let level = 1; level <= 10; level += 1) {
+      const node = label.locator(`xpath=ancestor::*[${level}]`);
+      if (!(await node.count().catch(() => 0))) break;
+      const controls = node.locator("a[href], button, .el-button, .ant-btn");
+      if (await controls.count().catch(() => 0)) {
+        const text = await node.innerText().catch(() => "");
+        if (text.length < 30_000) return node;
+      }
+    }
+  }
+
+  return null;
+}
+
+async function downloadByRequest(
+  context: BrowserContext,
+  page: Page,
+  url: string,
+  text: string,
+  externalId: string,
+  index: number,
+): Promise<DemoFile | null> {
+  try {
+    const response = await context.request.get(url, {
+      timeout: 60_000,
+      headers: { Referer: page.url() },
+    });
+    if (!response.ok()) {
+      console.warn(
+        `[crawler:${SOURCE}] 附件下载失败 HTTP ${response.status()}：${url}`,
+      );
+      return null;
+    }
+
+    const contentType = response.headers()["content-type"] ?? "";
+    const buffer = Buffer.from(await response.body());
+    if (buffer.length === 0) return null;
+
+    if (
+      contentType.includes("text/html") &&
+      buffer.slice(0, 200).toString("utf8").trimStart().startsWith("<")
+    ) {
+      return null;
+    }
+
+    const name =
+      filenameFromDisposition(
+        response.headers()["content-disposition"] ?? "",
+      ) ||
+      text ||
+      filenameFromUrl(url) ||
+      `采购文件-${index + 1}`;
+    const safe = safeFileName(name, `crccep-${index + 1}`);
+    const stored = await writeStorageFile(
+      `crccep/${externalId}/${index + 1}-${safe}`,
+      buffer,
+      {
+        contentType: contentType || undefined,
+        upsert: true,
+      },
+    );
+    return {
+      name,
+      type: "TENDER",
+      path: stored.url,
+      size: stored.size,
+    };
+  } catch (error) {
+    console.warn(
+      `[crawler:${SOURCE}] 附件保存失败：${url}`,
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  }
+}
+
+async function downloadByClick(
+  page: Page,
+  button: Locator,
+  text: string,
+  externalId: string,
+  index: number,
+): Promise<DemoFile | null> {
+  const tempPath = path.join(
+    tmpdir(),
+    `crccep-${externalId}-${Date.now()}-${index}`,
+  );
+  try {
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 20_000 }),
+      button.click(),
+    ]);
+    await download.saveAs(tempPath);
+    const buffer = await readFile(tempPath);
+    if (buffer.length === 0) return null;
+
+    const name = download.suggestedFilename() || text || `采购文件-${index + 1}`;
+    const safe = safeFileName(name, `crccep-${index + 1}`);
+    const stored = await writeStorageFile(
+      `crccep/${externalId}/${index + 1}-${safe}`,
+      buffer,
+      { upsert: true },
+    );
+    return {
+      name,
+      type: "TENDER",
+      path: stored.url,
+      size: stored.size,
+    };
+  } catch (error) {
+    console.warn(
+      `[crawler:${SOURCE}] 点击下载失败：${text || button}`,
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  } finally {
+    await unlink(tempPath).catch(() => undefined);
+  }
+}
+
+async function downloadAttachments(
+  context: BrowserContext,
+  detailPage: Page,
+  externalId: string,
+): Promise<DemoFile[]> {
+  const scope = await findPurchaseFileScope(detailPage);
+  if (!scope) {
+    console.warn(`[crawler:${SOURCE}] 详情页没有找到「采购文件」区域`);
+    return [];
+  }
+  const files: DemoFile[] = [];
+  const seen = new Set<string>();
+
+  const anchors = scope.locator("a[href]");
+  const anchorCount = await anchors.count().catch(() => 0);
+  for (let index = 0; index < anchorCount; index += 1) {
+    const anchor = anchors.nth(index);
+    if (!(await isVisible(anchor))) continue;
+    const href = await anchor.getAttribute("href");
+    if (!href || href.startsWith("#") || href.startsWith("javascript:")) {
+      continue;
+    }
+    const text = (await anchor.innerText().catch(() => "")).trim();
+    if (!isFileLike(href, text)) continue;
+
+    let url: string;
+    try {
+      url = new URL(href, detailPage.url()).toString();
+    } catch {
+      continue;
+    }
+    if (seen.has(url)) continue;
+    seen.add(url);
+
+    const file = await downloadByRequest(
+      context,
+      detailPage,
+      url,
+      text,
+      externalId,
+      files.length,
+    );
+    if (file) files.push(file);
+  }
+
+  const buttons = scope.locator("button, .el-button, .ant-btn");
+  const buttonCount = await buttons.count().catch(() => 0);
+  for (let index = 0; index < buttonCount; index += 1) {
+    const button = buttons.nth(index);
+    if (!(await isVisible(button))) continue;
+    const text = (await button.innerText().catch(() => "")).trim();
+    if (!DOWNLOAD_HINT_PATTERN.test(text)) continue;
+    if (seen.has(`button:${text}:${index}`)) continue;
+    seen.add(`button:${text}:${index}`);
+
+    const file = await downloadByClick(
+      detailPage,
+      button,
+      text,
+      externalId,
+      files.length,
+    );
+    if (file) files.push(file);
+  }
+
+  return files;
+}
+
+async function collectDetail(
+  context: BrowserContext,
+  detailPage: Page,
+  fallbackTitle: string,
+): Promise<{
+  title: string;
+  detailUrl: string;
+  externalId: string;
+  body: string;
+  files: DemoFile[];
+}> {
+  const body = await detailPage.locator("body").innerText().catch(() => "");
+  const heading = await detailPage
+    .locator("h1")
+    .first()
+    .innerText()
+    .catch(() => "");
+  const title = (heading || fallbackTitle).trim().slice(0, 500);
+  const detailUrl = detailPage.url();
+  const externalId = externalIdFromUrl(detailUrl, title);
+  const files = await downloadAttachments(context, detailPage, externalId);
+  return { title, detailUrl, externalId, body, files };
+}
+
+async function createOpportunity(params: {
+  title: string;
+  detailUrl: string;
+  externalId: string;
+  body: string;
+  files: DemoFile[];
+}): Promise<number | null> {
+  const duplicate = await findCrawlDuplicate({
+    source: SOURCE,
+    externalId: params.externalId,
+    sourceUrl: params.detailUrl,
+    title: params.title,
+  });
+  if (duplicate.duplicate) return null;
+
+  const purchaser = textAfterLabel(params.body, ["采购人", "招标人", "采购单位"]);
+  const projectCode = textAfterLabel(params.body, ["项目编号", "招标编号", "采购编号"]);
+  const missing = ["品类", "规格要求", "数量", "验收方式", "付款方式"];
+  const parsed = {
+    classification: "UNKNOWN",
+    classificationReason: "中建云采已报名标书，采购文件已下载，字段待 AI 或人工确认",
+    confidence: 0.3,
+    model: "crccep-scraper",
+    parsedAt: new Date().toISOString(),
+    fields: {
+      product: params.title,
+      unit: "批",
+      quantity: 1,
+      specification: null,
+      delivery: null,
+      acceptance: null,
+      payment: null,
+    },
+    missing,
+    requirements: [],
+    notice: { status: "NEW" },
+  };
+
+  const created = await prisma.opportunity.create({
+    data: {
+      title: params.title,
+      projectCode,
+      source: SOURCE,
+      sourceUrl: params.detailUrl,
+      externalId: params.externalId,
+      purchaser,
+      regionCode: null,
+      budgetAmount: null,
+      publishAt: null,
+      signupDeadline: null,
+      bidDeadline: null,
+      openAt: null,
+      depositRequired: null,
+      caRequired: null,
+      categoryCode: null,
+      isCore: false,
+      stage: "NEW",
+      files: stringifyJson(params.files),
+      rawText: params.body.slice(0, 50_000),
+      parsedJson: stringifyJson(parsed),
+      parsedAt: new Date(),
+      parseModel: "crccep-scraper",
+      parseConfidence: 0.3,
+      aiMissing: stringifyJson(missing),
+      bidFiles: "[]",
+    },
+  });
+
+  if (params.files.some((file) => file.name.toLowerCase().endsWith(".pdf"))) {
+    await enqueueAiParseJobOnce(created.id).catch((error) => {
+      console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
+    });
+  }
+
+  return created.id;
+}
+
+/**
+ * 只处理本轮报名成功、且列表按钮已变成「查看」的标书。
+ */
+export async function collectRegisteredTenders(
+  context: BrowserContext,
+  listPage: Page,
+  registration: CrccepRegisterResult,
+): Promise<CrccepCollectResult> {
+  const result: CrccepCollectResult = {
+    scanned: 0,
+    collected: 0,
+    skippedDuplicate: 0,
+    skippedNoFiles: 0,
+    skippedUnregistered: 0,
+    failed: 0,
+    items: [],
+    details: [],
+  };
+
+  const registeredTitles = registration.details
+    .filter((item) => item.status === "REGISTERED")
+    .map((item) => item.title);
+
+  if (registeredTitles.length === 0) {
+    console.log(`[crawler:${SOURCE}] 本轮没有报名成功的标书，跳过详情采集`);
+    return result;
+  }
+
+  const processed = new Set<string>();
+  const maxRounds = 100;
+
+  for (let round = 0; round < maxRounds; round += 1) {
+    const views = listPage.getByText(VIEW_PATTERN);
+    const count = await views.count().catch(() => 0);
+    let target: { view: Locator; row: Locator; title: string } | null = null;
+
+    for (let index = 0; index < count; index += 1) {
+      const view = views.nth(index);
+      if (!(await isVisible(view))) continue;
+      const row = await findRowRoot(view);
+      const title = await rowTitle(row);
+      if (processed.has(normalizeCrawlTitle(title))) continue;
+      target = { view, row, title };
+      break;
+    }
+
+    if (!target) break;
+    const key = normalizeCrawlTitle(target.title);
+    processed.add(key);
+    result.scanned += 1;
+    console.log(`[crawler:${SOURCE}] 处理查看：${target.title}`);
+
+    if (!titleMatches(target.title, registeredTitles)) {
+      result.skippedUnregistered += 1;
+      result.details.push({
+        title: target.title,
+        status: "SKIPPED_UNREGISTERED",
+        files: 0,
+        message: "不是本轮报名成功的标书，跳过采集",
+      });
+      continue;
+    }
+
+    const href = await target.view
+      .evaluate((element) => {
+        const anchor = element.closest("a");
+        return anchor instanceof HTMLAnchorElement ? anchor.href : "";
+      })
+      .catch(() => "");
+
+    const preDuplicate = await findCrawlDuplicate({
+      source: SOURCE,
+      sourceUrl: href || null,
+      title: target.title,
+    });
+    if (preDuplicate.duplicate) {
+      result.skippedDuplicate += 1;
+      result.details.push({
+        title: target.title,
+        status: "SKIPPED_DUPLICATE",
+        files: 0,
+        message: `已存在（${preDuplicate.matchBy}）`,
+      });
+      continue;
+    }
+
+    let detail: Awaited<ReturnType<typeof openDetail>> | null = null;
+    try {
+      detail = await openDetail(context, listPage, target.view);
+      const collected = await collectDetail(
+        context,
+        detail.page,
+        target.title,
+      );
+
+      if (collected.files.length === 0) {
+        result.skippedNoFiles += 1;
+        result.details.push({
+          title: collected.title,
+          status: "SKIPPED_NO_FILES",
+          files: 0,
+          message: "详情页没有找到可下载的采购文件",
+        });
+        console.log(
+          `[crawler:${SOURCE}] 跳过（没有采购文件）：${collected.title}`,
+        );
+        continue;
+      }
+
+      const noticeId = await createOpportunity(collected);
+      if (noticeId === null) {
+        result.skippedDuplicate += 1;
+        result.details.push({
+          title: collected.title,
+          status: "SKIPPED_DUPLICATE",
+          files: collected.files.length,
+          message: "入库时发现重复",
+        });
+        continue;
+      }
+
+      result.collected += 1;
+      result.items.push({
+        noticeId: noticeId.toString(),
+        externalId: collected.externalId,
+        title: collected.title,
+        sourceUrl: collected.detailUrl,
+      });
+      result.details.push({
+        title: collected.title,
+        status: "COLLECTED",
+        files: collected.files.length,
+      });
+      console.log(
+        `[crawler:${SOURCE}] 采集成功：${collected.title}（附件 ${collected.files.length} 个）`,
+      );
+    } catch (error) {
+      result.failed += 1;
+      const message = error instanceof Error ? error.message : String(error);
+      result.details.push({
+        title: target.title,
+        status: "FAILED",
+        files: 0,
+        message,
+      });
+      console.log(`[crawler:${SOURCE}] 采集失败：${target.title} ${message}`);
+    } finally {
+      if (detail) await detail.close();
+    }
+  }
+
+  console.log(
+    `[crawler:${SOURCE}] 详情采集 ${result.scanned} 条：成功 ${result.collected}，` +
+      `重复 ${result.skippedDuplicate}，无附件 ${result.skippedNoFiles}，` +
+      `非本轮报名 ${result.skippedUnregistered}，失败 ${result.failed}`,
+  );
+
+  return result;
+}

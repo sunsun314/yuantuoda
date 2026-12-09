@@ -285,7 +285,10 @@ async function checkOnlyRegisterable(
  * 应用列表筛选：进行中 + 快速询价/询比采购 + 仅显示可报名的。
  * 返回实际尝试的设置，便于写入日志。
  */
-export async function applyCrccepFilters(page: Page): Promise<{
+export async function applyCrccepFilters(
+  page: Page,
+  options: { onlyRegisterable?: boolean } = {},
+): Promise<{
   status: string;
   methods: string[];
   onlyRegisterable: boolean;
@@ -303,8 +306,11 @@ export async function applyCrccepFilters(page: Page): Promise<{
   await selectProcurementMethods(page, root);
   await page.waitForTimeout(500);
 
-  await checkOnlyRegisterable(page, root);
-  await page.waitForTimeout(500);
+  const onlyRegisterable = options.onlyRegisterable !== false;
+  if (onlyRegisterable) {
+    await checkOnlyRegisterable(page, root);
+    await page.waitForTimeout(500);
+  }
 
   for (const button of CRCCEP_FILTERS.searchButtons) {
     if (await clickVisibleText(root ?? page, button, true)) {
@@ -316,12 +322,13 @@ export async function applyCrccepFilters(page: Page): Promise<{
 
   console.log(
     `[crawler:crccep] 已应用筛选：${CRCCEP_FILTERS.status} / ` +
-      `${CRCCEP_FILTERS.methods.join(" + ")} / ${CRCCEP_FILTERS.onlyRegisterable}`,
+      `${CRCCEP_FILTERS.methods.join(" + ")}` +
+      (onlyRegisterable ? ` / ${CRCCEP_FILTERS.onlyRegisterable}` : ""),
   );
 
   return {
     status: CRCCEP_FILTERS.status,
     methods: [...CRCCEP_FILTERS.methods],
-    onlyRegisterable: true,
+    onlyRegisterable,
   };
 }
