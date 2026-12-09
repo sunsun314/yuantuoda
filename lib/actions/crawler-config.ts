@@ -72,7 +72,7 @@ function computeNextRun(
 
 function defaultsFor(source: string) {
   const loginMode: CrawlerLoginMode =
-    source === "crccep" ? "PUBLIC" : source === "crecgec" ? "SESSION" : "PASSWORD";
+    source === "crecgec" ? "SESSION" : "PASSWORD";
   return {
     source,
     baseUrl: CRAWLER_DEFAULT_BASE_URLS[source] ?? "",
@@ -126,6 +126,21 @@ export async function getCrawlerConfig(
       row = await prisma.crawlerConfig.create({ data: defaultsFor(source) });
     }
 
+    // 中建云采已从公开接口改为账号密码登录，旧配置自动升级。
+    if (
+      source === "crccep" &&
+      (row.loginMode === "PUBLIC" || row.baseUrl?.includes("www.crccep.cn"))
+    ) {
+      row = await prisma.crawlerConfig.update({
+        where: { id: row.id },
+        data: {
+          loginMode: "PASSWORD",
+          baseUrl: CRAWLER_DEFAULT_BASE_URLS[source] ?? "https://bid.crccep.cn/",
+          updatedAt: new Date(),
+        },
+      });
+    }
+
     const latest = await prisma.crawlRun.findFirst({
       where: { source },
       orderBy: [{ startedAt: "desc" }, { id: "desc" }],
@@ -158,6 +173,9 @@ export async function saveCrawlerConfig(
 
   const loginMode = normalizeLoginMode(input.loginMode);
   if (!loginMode) return invalid("登录方式不合法");
+  if (source === "crccep" && loginMode !== "PASSWORD") {
+    return invalid("中建云采已改为账号密码登录，请选择「账号密码」");
+  }
 
   const intervalMinutes = Math.trunc(Number(input.intervalMinutes));
   if (!Number.isFinite(intervalMinutes) || intervalMinutes < 5 || intervalMinutes > 1440) {

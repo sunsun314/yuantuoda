@@ -816,3 +816,14 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 服务器只安装 Playwright Chromium / Headless Shell 也能运行，不再强制要求 Google Chrome；
 - 支持 `CRAWLER_BROWSER=chromium|chrome` 强制选择浏览器；
 - 三个爬虫的后续迭代统一以服务器可运行为验收标准。
+
+## 中建云采：登录态采集框架（2026-12-10）
+
+- 停用 `www.crccep.cn` 公开接口采集，改为登录 `bid.crccep.cn` 后进入 `ManageInfo`；
+- 新增 `scripts/crawler/crccep-auth.ts`：账号密码从 `crawler_config` 读取，身份固定选择「客户及供应商」（`gys`）并校验；
+- 登录态保存到 `.data/crccep-state.json`，失效自动重登；
+- 新增 `npm run crawler:crccep-login`，支持 `CRCCEP_HEADLESS=0` 人工完成滑块验证；
+- `scripts/crawler/crccep.ts` 改为登录框架：复用会话、校验入口、保存管理页调试快照、写 `crawl_run`；
+- 列表/详情/附件/入库留待下一轮接入，当前运行状态为 `PARTIAL`；
+- 爬虫配置页中建云采只允许「账号密码」，并展示身份固定说明；旧 PUBLIC 配置自动升级；
+- 默认平台地址改为 `https://bid.crccep.cn/`。

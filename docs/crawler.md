@@ -102,41 +102,147 @@ scp .data/crecgec-state.json user@server:/opt/bidops/.data/
 
 ---
 
-# 中建云采（crccep）招标公告采集
+# 中建云采（crccep）登录态采集
 
 ## 说明
 
-- 目标站点：`https://www.crccep.cn/`
-- 列表与详情均为公开接口，**无需登录**
-- 每轮默认最多入库 **3 条**新公告，并把公告正文渲染成 PDF 存入 `storage/crccep/`
-- 写入 `opportunity` 的 `source = crccep`，同时记录一轮 `crawl_run`
+- 目标站点：`https://bid.crccep.cn/`
+- 登录入口：
 
-## 运行
+```text
+https://bid.crccep.cn/#/manageInfo/ManageInfo
+```
+
+- 登录会跳转到中国铁建 SSO：
+
+```text
+https://sso.crcc.cn/login
+```
+
+- 登录方式：账号 + 密码；
+- 身份选项固定选择：
+
+```text
+客户及供应商
+```
+
+对应登录页内部值 `gys`，脚本会校验，不会误选中国铁建、分供商、合作方等身份。
+
+> 当前状态：登录会话框架已完成；列表、详情、附件、入库待下一轮接入。
+
+## 1. 配置账号密码
+
+进入：
+
+```text
+管理智能仓 → 爬虫管理 → 中建云采
+```
+
+填写：
+
+- 登录方式：账号密码；
+- 账号；
+- 密码；
+- 平台地址：`https://bid.crccep.cn/`。
+
+旧配置如果是「公开接口」，打开配置时会自动升级为「账号密码」。
+
+## 2. 首次登录
+
+```bash
+npm run crawler:crccep-login
+```
+
+如果登录触发滑块/拼图：
+
+```bash
+CRCCEP_HEADLESS=0 npm run crawler:crccep-login
+```
+
+在打开的浏览器中手动完成安全验证，脚本会自动保存会话：
+
+```text
+.data/crccep-state.json
+```
+
+服务器无法人工操作时，可以在本机完成登录后上传：
+
+```bash
+scp .data/crccep-state.json root@ECS_IP:/opt/bidops/.data/
+```
+
+## 3. 运行采集框架
 
 ```bash
 npm run crawler:crccep
 ```
 
-可选环境变量：
+当前会：
 
-```bash
-CRCcEP_LIMIT=3                 # 每轮最多入库条数
-CRCcEP_PAGE_SIZE=20            # 列表每页条数
-CRCcEP_DAYS=30                 # 只取最近 N 天
-CRCcEP_SUBTYPES=MAT,EQU,SRV,CON # 品类：物资/设备/服务/工程
+1. 读取 `crawler_config` 中的账号密码；
+2. 优先复用 `.data/crccep-state.json`；
+3. 会话失效时自动使用账号密码登录；
+4. 登录后进入 ManageInfo 页面；
+5. 校验没有被重定向回 SSO；
+6. 保存页面调试快照到：
+
+```text
+.data/crawler-debug/crccep-<runId>.html
+.data/crawler-debug/crccep-<runId>.png
 ```
 
-## 接口
+7. 写入一轮 `crawl_run`，状态为 `PARTIAL`，提示「登录成功，列表解析尚未接入」。
 
-- 列表：`POST https://www.crccep.cn/crcc-purportal-manage/portal/specialtopic/findNoticesBynotices`
-  - `noticeType: "1,2"`、`sourcingModeID: "ZBCG"` 表示招标公告
-- 详情：`GET .../portal/specialtopic/findNoticesDetails?id=<公告ID>&columnId=BiddingAnnouncement`
+## 4. 安全验证
 
-## 边界
+脚本不绕过滑块或拼图验证：
 
-- 当前只采**招标公告**，不采竞谈、询价、中标公示；
-- 公告附件需要注册/登录后下载，采集器不代为登录，改为把公告正文生成 PDF 作为招标文件；
-- 接口不返回预算和地区，列表/详情显示 `—`；
-- 入库后会投递 `ai_parse_job`，可运行 `npm run ai:once` 让 AI 补全品类、规格和缺失项；
-- 爬虫记录页的来源筛选已同时支持「中建云采」和「中国中铁采购电子商务平台」。
+- 无头模式遇到验证会失败，并提示使用人工登录；
+- 有头模式会等待最多 5 分钟，完成后自动继续；
+- 登录态保存在 `.data/crccep-state.json`，后续复用。
 
+## 5. 服务器运行
+
+```bash
+cd /opt/bidops
+npm run crawler:crccep-login
+npm run crawler:crccep
+```
+
+也可以直接在「爬虫管理 → 中建云采」点「立即采集」。
+
+服务器需要：
+
+```bash
+npx playwright install chromium chromium-headless-shell
+```
+
+如果服务器装了 Google Chrome，会优先使用；没有则自动回退 Playwright Chromium。
+
+## 6. 下一轮接入
+
+代码位置：
+
+```text
+scripts/crawler/crccep.ts
+```
+
+待接入：
+
+- ManageInfo 页面/接口的公告列表解析；
+- 公告类型、时间范围、分页；
+- 详情字段解析；
+- 附件下载；
+- 去重入库；
+- AI 解析任务投递；
+- `crawl_run.items` 明细。
+
+## 7. 环境变量
+
+| 变量 | 说明 |
+|---|---|
+| `CRCCEP_HEADLESS=0` | 有头运行，用于人工安全验证 |
+| `CRCCEP_MANUAL_LOGIN=1` | 无头模式下也等待人工验证 |
+| `CRCCEP_MANAGE_URL` | 覆盖登录后入口地址 |
+| `CRAWLER_BROWSER=chromium` | 强制使用 Playwright Chromium |
+| `CRAWLER_BROWSER=chrome` | 强制使用系统 Chrome |

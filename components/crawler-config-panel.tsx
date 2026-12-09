@@ -135,6 +135,11 @@ export function CrawlerConfigPanel({
     setError(null);
   };
 
+  const loginModeOptions =
+    source === "crccep"
+      ? LOGIN_MODE_OPTIONS.filter((item) => item.value === "PASSWORD")
+      : LOGIN_MODE_OPTIONS;
+
   const handleSave = async () => {
     if (!user || !form) return;
     const intervalMinutes = Number(form.intervalMinutes);
@@ -234,13 +239,19 @@ export function CrawlerConfigPanel({
                   update("loginMode", event.target.value as CrawlerLoginMode)
                 }
               >
-                {LOGIN_MODE_OPTIONS.map((item) => (
+                {loginModeOptions.map((item) => (
                   <option key={item.value} value={item.value}>
                     {item.label}
                   </option>
                 ))}
               </select>
             </Field>
+
+            {source === "crccep" ? (
+              <div className="rounded-md border border-brand/20 bg-brand-soft/40 px-3 py-2 text-[12px] leading-5 text-ink-muted">
+                登录身份固定为「客户及供应商」，脚本会自动选择并校验，不会使用中国铁建、分供商等身份。
+              </div>
+            ) : null}
 
             <div className="grid grid-cols-2 gap-4">
               <Field
