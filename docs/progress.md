@@ -808,3 +808,11 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 线上 `.env` 自动备份到 `/opt/bidops-backups`，原子替换并保持 600 权限；
 - 支持 `--dry-run`、`--no-restart`、`--test-api`、自定义目录/用户/服务；
 - 新增 `docs/sync-deepseek-key.md` 使用说明。
+
+## 爬虫服务器兼容：浏览器自动回退（2026-12-10）
+
+- 新增 `scripts/crawler/browser.ts`：优先系统 Chrome，缺失时自动回退 Playwright Chromium；
+- `crecgec`、`crecgec-login`、`crecgec-backfill`、`crccep`、`items-pdf` 统一改用该启动器；
+- 服务器只安装 Playwright Chromium / Headless Shell 也能运行，不再强制要求 Google Chrome；
+- 支持 `CRAWLER_BROWSER=chromium|chrome` 强制选择浏览器；
+- 三个爬虫的后续迭代统一以服务器可运行为验收标准。

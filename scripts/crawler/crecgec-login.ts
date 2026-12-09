@@ -10,7 +10,7 @@
  */
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { chromium } from "@playwright/test";
+import { launchCrawlerPersistentContext } from "./browser";
 
 const STATE_PATH = path.join(process.cwd(), ".data", "crecgec-state.json");
 const LOGIN_URL = "https://passport.crecgec.com/login";
@@ -25,11 +25,10 @@ async function main(): Promise<void> {
 
   await mkdir(path.dirname(STATE_PATH), { recursive: true });
 
-  const context = await chromium.launchPersistentContext(
+  const context = await launchCrawlerPersistentContext(
     path.join(process.cwd(), ".data", "crecgec-profile"),
     {
       headless: false,
-      channel: "chrome",
       viewport: { width: 1440, height: 900 },
       locale: "zh-CN",
       args: ["--disable-blink-features=AutomationControlled"],

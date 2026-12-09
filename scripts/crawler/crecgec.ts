@@ -15,7 +15,9 @@
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
+
+import { launchCrawlerBrowser } from "./browser";
 
 import { prisma } from "../../lib/db";
 import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
@@ -286,9 +288,8 @@ async function main(): Promise<void> {
   }
 
   try {
-    browser = await chromium.launch({
+    browser = await launchCrawlerBrowser({
       headless: process.env.CRECGEC_HEADLESS === "1",
-      channel: "chrome",
       args: ["--disable-blink-features=AutomationControlled"],
     });
     context = await browser.newContext({

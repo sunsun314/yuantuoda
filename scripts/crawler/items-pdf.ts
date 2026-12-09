@@ -1,4 +1,4 @@
-import { chromium } from "@playwright/test";
+import { launchCrawlerBrowser } from "./browser";
 
 import { writeStorageFile } from "../../lib/storage";
 import type { DemoFile } from "../../lib/types";
@@ -95,7 +95,7 @@ export async function generateItemsPdf(params: {
   const filename = `${safeId}-标的明细.pdf`;
   const generatedAt = new Date();
 
-  const browser = await chromium.launch({ headless: true, channel: "chrome" });
+  const browser = await launchCrawlerBrowser({ headless: true });
   try {
     const page = await browser.newPage();
     await page.setContent(

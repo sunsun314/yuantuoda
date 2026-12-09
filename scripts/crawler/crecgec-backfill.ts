@@ -6,7 +6,7 @@
  *
  * 一次性脚本：npm run crawler:backfill
  */
-import { chromium } from "@playwright/test";
+import { launchCrawlerBrowser } from "./browser";
 
 import { prisma } from "../../lib/db";
 import { stringifyJson } from "../../lib/json";
@@ -25,9 +25,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  const browser = await chromium.launch({
+  const browser = await launchCrawlerBrowser({
     headless: false,
-    channel: "chrome",
     args: ["--disable-blink-features=AutomationControlled"],
   });
   const context = await browser.newContext({

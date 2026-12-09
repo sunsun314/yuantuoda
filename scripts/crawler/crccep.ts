@@ -14,7 +14,9 @@
  *   CRCcEP_DAYS        只取最近 N 天，默认 30
  *   CRCcEP_SUBTYPES    品类，默认 MAT,EQU,SRV,CON
  */
-import { chromium, type Browser } from "@playwright/test";
+import type { Browser } from "@playwright/test";
+
+import { launchCrawlerBrowser } from "./browser";
 
 import { prisma } from "../../lib/db";
 import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
@@ -263,7 +265,7 @@ async function main(): Promise<void> {
       return;
     }
 
-    browser = await chromium.launch({ channel: "chrome", headless: true });
+    browser = await launchCrawlerBrowser({ headless: true });
     const createdItems: Array<{
       noticeId: string;
       externalId: string;

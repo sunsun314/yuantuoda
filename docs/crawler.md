@@ -1,5 +1,11 @@
 # 中铁鲁班（crecgec）后台采集
 
+> 服务器运行标准：爬虫不再强制依赖本机 Google Chrome。  
+> 未安装 Chrome 时自动回退到 Playwright 自带的 Chromium。  
+> 可用 `CRAWLER_BROWSER=chromium` 强制使用自带 Chromium，或 `CRAWLER_BROWSER=chrome` 强制使用系统 Chrome。  
+> 服务器至少需要安装 `chromium` 与 `chromium-headless-shell`。
+
+
 ## 说明
 
 - 目标站点：`https://www.crecgec.com/` / 电子采购门户 `https://eproport.crecgec.com/`
