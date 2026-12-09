@@ -128,7 +128,7 @@ https://sso.crcc.cn/login
 
 对应登录页内部值 `gys`，脚本会校验，不会误选中国铁建、分供商、合作方等身份。
 
-> 当前状态：登录会话、入口页和列表筛选已完成；列表数据解析、详情、附件、入库待下一轮接入。
+> 当前状态：登录会话、入口页、列表筛选、零费用自动报名已完成；列表数据解析、详情、附件、入库待下一轮接入。
 
 ## 1. 配置账号密码
 
@@ -200,7 +200,31 @@ npm run crawler:crccep
 .data/crawler-debug/crccep-<runId>-*.png
 ```
 
-8. 写入一轮 `crawl_run`，状态为 `PARTIAL`，提示「筛选已应用，列表解析尚未接入」。
+8. 逐个处理列表中的「报名」按钮：
+
+```text
+点击报名
+  → 有弹窗？没有则跳过，不采集
+  → 读取标书费用、保证金
+  → 任一金额无法确认？跳过，不采集
+  → 任一金额不为 0？跳过，不采集
+  → 两者都为 0：勾选报名选项，点击底部提交
+```
+
+9. 写入一轮 `crawl_run`，状态为 `PARTIAL`，错误信息包含筛选和报名统计。
+
+### 零费用报名安全规则
+
+- 只对「标书费用 = 0」且「保证金 = 0」的标书提交报名；
+- 金额缺失、识别失败、页面没有弹窗，一律不报名；
+- 默认真实提交；调试时可只检查不提交：
+
+```bash
+CRCCEP_REGISTER_DRY_RUN=1 npm run crawler:crccep
+```
+
+- 报名成功后，后续数据采集只处理状态为 `REGISTERED` 的标书；
+- 非零费用、无弹窗、金额无法确认的标书不进入数据采集。
 
 ## 4. 安全验证
 
@@ -253,5 +277,6 @@ scripts/crawler/crccep.ts
 | `CRCCEP_HEADLESS=0` | 有头运行，用于人工安全验证 |
 | `CRCCEP_MANUAL_LOGIN=1` | 无头模式下也等待人工验证 |
 | `CRCCEP_MANAGE_URL` | 覆盖登录后入口地址 |
+| `CRCCEP_REGISTER_DRY_RUN=1` | 只检查零费用标书，不提交报名 |
 | `CRAWLER_BROWSER=chromium` | 强制使用 Playwright Chromium |
 | `CRAWLER_BROWSER=chrome` | 强制使用系统 Chrome |

@@ -7,6 +7,7 @@
  * - 登录身份固定为「客户及供应商」，不会选择中国铁建/分供商等身份；
  * - 本轮完成登录、会话复用、入口页验证、列表筛选与调试快照；
  * - 筛选：进行中 + 快速询价/询比采购 + 仅显示可报名的；
+ * - 零费用报名：标书费用和保证金都为 0 时自动勾选并提交报名；
  * - 列表、详情、附件、入库在后续迭代中接入（代码中已留出位置）。
  *
  * 运行：
@@ -19,6 +20,7 @@
  * 可选环境变量：
  *   CRCCEP_HEADLESS=0        有头运行（人工验证码）
  *   CRCCEP_MANUAL_LOGIN=1    无头模式下也等待人工验证
+ *   CRCCEP_REGISTER_DRY_RUN=1 只检查零费用标书，不提交报名
  *   CRAWLER_BROWSER=chromium 强制使用 Playwright Chromium
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -29,6 +31,7 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { prisma } from "../../lib/db";
 import { launchCrawlerBrowser } from "./browser";
 import { applyCrccepFilters } from "./crccep-filters";
+import { registerZeroFeeTenders, type CrccepRegisterResult } from "./crccep-register";
 import {
   CRCCEP_MANAGE_URL,
   ensureCrccepSession,
@@ -69,12 +72,23 @@ async function saveDebugPage(
  * 3. 分页 + 去重；
  * 4. 返回候选公告。
  */
-async function collectCandidates(page: Page): Promise<CrccepCandidate[]> {
+async function collectCandidates(
+  page: Page,
+  registration: CrccepRegisterResult,
+): Promise<CrccepCandidate[]> {
   const title = await page.title().catch(() => "");
   const url = page.url();
   console.log(`[crawler:${SOURCE}] 登录后页面：${title || "(无标题)"} ${url}`);
 
-  // 框架阶段：暂不解析具体公告，先保证服务器能完成登录并进入管理页。
+  const collectable = registration.details.filter(
+    (item) => item.status === "REGISTERED",
+  );
+  console.log(
+    `[crawler:${SOURCE}] 可进入数据采集的标书：${collectable.length} 条`,
+  );
+
+  // TODO 下一轮迭代：只采集 collectable 中已报名成功的标书；
+  // 非零费用、无弹窗、费用无法确认的标书一律不采集。
   return [];
 }
 
@@ -155,7 +169,10 @@ async function main(): Promise<void> {
     const filters = await applyCrccepFilters(page);
     await saveDebugPage(page, run.id, "after-filters");
 
-    const candidates = await collectCandidates(page);
+    const registration = await registerZeroFeeTenders(page);
+    await saveDebugPage(page, run.id, "after-register");
+
+    const candidates = await collectCandidates(page, registration);
 
     if (candidates.length === 0) {
       await markRun(run.id, {
@@ -165,10 +182,12 @@ async function main(): Promise<void> {
         errorMessage:
           `筛选已应用：${filters.status} / ${filters.methods.join(" + ")} / ` +
           `${filters.onlyRegisterable ? "仅显示可报名的" : "未限制"}；` +
-          "列表解析尚未接入",
+          `报名扫描 ${registration.scanned} 条，成功 ${registration.registered}，` +
+          `非零费用 ${registration.skippedFee}，无弹窗 ${registration.skippedNoModal}，` +
+          `无法确认 ${registration.skippedAmbiguous}；列表解析尚未接入`,
       });
       console.log(
-        `[crawler:${SOURCE}] 登录和筛选成功；列表解析待接入，本轮不写入标讯`,
+        `[crawler:${SOURCE}] 登录、筛选、报名检查完成；列表解析待接入，本轮不写入标讯`,
       );
       return;
     }
