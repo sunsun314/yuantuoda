@@ -304,7 +304,8 @@ storage/crccep/<externalId>/
 - 关闭详情要点击「返回列表」，不是关闭弹窗；
 - 采购文件在 `.file-box` 中，每个附件是一个 `.file-preview-group`；
 - 文件名本身没有 `href`，右侧 `.file-preview-icon` 才触发下载；
-- 采集时点击下载图标并使用 Playwright `download` 事件保存文件。
+- 采集时点击下载图标并使用 Playwright `download` 事件保存文件；
+- 页面预览通过 `/preview/<storage-key>`：DOCX 转 HTML、XLSX/XLS 转 HTML 表格、PDF 直接打开。
 
 ### 附件识别
 

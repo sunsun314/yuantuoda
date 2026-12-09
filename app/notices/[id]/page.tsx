@@ -73,7 +73,13 @@ export default async function NoticeDetailPage({
   }
 
   const parsed = notice.parsedJson;
-  const pdf = notice.files.find((file) => file.type === "TENDER") ?? notice.files[0];
+  const tenderFile =
+    notice.files.find((file) => file.type === "TENDER") ?? notice.files[0];
+  const previewSrc = tenderFile
+    ? tenderFile.path.startsWith("/files/")
+      ? `/preview/${tenderFile.path.slice("/files/".length)}`
+      : tenderFile.path
+    : null;
   const confidencePct = Math.round(parsed.confidence * 100);
 
   return (
@@ -169,29 +175,39 @@ export default async function NoticeDetailPage({
           <div className="flex h-12 items-center justify-between gap-3 border-b border-line px-4">
             <div className="flex min-w-0 items-center gap-2">
               <h2 className="text-[14px] font-semibold text-ink">招标文件</h2>
-              {pdf ? (
+              {tenderFile ? (
                 <span className="truncate text-[12px] text-ink-muted">
-                  {pdf.name} · {fileSizeLabel(pdf.size)}
+                  {tenderFile.name} · {fileSizeLabel(tenderFile.size)}
                 </span>
               ) : (
                 <span className="text-[12px] text-ink-faint">未附带</span>
               )}
             </div>
-            {pdf ? (
-              <a
-                href={pdf.path}
-                target="_blank"
-                rel="noreferrer"
-                className="shrink-0 text-[12px] text-brand hover:text-brand-dark"
-              >
-                新窗口打开
-              </a>
+            {tenderFile ? (
+              <div className="flex shrink-0 items-center gap-3 text-[12px]">
+                <a
+                  href={previewSrc ?? tenderFile.path}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-brand hover:text-brand-dark"
+                >
+                  新窗口预览
+                </a>
+                <a
+                  href={tenderFile.path}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-ink-muted hover:text-brand"
+                >
+                  下载
+                </a>
+              </div>
             ) : null}
           </div>
 
-          {pdf ? (
+          {tenderFile && previewSrc ? (
             <iframe
-              src={pdf.path}
+              src={previewSrc}
               title={`${notice.externalId} 招标文件`}
               className="h-[720px] w-full bg-surface"
             />
@@ -199,7 +215,7 @@ export default async function NoticeDetailPage({
             <div className="h-[720px]">
               <EmptyState
                 title="暂无招标文件预览"
-                description="该条为演示背景数据，未附带 PDF 文件；解析结果仍可查看。"
+                description="该条未附带 PDF / Word / Excel 文件；解析结果仍可查看。"
                 action={
                   <Link href="/notices" className={buttonClass({ variant: "secondary" })}>
                     返回 AI 标讯列表

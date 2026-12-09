@@ -39,6 +39,12 @@ interface OpportunityBrief {
   bidPrice: number | null;
 }
 
+function previewHref(filePath: string): string {
+  return filePath.startsWith("/files/")
+    ? `/preview/${filePath.slice("/files/".length)}`
+    : filePath;
+}
+
 const FILE_TYPE_LABEL: Record<string, string> = {
   TENDER: "招标文件",
   QUOTE: "报价文件",
@@ -283,7 +289,7 @@ export default function DocumentsPage() {
           <FileIcon />
           <div className="min-w-0">
             <a
-              href={file.path}
+              href={previewHref(file.path)}
               target="_blank"
               rel="noopener noreferrer"
               className="block truncate text-[13px] font-medium text-brand hover:underline"
@@ -320,14 +326,24 @@ export default function DocumentsPage() {
       align: "right",
       width: "w-24",
       render: (file) => (
-        <a
-          href={file.path}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={buttonClass({ variant: "secondary", size: "sm" })}
-        >
-          打开
-        </a>
+        <div className="flex items-center justify-end gap-1.5">
+          <a
+            href={previewHref(file.path)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonClass({ variant: "secondary", size: "sm" })}
+          >
+            预览
+          </a>
+          <a
+            href={file.path}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonClass({ variant: "ghost", size: "sm" })}
+          >
+            下载
+          </a>
+        </div>
       ),
     },
   ];
@@ -569,7 +585,7 @@ export default function DocumentsPage() {
 
           <p className="mt-3 text-[12px] leading-5 text-ink-muted">
             文件保存在团队共享存储 <span className="tabular-nums text-ink">storage/</span>，
-            点击文件名或「打开」在新窗口预览；正式版支持在线签章与版本留痕。
+            点击文件名或「预览」可在线查看；Word/Excel 会转换为网页预览，PDF 直接打开；「下载」保存原文件。
           </p>
 
         </section>
