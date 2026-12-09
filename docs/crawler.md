@@ -128,7 +128,7 @@ https://sso.crcc.cn/login
 
 对应登录页内部值 `gys`，脚本会校验，不会误选中国铁建、分供商、合作方等身份。
 
-> 当前状态：登录会话框架已完成；列表、详情、附件、入库待下一轮接入。
+> 当前状态：登录会话、入口页和列表筛选已完成；列表数据解析、详情、附件、入库待下一轮接入。
 
 ## 1. 配置账号密码
 
@@ -184,14 +184,23 @@ npm run crawler:crccep
 3. 会话失效时自动使用账号密码登录；
 4. 登录后进入 ManageInfo 页面；
 5. 校验没有被重定向回 SSO；
-6. 保存页面调试快照到：
+6. 应用列表筛选：
 
 ```text
-.data/crawler-debug/crccep-<runId>.html
-.data/crawler-debug/crccep-<runId>.png
+状态：进行中
+采购方式：快速询价 + 询比采购
+仅显示可报名的：勾选
 ```
 
-7. 写入一轮 `crawl_run`，状态为 `PARTIAL`，提示「登录成功，列表解析尚未接入」。
+7. 保存筛选前/后的页面调试快照到：
+
+```text
+.data/crawler-debug/crccep-<runId>-before-filters.html
+.data/crawler-debug/crccep-<runId>-after-filters.html
+.data/crawler-debug/crccep-<runId>-*.png
+```
+
+8. 写入一轮 `crawl_run`，状态为 `PARTIAL`，提示「筛选已应用，列表解析尚未接入」。
 
 ## 4. 安全验证
 

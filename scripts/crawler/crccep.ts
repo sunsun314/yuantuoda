@@ -5,7 +5,8 @@
  * - 原公开接口采集已停用；
  * - 改为账号密码登录 → 进入 ManageInfo 管理页 → 后续从登录后的页面/接口采集；
  * - 登录身份固定为「客户及供应商」，不会选择中国铁建/分供商等身份；
- * - 本轮只完成登录、会话复用、入口页验证与调试快照；
+ * - 本轮完成登录、会话复用、入口页验证、列表筛选与调试快照；
+ * - 筛选：进行中 + 快速询价/询比采购 + 仅显示可报名的；
  * - 列表、详情、附件、入库在后续迭代中接入（代码中已留出位置）。
  *
  * 运行：
@@ -27,6 +28,7 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 
 import { prisma } from "../../lib/db";
 import { launchCrawlerBrowser } from "./browser";
+import { applyCrccepFilters } from "./crccep-filters";
 import {
   CRCCEP_MANAGE_URL,
   ensureCrccepSession,
@@ -42,10 +44,14 @@ interface CrccepCandidate {
   sourceUrl: string;
 }
 
-async function saveDebugPage(page: Page, runId: number): Promise<void> {
+async function saveDebugPage(
+  page: Page,
+  runId: number,
+  suffix = "manage",
+): Promise<void> {
   try {
     await mkdir(DEBUG_DIR, { recursive: true });
-    const base = path.join(DEBUG_DIR, `crccep-${runId}`);
+    const base = path.join(DEBUG_DIR, `crccep-${runId}-${suffix}`);
     await writeFile(`${base}.html`, await page.content(), "utf8");
     await page.screenshot({ path: `${base}.png`, fullPage: true });
     console.log(`[crawler:${SOURCE}] 调试快照：${base}.html / ${base}.png`);
@@ -110,6 +116,7 @@ async function main(): Promise<void> {
 
   let browser: Browser | null = null;
   let context: BrowserContext | null = null;
+  let page: Page | null = null;
 
   try {
     const config = await loadCrccepConfig();
@@ -133,7 +140,7 @@ async function main(): Promise<void> {
 
     context = await ensureCrccepSession(browser, config, { manual });
 
-    const page = await context.newPage();
+    page = await context.newPage();
     await page.goto(CRCCEP_MANAGE_URL, {
       waitUntil: "domcontentloaded",
       timeout: 60_000,
@@ -144,7 +151,10 @@ async function main(): Promise<void> {
       throw new Error("登录后仍被重定向到 SSO 登录页，请重新登录");
     }
 
-    await saveDebugPage(page, run.id);
+    await saveDebugPage(page, run.id, "before-filters");
+    const filters = await applyCrccepFilters(page);
+    await saveDebugPage(page, run.id, "after-filters");
+
     const candidates = await collectCandidates(page);
 
     if (candidates.length === 0) {
@@ -153,10 +163,12 @@ async function main(): Promise<void> {
         scannedCount: 0,
         newCount: 0,
         errorMessage:
-          "登录成功，列表解析尚未接入；已保存管理页调试快照，等待下一步开发",
+          `筛选已应用：${filters.status} / ${filters.methods.join(" + ")} / ` +
+          `${filters.onlyRegisterable ? "仅显示可报名的" : "未限制"}；` +
+          "列表解析尚未接入",
       });
       console.log(
-        `[crawler:${SOURCE}] 登录成功；列表解析待接入，本轮不写入标讯`,
+        `[crawler:${SOURCE}] 登录和筛选成功；列表解析待接入，本轮不写入标讯`,
       );
       return;
     }
@@ -179,6 +191,7 @@ async function main(): Promise<void> {
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (page) await saveDebugPage(page, run.id, "failed");
     await markRun(run.id, {
       status: "FAILED",
       errorMessage: message.slice(0, 500),
