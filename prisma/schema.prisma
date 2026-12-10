@@ -419,23 +419,31 @@ model SkillPackage {
 // ============================================================
 
 model Company {
-  id           Int      @id @default(autoincrement())
-  name         String   @db.Text
-  shortName    String?  @map("short_name") @db.Text
-  creditCode   String?  @unique @map("credit_code") @db.VarChar(64)
-  legalPerson  String?  @map("legal_person") @db.Text
-  address      String?  @db.Text
-  contactName  String?  @map("contact_name") @db.Text
-  contactPhone String?  @map("contact_phone") @db.Text
+  id                  Int      @id @default(autoincrement())
+  name                String   @db.Text
+  shortName           String?  @map("short_name") @db.Text
+  creditCode          String?  @unique @map("credit_code") @db.VarChar(64)
+  legalPerson         String?  @map("legal_person") @db.Text
+  address             String?  @db.Text
+  contactName         String?  @map("contact_name") @db.Text
+  contactPhone        String?  @map("contact_phone") @db.Text
   /// 公司公章图片存储键（storage/company-seal/...）
-  sealPath     String?  @map("seal_path") @db.Text
-  sealName     String?  @map("seal_name") @db.Text
-  sealSize     Int?     @map("seal_size")
+  sealPath            String?  @map("seal_path") @db.Text
+  sealName            String?  @map("seal_name") @db.Text
+  sealSize            Int?     @map("seal_size")
+  /// 营业执照图片（storage/company-license/...）
+  businessLicensePath String?  @map("business_license_path") @db.Text
+  businessLicenseName String?  @map("business_license_name") @db.Text
+  businessLicenseSize Int?     @map("business_license_size")
+  /// 公司银行账户图片（storage/company-bank-account/...）
+  bankAccountPath     String?  @map("bank_account_path") @db.Text
+  bankAccountName     String?  @map("bank_account_name") @db.Text
+  bankAccountSize     Int?     @map("bank_account_size")
   /// ACTIVE / INACTIVE
-  status       String   @default("ACTIVE")
-  remark       String?  @db.Text
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at")
+  status              String   @default("ACTIVE")
+  remark              String?  @db.Text
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at")
 
   documentOpportunities Opportunity[]
 

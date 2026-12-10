@@ -1296,6 +1296,16 @@ export interface CompanyItem {
   sealUrl: string | null;
   sealName: string | null;
   sealSize: number | null;
+  /** 营业执照图片 */
+  businessLicensePath: string | null;
+  businessLicenseUrl: string | null;
+  businessLicenseName: string | null;
+  businessLicenseSize: number | null;
+  /** 公司银行账户图片 */
+  bankAccountPath: string | null;
+  bankAccountUrl: string | null;
+  bankAccountName: string | null;
+  bankAccountSize: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1323,6 +1333,14 @@ export interface CreateCompanyInput {
   sealPath?: string | null;
   sealName?: string | null;
   sealSize?: number | null;
+  /** 营业执照图片 */
+  businessLicensePath?: string | null;
+  businessLicenseName?: string | null;
+  businessLicenseSize?: number | null;
+  /** 公司银行账户图片 */
+  bankAccountPath?: string | null;
+  bankAccountName?: string | null;
+  bankAccountSize?: number | null;
 }
 
 export interface UpdateCompanyInput extends CreateCompanyInput {

@@ -23,6 +23,34 @@ function isManagerRole(role: string): boolean {
   return role === "MANAGER" || role === "ADMIN";
 }
 
+function CompanyImageThumb({
+  label,
+  url,
+}: {
+  label: string;
+  url: string | null;
+}) {
+  return (
+    <div className="min-w-0">
+      <div className="text-[10px] leading-4 text-ink-faint">{label}</div>
+      {url ? (
+        <a href={url} target="_blank" rel="noreferrer" title={`查看${label}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={url}
+            alt={label}
+            className="mt-1 h-12 w-full rounded border border-line bg-white object-contain"
+          />
+        </a>
+      ) : (
+        <div className="mt-1 flex h-12 items-center justify-center rounded border border-dashed border-line text-[10px] text-ink-faint">
+          未上传
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function CompanyQualificationsPage() {
   const { show } = useToast();
   const [currentUser, setCurrentUser] = useState<DemoUser | null | undefined>(undefined);
@@ -304,6 +332,17 @@ export default function CompanyQualificationsPage() {
                     </div>
                   </dl>
                 </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line pt-2.5">
+                <CompanyImageThumb
+                  label="营业执照"
+                  url={company.businessLicenseUrl}
+                />
+                <CompanyImageThumb
+                  label="公司银行账户"
+                  url={company.bankAccountUrl}
+                />
               </div>
 
               <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5">

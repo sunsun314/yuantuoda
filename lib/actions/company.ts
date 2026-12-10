@@ -48,6 +48,18 @@ function mapCompany(row: Company): CompanyItem {
     sealUrl: row.sealPath ? storageUrl(row.sealPath) : null,
     sealName: row.sealName,
     sealSize: row.sealSize,
+    businessLicensePath: row.businessLicensePath,
+    businessLicenseUrl: row.businessLicensePath
+      ? storageUrl(row.businessLicensePath)
+      : null,
+    businessLicenseName: row.businessLicenseName,
+    businessLicenseSize: row.businessLicenseSize,
+    bankAccountPath: row.bankAccountPath,
+    bankAccountUrl: row.bankAccountPath
+      ? storageUrl(row.bankAccountPath)
+      : null,
+    bankAccountName: row.bankAccountName,
+    bankAccountSize: row.bankAccountSize,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -65,6 +77,8 @@ function snapshot(row: Company) {
     contactPhone: row.contactPhone,
     status: row.status,
     sealPath: row.sealPath,
+    businessLicensePath: row.businessLicensePath,
+    bankAccountPath: row.bankAccountPath,
   };
 }
 
@@ -90,6 +104,51 @@ interface NormalizedCompany {
   sealPath: string | null;
   sealName: string | null;
   sealSize: number | null;
+  businessLicensePath: string | null;
+  businessLicenseName: string | null;
+  businessLicenseSize: number | null;
+  bankAccountPath: string | null;
+  bankAccountName: string | null;
+  bankAccountSize: number | null;
+}
+
+interface NormalizedCompanyImage {
+  path: string | null;
+  name: string | null;
+  size: number | null;
+}
+
+function normalizeCompanyImage(
+  pathValue: unknown,
+  nameValue: unknown,
+  sizeValue: unknown,
+  prefix: string,
+  label: string,
+): { ok: true; data: NormalizedCompanyImage } | { ok: false; error: string } {
+  const rawPath = text(pathValue);
+  if (rawPath) {
+    if (!new RegExp(`^(${prefix}|demo)/`).test(rawPath)) {
+      return { ok: false, error: `${label}文件路径不合法` };
+    }
+    try {
+      normalizeStorageKey(rawPath);
+    } catch {
+      return { ok: false, error: `${label}文件路径不合法` };
+    }
+  }
+
+  const rawSize = Number(sizeValue);
+  return {
+    ok: true,
+    data: {
+      path: rawPath || null,
+      name: rawPath ? optionalText(nameValue, 200) : null,
+      size:
+        rawPath && Number.isFinite(rawSize) && rawSize > 0
+          ? Math.trunc(rawSize)
+          : null,
+    },
+  };
 }
 
 function normalizeCompany(input: {
@@ -105,6 +164,12 @@ function normalizeCompany(input: {
   sealPath?: unknown;
   sealName?: unknown;
   sealSize?: unknown;
+  businessLicensePath?: unknown;
+  businessLicenseName?: unknown;
+  businessLicenseSize?: unknown;
+  bankAccountPath?: unknown;
+  bankAccountName?: unknown;
+  bankAccountSize?: unknown;
 }): { ok: true; data: NormalizedCompany } | { ok: false; error: string } {
   const name = text(input.name);
   if (!name) return { ok: false, error: "请填写公司名称" };
@@ -115,22 +180,32 @@ function normalizeCompany(input: {
     ? (rawStatus as CompanyStatus)
     : "ACTIVE";
 
-  const rawSealPath = text(input.sealPath);
-  if (rawSealPath) {
-    if (!/^(company-seal|demo)\//.test(rawSealPath)) {
-      return { ok: false, error: "公章文件路径不合法" };
-    }
-    try {
-      normalizeStorageKey(rawSealPath);
-    } catch {
-      return { ok: false, error: "公章文件路径不合法" };
-    }
-  }
-  const sealSizeRaw = Number(input.sealSize);
-  const sealSize =
-    rawSealPath && Number.isFinite(sealSizeRaw) && sealSizeRaw > 0
-      ? Math.trunc(sealSizeRaw)
-      : null;
+  const seal = normalizeCompanyImage(
+    input.sealPath,
+    input.sealName,
+    input.sealSize,
+    "company-seal",
+    "公章",
+  );
+  if (!seal.ok) return seal;
+
+  const businessLicense = normalizeCompanyImage(
+    input.businessLicensePath,
+    input.businessLicenseName,
+    input.businessLicenseSize,
+    "company-license",
+    "营业执照",
+  );
+  if (!businessLicense.ok) return businessLicense;
+
+  const bankAccount = normalizeCompanyImage(
+    input.bankAccountPath,
+    input.bankAccountName,
+    input.bankAccountSize,
+    "company-bank-account",
+    "公司银行账户",
+  );
+  if (!bankAccount.ok) return bankAccount;
 
   return {
     ok: true,
@@ -144,9 +219,15 @@ function normalizeCompany(input: {
       contactPhone: optionalText(input.contactPhone, 40),
       status,
       remark: optionalText(input.remark, 500),
-      sealPath: rawSealPath || null,
-      sealName: rawSealPath ? optionalText(input.sealName, 200) : null,
-      sealSize,
+      sealPath: seal.data.path,
+      sealName: seal.data.name,
+      sealSize: seal.data.size,
+      businessLicensePath: businessLicense.data.path,
+      businessLicenseName: businessLicense.data.name,
+      businessLicenseSize: businessLicense.data.size,
+      bankAccountPath: bankAccount.data.path,
+      bankAccountName: bankAccount.data.name,
+      bankAccountSize: bankAccount.data.size,
     },
   };
 }
@@ -313,12 +394,15 @@ export async function updateCompany(
       data: { ...normalized.data, updatedAt: new Date() },
     });
 
-    if (
-      before.sealPath &&
-      before.sealPath !== row.sealPath &&
-      before.sealPath.startsWith("company-seal/")
-    ) {
-      await removeStorageFile(before.sealPath).catch(() => undefined);
+    const replacedImages = [
+      [before.sealPath, row.sealPath, "company-seal/"],
+      [before.businessLicensePath, row.businessLicensePath, "company-license/"],
+      [before.bankAccountPath, row.bankAccountPath, "company-bank-account/"],
+    ] as const;
+    for (const [beforePath, afterPath, prefix] of replacedImages) {
+      if (beforePath && beforePath !== afterPath && beforePath.startsWith(prefix)) {
+        await removeStorageFile(beforePath).catch(() => undefined);
+      }
     }
 
     await writeLog({
@@ -361,8 +445,14 @@ export async function deleteCompany(
 
     await prisma.company.delete({ where: { id } });
 
-    if (before.sealPath && before.sealPath.startsWith("company-seal/")) {
-      await removeStorageFile(before.sealPath).catch(() => undefined);
+    for (const [pathValue, prefix] of [
+      [before.sealPath, "company-seal/"],
+      [before.businessLicensePath, "company-license/"],
+      [before.bankAccountPath, "company-bank-account/"],
+    ] as const) {
+      if (pathValue && pathValue.startsWith(prefix)) {
+        await removeStorageFile(pathValue).catch(() => undefined);
+      }
     }
 
     await writeLog({
