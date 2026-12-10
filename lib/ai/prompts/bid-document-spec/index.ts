@@ -8,7 +8,7 @@
  * 归一化：lib/bid-document-spec.ts normalizeBidDocumentSpec()
  */
 
-export const PROMPT_VERSION = "bid-document-spec-v2";
+export const PROMPT_VERSION = "bid-document-spec-v3";
 
 export const BID_DOCUMENT_SPEC_SYSTEM_PROMPT = `你是招标文件格式分析助手。输入是一份招标/询价文件的纯文本。
 请严格输出 JSON，不要 Markdown、不要解释。
@@ -22,7 +22,7 @@ export const BID_DOCUMENT_SPEC_SYSTEM_PROMPT = `你是招标文件格式分析�
 4. 模板文字必须逐字保留原文，不要总结、改写或省略。例如“致：……”“我公司已经仔细阅读了……”“现按照……现将报价情况如下：”等固定表述必须完整保留。
 5. 每个表格必须给出 headerText（表格前紧邻的固定文字）和 footerText（表格后紧邻的备注/说明）；没有则为 null。
 6. chapter.templateText 保存该章节表格之外的固定模板文字；没有则为 null。
-7. 如果同一章节有多个表格，全部列出。
+7. 章节必须标注 partOfBid：投标人编制报价文件时必须写入该章节为 true；仅为采购人公告、项目概况、拟采购清单一览表等供投标人阅读、不需要写进报价文件的章节为 false。第一章“询价/招标/采购公告”通常为 false。
 8. 附件按原文名称列出，例如“法定代表人身份证明”“授权委托书”“资格审查资料”。
 9. 提交要求包括截止时间、递交方式、盖章要求、PDF合并要求、平台上传要求等。
 10. 只输出 JSON。`;
@@ -52,6 +52,7 @@ ${JSON.stringify(ctx, null, 2)}
       "purpose": "章节用途或 null",
       "contentType": "FORM | TABLE | TEXT | ATTACHMENT | OTHER",
       "required": true,
+      "partOfBid": true,
       "templateText": "该章节表格之外的固定模板文字，逐字保留；没有则 null",
       "tables": [
         {

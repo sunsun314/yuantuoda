@@ -64,9 +64,9 @@ export const SKILL_TYPES = [
     slug: "document-generate",
     label: "报价文件生成Skill管理",
     shortLabel: "文件生成",
-    description: "管理报价文件的生成模板、版本和启用状态。",
+    description: "管理报价文件的生成规则、版本和启用状态。",
     defaultDescription:
-      "系统内置模板：报价文件 HTML 模板，按商机、报价和成本卡数据填充。",
+      "系统内置规则：优先按招标文件解析出的章节、表格和固定模板文字生成报价文件，再填充公司、报价和资质数据。",
     defaultVersion: "1.0.0",
   },
 ] as const;

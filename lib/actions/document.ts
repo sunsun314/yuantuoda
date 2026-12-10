@@ -15,9 +15,13 @@ import { decimalToNumber, pickId } from "../convert";
 import { readCostJson } from "../cost";
 import { stringifyJson } from "../json";
 import { readParsed, readFiles, readQuoteItems, readSupplierQualifications } from "../mappers";
+import {
+  readBidDocumentSpec,
+  type BidDocumentSpec,
+  type BidDocumentTable,
+} from "../bid-document-spec";
 import { htmlToPdf } from "../pdf";
 import {
-  contentTypeFor,
   readStorageFile,
   removeStorageFile,
   safeFileName,
@@ -35,6 +39,7 @@ import type {
   IdInput,
   RunComplianceInput,
   RunComplianceResult,
+  ParsedFields,
 } from "../types";
 import { resolveActor, writeLog } from "./log";
 import { transition } from "./opportunity";
@@ -67,6 +72,33 @@ function money(value: number | null): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+async function storageImageDataUri(
+  pathValue: string | null,
+  options?: { maxWidth?: number; format?: "jpeg" | "png"; quality?: number },
+): Promise<string | null> {
+  if (!pathValue) return null;
+  try {
+    const data = await readStorageFile(pathValue);
+    // 营业执照/银行账户常见为几 MB 的手机照片，直接内嵌会让 PDF 膨胀到 10MB+。
+    // 统一限宽并转码，公章保留透明 PNG。
+    const { default: sharp } = await import("sharp");
+    const pipeline = sharp(data).rotate();
+    if (options?.maxWidth) {
+      pipeline.resize({ width: options.maxWidth, withoutEnlargement: true });
+    }
+    if (options?.format === "png") {
+      const output = await pipeline.png({ compressionLevel: 9 }).toBuffer();
+      return `data:image/png;base64,${output.toString("base64")}`;
+    }
+    const output = await pipeline
+      .jpeg({ quality: options?.quality ?? 82, mozjpeg: true })
+      .toBuffer();
+    return `data:image/jpeg;base64,${output.toString("base64")}`;
+  } catch {
+    return null;
+  }
 }
 
 function formatDate(value: Date | string | null): string {
@@ -141,6 +173,8 @@ function buildHtml(params: {
     contactPhone: string | null;
   };
   sealDataUri: string | null;
+  quoteHeaderText: string | null;
+  quoteFooterText: string | null;
   lines: QuoteLine[];
   bidPrice: number;
   generatedAt: Date;
@@ -184,6 +218,7 @@ function buildHtml(params: {
   .section-title { margin: 14px 0 6px; font-size: 13px; font-weight: 700; }
   .items th, .items td { border: 1px solid #374151; padding: 5px 6px; font-size: 11px; vertical-align: middle; }
   .items th { background: #f3f4f6; font-weight: 600; }
+  .template-text { margin: 8px 0 10px; padding: 8px 10px; border: 1px solid #d1d5db; background: #fafafa; font-size: 11px; line-height: 1.8; white-space: pre-wrap; }
   .center { text-align: center; }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .total td { font-weight: 700; background: #f9fafb; }
@@ -213,6 +248,7 @@ function buildHtml(params: {
   </table>
 
   <div class="section-title">二、报价明细</div>
+  ${params.quoteHeaderText ? `<div class="template-text">${escapeHtml(params.quoteHeaderText)}</div>` : ""}
   <table class="items">
     <thead>
       <tr>
@@ -240,6 +276,8 @@ function buildHtml(params: {
     </tbody>
   </table>
 
+  ${params.quoteFooterText ? `<div class="template-text">${escapeHtml(params.quoteFooterText)}</div>` : ""}
+
   <div class="note">
     说明：本报价文件按招标文件要求编制，报价包含完成本项目所需的全部费用；最终以采购人确认的合同条款为准。
   </div>
@@ -255,6 +293,219 @@ function buildHtml(params: {
 </body>
 </html>
 `;
+}
+
+function specCells(
+  columns: string[],
+  line: QuoteLine,
+  fields: ParsedFields,
+  taxAware: boolean,
+): string[] {
+  const remark = line.remark ?? "";
+  const packageNo = remark.match(/包件号[：:]\s*([A-Za-z0-9_-]+)/)?.[1] ?? "";
+  const text = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.trim() : "";
+
+  return columns.map((column) => {
+    const key = column.replace(/\s+/g, "");
+    if (/包件号/.test(key)) return packageNo || text(fields.batch) || "—";
+    if (/服务名称|^名称$|品名/.test(key)) return line.name || "—";
+    if (/服务明细|规格型号|规格/.test(key)) return line.spec || remark || "—";
+    if (/单位/.test(key)) return line.unit || "—";
+    if (/数量/.test(key)) return line.qty === null ? "—" : String(line.qty);
+    if (/不含税.*单价/.test(key)) {
+      // 报价数据没有税率时，无法可靠拆分含税/不含税，宁可留空也不填错。
+      if (taxAware) return "—";
+      return line.unitPrice === null ? "—" : line.unitPrice.toFixed(2);
+    }
+    if (/含税.*单价/.test(key)) {
+      return line.unitPrice === null ? "—" : line.unitPrice.toFixed(2);
+    }
+    if (/单价/.test(key)) {
+      return line.unitPrice === null ? "—" : line.unitPrice.toFixed(2);
+    }
+    if (/税率/.test(key)) return "—";
+    if (/不含税.*(总价|金额)/.test(key)) return taxAware ? "—" : line.amount.toFixed(2);
+    if (/(含税.*)?(总价|金额)/.test(key)) return line.amount.toFixed(2);
+    if (/到货时间|交货期|交付/.test(key)) {
+      return text(fields.delivery) || "—";
+    }
+    if (/交货地点|送货地址|地点/.test(key)) {
+      return text(fields.projectLocation) || "—";
+    }
+    if (/备注/.test(key)) return remark || "—";
+    return "—";
+  });
+}
+
+function specTableHtml(
+  table: BidDocumentTable,
+  lines: QuoteLine[],
+  fields: ParsedFields,
+  quote: boolean,
+): string {
+  const rows = quote && lines.length > 0
+    ? lines
+        .map(
+          (line) =>
+            `<tr>${specCells(table.columns, line, fields, table.columns.some((column) => /含税/.test(column)))
+              .map((cell) => `<td>${escapeHtml(cell)}</td>`)
+              .join("")}</tr>`,
+        )
+        .join("")
+    : `<tr>${table.columns.map(() => "<td>—</td>").join("")}</tr>`;
+
+  return `
+  ${table.headerText ? `<div class="template-text">${escapeHtml(table.headerText)}</div>` : ""}
+  <table class="items${table.columns.length > 9 ? " dense" : ""}">
+    <thead><tr>${table.columns
+      .map((column) => `<th>${escapeHtml(column)}</th>`)
+      .join("")}</tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+  ${table.footerText ? `<div class="template-text">${escapeHtml(table.footerText)}</div>` : ""}`;
+}
+
+function buildSpecHtml(params: {
+  projectName: string;
+  projectCode: string;
+  purchaser: string;
+  bidDeadline: string;
+  company: {
+    name: string;
+    creditCode: string | null;
+    legalPerson: string | null;
+    address: string | null;
+    contactName: string | null;
+    contactPhone: string | null;
+  };
+  sealDataUri: string | null;
+  licenseDataUri: string | null;
+  bankAccountDataUri: string | null;
+  lines: QuoteLine[];
+  bidPrice: number;
+  generatedAt: Date;
+  spec: BidDocumentSpec;
+  fields: ParsedFields;
+}): string {
+  const quoteTable = params.spec.quoteTable;
+  const chapters = params.spec.chapters
+    .filter(
+      (chapter) =>
+        chapter.partOfBid !== false &&
+        Boolean(
+          chapter.templateText ||
+            chapter.tables.length > 0 ||
+            chapter.requiredAttachments.length > 0,
+        ),
+    )
+    .map((chapter) => {
+      const tableHtml = chapter.tables
+        .map((table) =>
+          specTableHtml(
+            table,
+            params.lines,
+            params.fields,
+            table.title === quoteTable?.title,
+          ),
+        )
+        .join("\n");
+      const tableHeaders = new Set(
+        chapter.tables
+          .map((table) => (table.headerText ?? "").trim())
+          .filter(Boolean),
+      );
+      const templateText =
+        chapter.templateText && !tableHeaders.has(chapter.templateText.trim())
+          ? chapter.templateText
+          : null;
+      return `
+    <section class="chapter">
+      <div class="chapter-title">${escapeHtml(chapter.title)}</div>
+      ${templateText ? `<div class="template-text">${escapeHtml(templateText)}</div>` : ""}
+      ${tableHtml}
+      ${chapter.requiredAttachments.length > 0 ? `<div class="attach-note">本章附件：${chapter.requiredAttachments.map(escapeHtml).join("、")}</div>` : ""}
+    </section>`;
+    });
+
+  const quoteInChapters = params.spec.chapters.some((chapter) =>
+    chapter.tables.some((table) => table.title === quoteTable?.title),
+  );
+  const quoteSection =
+    quoteTable && !quoteInChapters
+      ? `<section class="chapter"><div class="chapter-title">${escapeHtml(quoteTable.title)}</div>${specTableHtml(quoteTable, params.lines, params.fields, true)}</section>`
+      : "";
+
+  const imageSection = [
+    params.licenseDataUri
+      ? `<section class="chapter"><div class="chapter-title">营业执照</div><img class="attachment-image" src="${params.licenseDataUri}" alt="营业执照" /></section>`
+      : "",
+    params.bankAccountDataUri
+      ? `<section class="chapter"><div class="chapter-title">公司银行账户</div><img class="attachment-image" src="${params.bankAccountDataUri}" alt="公司银行账户" /></section>`
+      : "",
+  ].filter(Boolean).join("\n");
+
+  const missingAttachments = params.spec.requiredAttachments.filter(
+    (item) => !/营业执照|银行账户/.test(item),
+  );
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>报价文件 - ${escapeHtml(params.projectName)}</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  html, body { margin: 0; padding: 0; }
+  body { color: #111827; font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", sans-serif; font-size: 12px; line-height: 1.7; }
+  h1 { margin: 0 0 4px; text-align: center; font-size: 22px; letter-spacing: 5px; }
+  .sub { margin-bottom: 14px; text-align: center; color: #4b5563; font-size: 11.5px; }
+  .meta { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+  .meta th, .meta td { border: 1px solid #374151; padding: 5px 7px; font-size: 11.5px; }
+  .meta th { width: 17%; background: #f3f4f6; text-align: left; font-weight: 600; }
+  .chapter { margin-top: 16px; break-inside: avoid; }
+  .chapter-title { margin: 0 0 7px; font-size: 14px; font-weight: 700; }
+  .template-text { margin: 8px 0 10px; white-space: pre-wrap; font-size: 11.5px; line-height: 1.9; }
+  .items { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .items th, .items td { border: 1px solid #374151; padding: 4px 5px; font-size: 9.5px; vertical-align: top; word-break: break-word; }
+  .items.dense th, .items.dense td { padding: 3px 3px; font-size: 8px; line-height: 1.45; }
+  .items th { background: #f3f4f6; font-weight: 600; }
+  .attach-note { margin-top: 6px; color: #4b5563; font-size: 10.5px; }
+  .attachment-image { display: block; max-width: 100%; max-height: 620px; margin: 10px auto; object-fit: contain; }
+  .total-note { margin-top: 8px; font-size: 11.5px; font-weight: 600; text-align: right; }
+  .sign { margin-top: 28px; min-height: 120px; position: relative; }
+  .sign p { margin: 0 0 10px; }
+  .seal { position: absolute; right: 30px; top: 0; width: 120px; height: 120px; object-fit: contain; opacity: 0.92; }
+  .note { margin-top: 16px; color: #4b5563; font-size: 10.5px; line-height: 1.7; }
+  .foot { margin-top: 12px; color: #6b7280; font-size: 10px; }
+</style>
+</head>
+<body>
+  <h1>报价文件</h1>
+  <div class="sub">项目名称：${escapeHtml(params.projectName)}　项目编号：${escapeHtml(params.projectCode)}</div>
+  <table class="meta">
+    <tr><th>采购人</th><td>${escapeHtml(params.purchaser)}</td><th>投标截止</th><td>${escapeHtml(params.bidDeadline)}</td></tr>
+    <tr><th>投标人</th><td>${escapeHtml(params.company.name)}</td><th>统一社会信用代码</th><td>${escapeHtml(params.company.creditCode ?? "—")}</td></tr>
+    <tr><th>法定代表人</th><td>${escapeHtml(params.company.legalPerson ?? "—")}</td><th>联系人 / 电话</th><td>${escapeHtml([params.company.contactName, params.company.contactPhone].filter(Boolean).join(" / ") || "—")}</td></tr>
+    <tr><th>注册地址</th><td colspan="3">${escapeHtml(params.company.address ?? "—")}</td></tr>
+  </table>
+
+  ${chapters.join("\n")}
+  ${quoteSection}
+  <div class="total-note">合计（含税）：${money(params.bidPrice)}　${escapeHtml(chineseAmount(params.bidPrice))}</div>
+
+  ${missingAttachments.length > 0 ? `<div class="attach-note">招标文件还要求：${missingAttachments.map(escapeHtml).join("、")}（请人工补充）</div>` : ""}
+  ${imageSection}
+
+  <div class="sign">
+    <p>投标人（盖章）：${escapeHtml(params.company.name)}</p>
+    <p>法定代表人或授权代表（签字）：</p>
+    <p>日期：${escapeHtml(formatDate(params.generatedAt).slice(0, 10))}</p>
+    ${params.sealDataUri ? `<img class="seal" src="${params.sealDataUri}" alt="公司公章" />` : ""}
+  </div>
+  <div class="foot">生成时间：${escapeHtml(formatDate(params.generatedAt))}　格式来源：${escapeHtml(params.spec.sourceFile ?? "招标文件")}</div>
+</body>
+</html>`;
 }
 
 /**
@@ -392,36 +643,64 @@ export async function generateDocument(
       }
     }
 
-    let sealDataUri: string | null = null;
-    if (company.sealPath) {
-      try {
-        const seal = await readStorageFile(company.sealPath);
-        sealDataUri = `data:${contentTypeFor(company.sealPath)};base64,${seal.toString("base64")}`;
-      } catch {
-        sealDataUri = null;
-      }
-    }
+    const [sealDataUri, licenseDataUri, bankAccountDataUri] = await Promise.all([
+      storageImageDataUri(company.sealPath, { maxWidth: 600, format: "png" }),
+      storageImageDataUri(company.businessLicensePath, { maxWidth: 1600, quality: 82 }),
+      storageImageDataUri(company.bankAccountPath, { maxWidth: 1600, quality: 82 }),
+    ]);
 
-    const html = buildHtml({
-      projectName: opportunity.title,
-      projectCode: caseNo,
-      purchaser: opportunity.purchaser ?? "—",
-      bidDeadline: opportunity.bidDeadline
-        ? formatDate(opportunity.bidDeadline)
-        : "未设置",
-      company: {
-        name: company.name,
-        creditCode: company.creditCode,
-        legalPerson: company.legalPerson,
-        address: company.address,
-        contactName: company.contactName,
-        contactPhone: company.contactPhone,
-      },
-      sealDataUri,
-      lines,
-      bidPrice,
-      generatedAt,
-    });
+    const documentSpec = readBidDocumentSpec(
+      opportunity.bidDocumentSpecJson,
+      opportunity.id.toString(),
+    );
+    const quoteChapter = documentSpec?.chapters.find((chapter) =>
+      chapter.tables.some((table) => table.title === documentSpec.quoteTable?.title),
+    );
+    const quoteHeaderText =
+      documentSpec?.quoteTable?.headerText ?? quoteChapter?.templateText ?? null;
+    const quoteFooterText = documentSpec?.quoteTable?.footerText ?? null;
+    const companyInfo = {
+      name: company.name,
+      creditCode: company.creditCode,
+      legalPerson: company.legalPerson,
+      address: company.address,
+      contactName: company.contactName,
+      contactPhone: company.contactPhone,
+    };
+
+    const html = documentSpec
+      ? buildSpecHtml({
+          projectName: opportunity.title,
+          projectCode: caseNo,
+          purchaser: opportunity.purchaser ?? "—",
+          bidDeadline: opportunity.bidDeadline
+            ? formatDate(opportunity.bidDeadline)
+            : "未设置",
+          company: companyInfo,
+          sealDataUri,
+          licenseDataUri,
+          bankAccountDataUri,
+          lines,
+          bidPrice,
+          generatedAt,
+          spec: documentSpec,
+          fields: parsed?.fields ?? {},
+        })
+      : buildHtml({
+          projectName: opportunity.title,
+          projectCode: caseNo,
+          purchaser: opportunity.purchaser ?? "—",
+          bidDeadline: opportunity.bidDeadline
+            ? formatDate(opportunity.bidDeadline)
+            : "未设置",
+          company: companyInfo,
+          sealDataUri,
+          quoteHeaderText,
+          quoteFooterText,
+          lines,
+          bidPrice,
+          generatedAt,
+        });
 
     const previousFiles = readFiles(opportunity.bidFiles);
     for (const oldFile of previousFiles) {

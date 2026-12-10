@@ -36,6 +36,15 @@ function ChapterCard({ chapter }: { chapter: BidDocumentChapter }) {
             必填
           </span>
         ) : null}
+        {chapter.partOfBid ? (
+          <span className="rounded bg-status-ok/10 px-1.5 py-0.5 text-[10px] text-status-ok">
+            写入报价文件
+          </span>
+        ) : (
+          <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] text-ink-faint">
+            仅项目参考
+          </span>
+        )}
       </div>
       {chapter.purpose ? (
         <p className="mt-1.5 text-[12px] leading-5 text-ink-muted">

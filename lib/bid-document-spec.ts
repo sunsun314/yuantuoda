@@ -25,6 +25,8 @@ export interface BidDocumentChapter {
   purpose: string | null;
   contentType: BidDocumentContentType;
   required: boolean;
+  /** 是否属于投标人需要编制的报价文件内容 */
+  partOfBid: boolean;
   /** 章节表格之外的固定模板文字 */
   templateText: string | null;
   tables: BidDocumentTable[];
@@ -98,6 +100,19 @@ function normalizeTable(value: unknown): BidDocumentTable | null {
   };
 }
 
+function inferPartOfBid(
+  title: string,
+  templateText: string | null,
+  tables: BidDocumentTable[],
+): boolean {
+  // 旧版解析结果没有 partOfBid 字段：公告、一览表等只用于了解项目，不写入报价文件。
+  if (/公告/.test(title)) return false;
+  if (/(一览表|采购清单)$/.test(title.replace(/\s+/g, "")) && !templateText) {
+    return tables.length === 0;
+  }
+  return true;
+}
+
 function normalizeChapter(value: unknown): BidDocumentChapter | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
@@ -114,12 +129,18 @@ function normalizeChapter(value: unknown): BidDocumentChapter | null {
         .filter((item): item is BidDocumentTable => Boolean(item))
         .slice(0, MAX_TABLES)
     : [];
+  const templateText = nullText(row.templateText);
+  const partOfBid =
+    typeof row.partOfBid === "boolean"
+      ? row.partOfBid
+      : inferPartOfBid(title, templateText, tables);
   return {
     title,
     purpose: nullText(row.purpose),
     contentType,
     required: row.required !== false,
-    templateText: nullText(row.templateText),
+    partOfBid,
+    templateText,
     tables,
     requiredAttachments: stringList(row.requiredAttachments),
   };
@@ -192,7 +213,25 @@ export function readBidDocumentSpec(
     opportunityId,
     documentTitle: typeof value.documentTitle === "string" ? value.documentTitle : null,
     sourceFile: typeof value.sourceFile === "string" ? value.sourceFile : null,
-    chapters: value.chapters as BidDocumentChapter[],
+    chapters: (value.chapters as Partial<BidDocumentChapter>[]).map((chapter) => ({
+      title: chapter.title ?? "",
+      purpose: chapter.purpose ?? null,
+      contentType: CONTENT_TYPES.includes(chapter.contentType as BidDocumentContentType)
+        ? (chapter.contentType as BidDocumentContentType)
+        : "OTHER",
+      required: chapter.required !== false,
+      partOfBid:
+        typeof chapter.partOfBid === "boolean"
+          ? chapter.partOfBid
+          : inferPartOfBid(
+              chapter.title ?? "",
+              chapter.templateText ?? null,
+              chapter.tables ?? [],
+            ),
+      templateText: chapter.templateText ?? null,
+      tables: chapter.tables ?? [],
+      requiredAttachments: chapter.requiredAttachments ?? [],
+    })),
     quoteTable: value.quoteTable ?? null,
     requiredAttachments: Array.isArray(value.requiredAttachments)
       ? value.requiredAttachments
