@@ -1022,3 +1022,12 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 原因：`listNotices` 使用 `NOT (projectCode LIKE 'BID-%' OR parsedJson LIKE ...)`，MySQL 中 NULL 的 NOT LIKE 结果仍为 NULL，导致 projectCode 为空的标讯被整体排除；
 - 修复：显式保留 `projectCode IS NULL` 和 `parsedJson IS NULL`，再排除 BID- / PROJECT_CREATED；
 - 验证：默认「进行中」列表现在返回 3 条，与看板一致。
+
+## 商机：新增「原始信息」模块（2026-12-10）
+
+- 商机页签新增「原始信息」，立项后仍可回看采集时的原始标讯；
+- 新增 `/opportunities/[id]/original` 页面；
+- 展示原始标讯字段、来源、编号、采购人、预算、时间、地区、品类；
+- 展示原始公告文件 PDF / DOCX / XLSX 预览和下载；
+- 展示原始解析字段、需求明细和原始公告正文；
+- 原始信息模块始终开放，终态商机也可查看。

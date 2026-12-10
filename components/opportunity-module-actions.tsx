@@ -17,7 +17,9 @@ export function OpportunityModuleActions({ id }: { id: string }) {
   const current = currentWorkflowStep(id, workflow);
   const unlocked = OPPORTUNITY_MODULES.filter(
     (item) =>
-      item.module !== "overview" && isModuleUnlocked(item.module, workflow),
+      item.module !== "overview" &&
+      item.module !== "original" &&
+      isModuleUnlocked(item.module, workflow),
   );
 
   return (

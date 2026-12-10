@@ -71,6 +71,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
 
 export type OpportunityModule =
   | "overview"
+  | "original"
   | "match"
   | "quotes"
   | "cost"
@@ -88,6 +89,7 @@ export const OPPORTUNITY_MODULES: Array<{
   segment: string;
 }> = [
   { module: "overview", label: "商机详情", segment: "" },
+  { module: "original", label: "原始信息", segment: "/original" },
   { module: "match", label: "供应商匹配", segment: "/match" },
   { module: "quotes", label: "询价与报价", segment: "/quotes" },
   { module: "cost", label: "推荐与成本", segment: "/cost" },
@@ -116,7 +118,7 @@ export function isModuleUnlocked(
   module: OpportunityModule,
   state: OpportunityWorkflowState,
 ): boolean {
-  if (module === "overview") return true;
+  if (module === "overview" || module === "original") return true;
   const stage = String(state.stage ?? "NEW") as Stage;
   if (stage === "ABANDONED" || stage === "FAILED") return false;
   if (stage === "WON" || stage === "LOST") return true;
@@ -204,6 +206,7 @@ export function moduleFromPath(
   if (pathname !== base && !pathname.startsWith(`${base}/`)) return null;
   const rest = pathname.slice(base.length);
   if (!rest || rest === "/") return "overview";
+  if (rest.startsWith("/original")) return "original";
   if (rest.startsWith("/match")) return "match";
   if (rest.startsWith("/quotes")) return "quotes";
   if (rest.startsWith("/cost")) return "cost";
