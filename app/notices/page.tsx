@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/empty-state";
 import { FilterBar, FilterField } from "@/components/filter-bar";
 import { formatDate, remainingLabel, remainingToneClass } from "@/components/format";
 import type { Classification, NoticeListItem } from "@/components/app-types";
-import { NOTICE_SOURCE_OPTIONS, REGION_OPTIONS } from "@/lib/dictionaries";
+import { CRAWLER_SOURCE_OPTIONS, REGION_OPTIONS } from "@/lib/dictionaries";
 import { MoneyCompact } from "@/components/money";
 import { NoticeAiStatusField } from "@/components/notice-ai-status";
 import { PageHeader } from "@/components/page-header";
@@ -515,7 +515,7 @@ function NoticesContent() {
               className="select w-full"
             >
               <option value="ALL">全部来源</option>
-              {NOTICE_SOURCE_OPTIONS.map((option) => (
+              {CRAWLER_SOURCE_OPTIONS.map((option) => (
                 <option key={option.code} value={option.code}>
                   {option.name}
                 </option>
