@@ -43,6 +43,17 @@ function ChapterCard({ chapter }: { chapter: BidDocumentChapter }) {
         </p>
       ) : null}
 
+      {chapter.templateText ? (
+        <details className="mt-2 rounded-md bg-surface/70 px-2.5 py-2">
+          <summary className="cursor-pointer text-[11px] font-medium text-ink-muted">
+            固定模板文字
+          </summary>
+          <pre className="mt-1.5 max-h-[260px] overflow-auto whitespace-pre-wrap break-words text-[11px] leading-5 text-ink-muted">
+            {chapter.templateText}
+          </pre>
+        </details>
+      ) : null}
+
       {chapter.tables.length > 0 ? (
         <div className="mt-2 space-y-2">
           {chapter.tables.map((table) => (
@@ -60,6 +71,22 @@ function ChapterCard({ chapter }: { chapter: BidDocumentChapter }) {
                   </span>
                 ))}
               </div>
+              {table.headerText ? (
+                <div className="mt-1.5 rounded bg-surface/70 px-2 py-1.5">
+                  <div className="text-[10px] font-medium text-ink-faint">表格前固定文字</div>
+                  <pre className="mt-0.5 max-h-[180px] overflow-auto whitespace-pre-wrap break-words text-[11px] leading-4 text-ink-muted">
+                    {table.headerText}
+                  </pre>
+                </div>
+              ) : null}
+              {table.footerText ? (
+                <div className="mt-1.5 rounded bg-surface/70 px-2 py-1.5">
+                  <div className="text-[10px] font-medium text-ink-faint">表格后备注</div>
+                  <pre className="mt-0.5 max-h-[180px] overflow-auto whitespace-pre-wrap break-words text-[11px] leading-4 text-ink-muted">
+                    {table.footerText}
+                  </pre>
+                </div>
+              ) : null}
               {table.notes ? (
                 <p className="mt-1 text-[11px] leading-4 text-ink-faint">
                   备注：{table.notes}
@@ -203,6 +230,22 @@ export function BidDocumentSpecPanel({
                   </span>
                 ))}
               </div>
+              {spec.quoteTable.headerText ? (
+                <div className="mt-2 rounded bg-white/80 px-2.5 py-2">
+                  <div className="text-[10px] font-medium text-ink-faint">报价表前固定文字</div>
+                  <pre className="mt-1 max-h-[220px] overflow-auto whitespace-pre-wrap break-words text-[11px] leading-5 text-ink-muted">
+                    {spec.quoteTable.headerText}
+                  </pre>
+                </div>
+              ) : null}
+              {spec.quoteTable.footerText ? (
+                <div className="mt-1.5 rounded bg-white/80 px-2.5 py-2">
+                  <div className="text-[10px] font-medium text-ink-faint">报价表后备注</div>
+                  <pre className="mt-1 max-h-[180px] overflow-auto whitespace-pre-wrap break-words text-[11px] leading-5 text-ink-muted">
+                    {spec.quoteTable.footerText}
+                  </pre>
+                </div>
+              ) : null}
               {spec.quoteTable.notes ? (
                 <p className="mt-2 text-[11px] leading-5 text-ink-muted">
                   备注：{spec.quoteTable.notes}

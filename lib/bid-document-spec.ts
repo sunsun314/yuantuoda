@@ -13,6 +13,10 @@ export type BidDocumentContentType =
 export interface BidDocumentTable {
   title: string;
   columns: string[];
+  /** 表格前紧邻的固定模板文字 */
+  headerText: string | null;
+  /** 表格后紧邻的备注/说明 */
+  footerText: string | null;
   notes: string | null;
 }
 
@@ -21,6 +25,8 @@ export interface BidDocumentChapter {
   purpose: string | null;
   contentType: BidDocumentContentType;
   required: boolean;
+  /** 章节表格之外的固定模板文字 */
+  templateText: string | null;
   tables: BidDocumentTable[];
   requiredAttachments: string[];
 }
@@ -57,6 +63,10 @@ function text(value: unknown): string {
 }
 
 function nullText(value: unknown): string | null {
+  if (Array.isArray(value)) {
+    const joined = value.map((item) => text(item)).filter(Boolean).join("；");
+    return joined || null;
+  }
   const valueText = text(value);
   return valueText || null;
 }
@@ -82,6 +92,8 @@ function normalizeTable(value: unknown): BidDocumentTable | null {
   return {
     title: title || "未命名表格",
     columns,
+    headerText: nullText(row.headerText),
+    footerText: nullText(row.footerText),
     notes: nullText(row.notes),
   };
 }
@@ -107,6 +119,7 @@ function normalizeChapter(value: unknown): BidDocumentChapter | null {
     purpose: nullText(row.purpose),
     contentType,
     required: row.required !== false,
+    templateText: nullText(row.templateText),
     tables,
     requiredAttachments: stringList(row.requiredAttachments),
   };
