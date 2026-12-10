@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { BidDocumentSpecPanel } from "@/components/bid-document-spec-panel";
 import { buttonClass } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
 import { formatDateTime } from "@/components/format";
@@ -184,6 +185,8 @@ export default async function OpportunityOriginalPage({
           )}
         </section>
       </div>
+
+      <BidDocumentSpecPanel opportunityId={id} />
 
       <section className="card mt-4 overflow-hidden">
         <div className="border-b border-line px-4 py-3">

@@ -98,6 +98,10 @@ model Opportunity {
   supplierRecommendationJson  String?   @map("supplier_recommendation_json") @db.LongText
   supplierRecommendationAt    DateTime? @map("supplier_recommendation_at")
   supplierRecommendationModel String?   @map("supplier_recommendation_model")
+  /// JSON 字符串：招标文件格式解析（章节 / 报价表 / 必交附件）
+  bidDocumentSpecJson         String?   @map("bid_document_spec_json") @db.LongText
+  bidDocumentSpecAt           DateTime? @map("bid_document_spec_at")
+  bidDocumentSpecModel        String?   @map("bid_document_spec_model")
   /// 生成报价文件时选用的投标公司
   documentCompanyId           Int?      @map("document_company_id")
   selectedQuoteId             Int?      @map("selected_quote_id")

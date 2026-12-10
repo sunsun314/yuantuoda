@@ -1,5 +1,3 @@
-import pdf from "pdf-parse";
-
 import { readStorageFile, toStorageKey } from "../../lib/storage";
 
 /** 部分 PDF 每行会重复两遍（版式文字层），这里做一次保守去重。 */
@@ -36,6 +34,12 @@ export async function extractPdfText(fileUrl: string): Promise<PdfTextResult> {
   const key = toStorageKey(fileUrl);
   if (!key) throw new Error(`无法解析文件路径：${fileUrl}`);
   const buffer = await readStorageFile(key);
+  // 直接引用 lib 入口，避免 pdf-parse/index.js 在模块加载时读取测试 PDF。
+  const module = await import("pdf-parse/lib/pdf-parse.js");
+  const pdf = (module.default ?? module) as (data: Buffer) => Promise<{
+    text?: string;
+    numpages?: number;
+  }>;
   const parsed = await pdf(buffer);
   return {
     text: normalizeText(parsed.text || ""),
