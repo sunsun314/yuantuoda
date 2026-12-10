@@ -8,13 +8,13 @@
  * 运行：npm run crawler:crecgec
  *
  * 流程：
- * 1. 用保存的 storageState 打开电子采购门户（真实 Chrome，非无头）；
+ * 1. 默认无头后台打开电子采购门户；本地调试可设 CRECGEC_HEADLESS=0；
  * 2. 从公告列表里找第一条数据库中没有的公告；
  * 3. 打开详情，抽取基础字段，下载附件到共享存储 crecgec/；
  * 4. 写入 opportunity，并记录一轮 crawl_run；
  * 5. 没有新公告时只记录一轮成功（新增 0）。
  *
- * Linux 服务器无桌面时用：xvfb-run -a npm run crawler:crecgec
+ * 默认无头；如需看页面：CRECGEC_HEADLESS=0 npm run crawler:crecgec
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -318,7 +318,8 @@ async function main(): Promise<void> {
     }
 
     browser = await launchCrawlerBrowser({
-      headless: process.env.CRECGEC_HEADLESS === "1",
+      // 默认后台无头运行；本地需要看页面时设置 CRECGEC_HEADLESS=0。
+      headless: process.env.CRECGEC_HEADLESS !== "0",
       args: [
         "--disable-blink-features=AutomationControlled",
         "--no-proxy-server",
@@ -333,7 +334,8 @@ async function main(): Promise<void> {
     const page = await context.newPage();
     debugPage = page;
     await page.goto(HOME_URL, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await page.waitForTimeout(4000);
+    // 无头模式下 CAS 跳转可能比有头慢，给足重定向时间。
+    await page.waitForTimeout(8_000);
 
     const candidates = await collectCandidates(page);
     let next: Candidate | null = null;

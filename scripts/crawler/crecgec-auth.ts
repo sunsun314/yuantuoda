@@ -408,7 +408,7 @@ async function hasValidSession(context: BrowserContext): Promise<boolean> {
       waitUntil: "domcontentloaded",
       timeout: 60_000,
     });
-    await page.waitForTimeout(4_000);
+    await page.waitForTimeout(8_000);
     if (isLoginUrl(page.url())) return false;
     const body = await page.locator("body").innerText().catch(() => "");
     if (looksBlocked(body)) return false;
@@ -574,7 +574,7 @@ export async function loginCrecgec(
       waitUntil: "domcontentloaded",
       timeout: 60_000,
     }).catch(() => undefined);
-    await page.waitForTimeout(2_000);
+    await page.waitForTimeout(4_000);
     await mkdir(path.dirname(CRECGEC_STATE_PATH), { recursive: true });
     await context.storageState({ path: CRECGEC_STATE_PATH });
     console.log("[crawler:crecgec] 登录成功，会话已保存");
