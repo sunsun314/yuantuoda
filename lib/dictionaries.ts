@@ -58,7 +58,7 @@ export const CRAWLER_SOURCE_OPTIONS: DictOption[] = NOTICE_SOURCE_OPTIONS.filter
 
 /** 爬虫来源说明，用于管理卡片。 */
 export const CRAWLER_SOURCE_DESCRIPTIONS: Record<string, string> = {
-  crecgec: "中国中铁电子采购平台，需要人工登录会话，支持下载招标附件。",
+  crecgec: "中国中铁电子采购平台，登录时自动识别图片验证码，支持下载招标附件。",
   crccep: "中建云采登录后采集，身份固定为客户及供应商，需在爬虫管理中维护账号密码。",
   daqihui: "大企汇近三天询价商机，按目标公司 companyId 采集，支持附件下载。",
 };

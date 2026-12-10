@@ -2,8 +2,9 @@
  * 中铁鲁班（crecgec）后台采集：每轮只处理一条新公告。
  *
  * 登录：账号密码从 crawler_config 读取，优先复用 .data/crecgec-state.json；
- * 会话失效时自动登录；遇到图片验证码会转为 NEED_MANUAL_LOGIN，
- * 需执行一次 npm run crawler:login 人工完成。
+ * 会话失效时自动登录，并识别图片验证码（最多 3 次）。
+ * 识别失败或出现滑块/短信验证时转为 NEED_MANUAL_LOGIN，
+ * 需执行一次 npm run crawler:login。
  * 运行：npm run crawler:crecgec
  *
  * 流程：

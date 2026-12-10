@@ -11,8 +11,9 @@
 - 目标站点：`https://www.crecgec.com/` / 电子采购门户 `https://eproport.crecgec.com/`
 - 每轮只采集 **1 条新公告**，下载附件，写入 `opportunity`，并记录一轮 `crawl_run`
 - 账号密码从「爬虫管理 → 中国中铁采购电子商务平台」读取
-- 会话失效时自动登录；出现图片验证码时转为 `NEED_MANUAL_LOGIN`，人工执行一次 `npm run crawler:login` 后继续复用会话
+- 会话失效时自动登录，并识别图片验证码；识别失败、滑块或短信验证转为 `NEED_MANUAL_LOGIN`，人工执行一次 `npm run crawler:login` 后继续复用会话
 - 采集频率不得低于 30 分钟一轮，避免对平台造成压力
+- 图片验证码依赖 `ddddocr`（Python 3.9–3.14）：`python3 -m pip install ddddocr`。当前解释器过新时可改用 `python3.14 -m pip install ddddocr`，或设置 `CRECGEC_PYTHON`
 
 ## 1. 配置账号
 
@@ -31,7 +32,9 @@ CRECGEC_USERNAME=你的账号
 CRECGEC_PASSWORD=你的密码
 ```
 
-## 2. 首次人工登录
+## 2. 登录
+
+采集脚本会话失效时会自己登录。需要有界面盯着登录过程时：
 
 ```bash
 npm run crawler:login
@@ -40,10 +43,25 @@ npm run crawler:login
 会打开真实 Chrome：
 
 1. 账号密码已自动填入；
-2. 手动完成图片验证码并点击登录；
-3. 登录成功后，脚本保存会话到 `.data/crecgec-state.json` 并退出。
+2. 脚本识别图片验证码并点击登录，最多刷新 3 次；
+3. 识别失败时，在浏览器里手动完成验证码并点击登录；
+4. 登录成功后，脚本保存会话到 `.data/crecgec-state.json` 并退出。
 
-> 会话过期后重新执行一次即可。
+识别依赖：
+
+```bash
+python3 -m pip install ddddocr
+```
+
+Python 3.15 还没有 `onnxruntime` 安装包。这时用 3.14：
+
+```bash
+python3.14 -m pip install ddddocr
+```
+
+脚本会依次尝试 `CRECGEC_PYTHON`、`python3`、`python3.14` 到 `python3.9`，以及本机常见的 Python 安装路径，用第一个已经装好 `ddddocr` 的解释器。都没有时提示安装，并转人工登录，不会反复空试。
+
+> 会话过期后重新执行一次即可。滑块和短信验证仍需人工完成。
 
 ## 3. 手动跑一轮
 
@@ -61,8 +79,8 @@ npm run crawler:crecgec
 ## 4. 登录状态
 
 - 会话有效：直接采集；
-- 会话失效：自动使用数据库账号密码登录；
-- 出现图片验证码：本轮状态变为 `NEED_MANUAL_LOGIN`，保存登录截图；
+- 会话失效：自动使用数据库账号密码登录，并识别图片验证码；
+- 图片验证码连续 3 次未通过、识别程序不可用、出现滑块或短信验证：本轮状态变为 `NEED_MANUAL_LOGIN`，保存登录截图；
 - 人工执行一次 `npm run crawler:login` 后，后续继续自动复用会话。
 
 ## 5. 频率控制
@@ -121,7 +139,8 @@ scp .data/crecgec-state.json user@server:/opt/bidops/.data/
 - 只处理列表第一页中“数据库里还没有”的第一条公告；
 - 附件按页面上的下载链接抓取，最多 5 个；JS 动态生成的下载可能需要后续补充适配；
 - 字段通过页面文本规则抽取，识别不到的字段留空，可在标讯详情页人工修正；
-- 不自动报名、不自动投标、不绕过验证码。
+- 不自动报名、不自动投标；
+- 只自动识别登录页图片验证码。滑块、短信验证和安全拦截仍转人工。
 
 ---
 

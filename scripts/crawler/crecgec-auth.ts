@@ -5,10 +5,11 @@
  * 旧环境如果没有配置记录，兼容读取 CRECGEC_USERNAME / CRECGEC_PASSWORD。
  *
  * 验证码策略：
- * - 不破解验证码；
- * - 检测到验证码时抛出 NeedsManualLoginError，保存登录截图；
- * - 人工执行 npm run crawler:login 完成一次后，后续自动复用会话。
+ * - 图片验证码交给 scripts/crawler/crecgec-captcha.py 识别，最多刷新 3 次；
+ * - 识别程序不可用、3 次仍失败、滑块或短信验证时，转人工登录；
+ * - manual=true 时先自动识别，失败后再等待人工完成。
  */
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -25,6 +26,35 @@ export const CRECGEC_STATE_PATH = path.join(
 export const CRECGEC_LOGIN_URL = "https://passport.crecgec.com/login";
 export const CRECGEC_HOME_URL = "https://eproport.crecgec.com/#/home";
 const DEBUG_DIR = path.join(process.cwd(), ".data", "crawler-debug");
+const CAPTCHA_SCRIPT = path.join(
+  process.cwd(),
+  "scripts",
+  "crawler",
+  "crecgec-captcha.py",
+);
+const CAPTCHA_TEXT = /^[a-zA-Z0-9]{3,6}$/;
+const CAPTCHA_ATTEMPTS = 3;
+function pythonCandidates(): string[] {
+  const names = [
+    process.env.CRECGEC_PYTHON?.trim(),
+    "python3",
+    "python3.14",
+    "python3.13",
+    "python3.12",
+    "python3.11",
+    "python3.10",
+    "python3.9",
+  ].filter((command): command is string => Boolean(command));
+  // 默认 python3 可能是 3.15，装不了 onnxruntime。本机若另有 3.9–3.14，也试这些路径。
+  const extras = [
+    "/usr/bin/python3",
+    "/Library/Developer/CommandLineTools/usr/bin/python3.9",
+    "/Library/Frameworks/Python.framework/Versions/3.14/bin/python3",
+    "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3",
+    "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3",
+  ].filter((command) => existsSync(command));
+  return [...new Set([...names, ...extras])];
+}
 
 export interface CrecgecRuntimeConfig {
   account: string;
@@ -42,6 +72,14 @@ export class NeedsManualLoginError extends Error {
     super(message);
     this.name = "NeedsManualLoginError";
     this.screenshotPath = screenshotPath;
+  }
+}
+
+/** 本机没有 python3 或 ddddocr 时抛出，调用方不再空转重试。 */
+class CaptchaRecognizerUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CaptchaRecognizerUnavailableError";
   }
 }
 
@@ -88,23 +126,267 @@ function looksBlocked(body: string): boolean {
   );
 }
 
-async function hasCaptcha(page: Page): Promise<boolean> {
-  const input = page
-    .locator(
-      "input[placeholder*='验证码'], input[name*='captcha' i], input[id*='captcha' i]",
-    )
-    .first();
-  if (await input.isVisible().catch(() => false)) return true;
+function decodeDataUrl(src: string | null): Buffer | null {
+  if (!src) return null;
+  const match = src.match(
+    /^data:image\/[a-zA-Z0-9.+-]+;base64,([A-Za-z0-9+/=\s]+)$/,
+  );
+  if (!match) return null;
+  const buffer = Buffer.from(match[1].replace(/\s/g, ""), "base64");
+  return buffer.length > 0 ? buffer : null;
+}
 
-  const widget = page
-    .locator(
-      "img[src*='captcha' i], [class*='captcha' i], [id*='captcha' i], .verify-img, .slider-verify",
-    )
-    .first();
-  if (await widget.isVisible().catch(() => false)) return true;
+function captchaRejected(text: string): boolean {
+  return /验证码/.test(text) && /错误|不正确|失效|过期|有误|失败/.test(text);
+}
 
+function credentialError(text: string): boolean {
+  return /用户名或密码|账号或密码|密码错误|用户不存在|账号不存在|账号已锁定|用户被锁定/.test(
+    text,
+  );
+}
+
+async function pageNotice(page: Page): Promise<string> {
   const body = await page.locator("body").innerText().catch(() => "");
-  return /请输入图片验证码|图片验证码|拖动滑块|滑块验证/.test(body);
+  const toast = await page
+    .locator(".el-message, .el-message__content")
+    .allInnerTexts()
+    .catch(() => [] as string[]);
+  return `${body}\n${toast.join("\n")}`;
+}
+
+/** 滑块或短信验证不自动处理。 */
+async function hasNonImageChallenge(page: Page): Promise<boolean> {
+  const slider = page
+    .locator(".slider-verify, .slide-verify, [class*='slide-verify']")
+    .first();
+  if (await slider.isVisible().catch(() => false)) return true;
+  const sms = page.getByPlaceholder("请输入短信验证码");
+  if (await sms.isVisible().catch(() => false)) return true;
+  const body = await page.locator("body").innerText().catch(() => "");
+  return /拖动滑块|滑块验证/.test(body);
+}
+
+async function waitForCaptchaImage(page: Page): Promise<boolean> {
+  const img = page.locator("img.verificationCode").first();
+  const visible = await img
+    .waitFor({ state: "visible", timeout: 8_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!visible) return false;
+
+  const deadline = Date.now() + 8_000;
+  while (Date.now() < deadline) {
+    const src = (await img.getAttribute("src").catch(() => "")) ?? "";
+    if (
+      src.startsWith("data:image") ||
+      src.startsWith("http") ||
+      src.startsWith("blob:")
+    ) {
+      return true;
+    }
+    await page.waitForTimeout(300);
+  }
+  return true;
+}
+
+async function readCaptchaImage(page: Page): Promise<Buffer | null> {
+  const img = page.locator("img.verificationCode").first();
+  const src = await img.getAttribute("src").catch(() => null);
+  const decoded = decodeDataUrl(src);
+  if (decoded) return decoded;
+  try {
+    const bytes = await img.screenshot({ type: "png" });
+    return bytes.length > 0 ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+async function refreshCaptcha(page: Page): Promise<boolean> {
+  const img = page.locator("img.verificationCode").first();
+  const previous = (await img.getAttribute("src").catch(() => "")) ?? "";
+  await img.click().catch(() => undefined);
+  try {
+    await page.waitForFunction(
+      (prev) => {
+        const node = document.querySelector("img.verificationCode");
+        const src = node?.getAttribute("src") ?? "";
+        return src.length > 20 && src !== prev;
+      },
+      previous,
+      { timeout: 8_000 },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function probePython(command: string): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    const child = spawn(command, ["-c", "import ddddocr"], { stdio: "ignore" });
+    let settled = false;
+    const finish = (result: boolean | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(false);
+    }, 60_000);
+    child.on("error", () => finish(null));
+    child.on("close", (code) => finish(code === 0));
+  });
+}
+
+let resolvedPython: string | null = null;
+
+/** 优先使用已经装好 ddddocr 的解释器。Python 3.15 目前没有 onnxruntime。 */
+async function resolvePython(): Promise<string> {
+  if (resolvedPython) return resolvedPython;
+  const candidates = pythonCandidates();
+  for (const command of candidates) {
+    const available = await probePython(command);
+    if (available) {
+      resolvedPython = command;
+      return command;
+    }
+  }
+  resolvedPython = candidates[0] ?? "python3";
+  return resolvedPython;
+}
+
+function recognizeCaptcha(image: Buffer, python: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(python, [CAPTCHA_SCRIPT], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        PYTHONWARNINGS: "ignore",
+        PYTHONIOENCODING: "utf-8",
+      },
+    });
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    let settled = false;
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+    }, 120_000);
+
+    const finish = (error: Error | null, text?: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(text ?? "");
+    };
+
+    child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
+    child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
+    child.stdin?.on("error", () => undefined);
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      finish(
+        new CaptchaRecognizerUnavailableError(
+          error.code === "ENOENT"
+            ? `未找到 ${python}，无法识别图片验证码。请安装 Python 3.9–3.14 后执行: python3 -m pip install ddddocr`
+            : `验证码识别进程启动失败：${error.message}`,
+        ),
+      );
+    });
+    child.on("close", (code) => {
+      const text = Buffer.concat(stdout).toString("utf8").trim();
+      const message = Buffer.concat(stderr).toString("utf8").trim();
+      if (code === 2) {
+        finish(
+          new CaptchaRecognizerUnavailableError(
+            message ||
+              "未安装 ddddocr。请使用 Python 3.9–3.14 执行: python3 -m pip install ddddocr",
+          ),
+        );
+        return;
+      }
+      if (code !== 0 || !CAPTCHA_TEXT.test(text)) {
+        finish(new Error(message || "验证码识别结果无效"));
+        return;
+      }
+      finish(null, text);
+    });
+    try {
+      child.stdin.end(image);
+    } catch {
+      // 进程未启动时写入会失败，由 error/close 回调处理。
+    }
+  });
+}
+
+type CaptchaSolveResult =
+  | { status: "success" }
+  | { status: "credentials" }
+  | { status: "failed"; message: string };
+
+async function submitWithCaptcha(
+  page: Page,
+  credentials: Pick<CrecgecRuntimeConfig, "account" | "password">,
+): Promise<CaptchaSolveResult> {
+  let unavailable: string | null = null;
+
+  for (let attempt = 1; attempt <= CAPTCHA_ATTEMPTS; attempt += 1) {
+    if (attempt > 1) {
+      const refreshed = await refreshCaptcha(page);
+      if (!refreshed) {
+        console.log("[crawler:crecgec] 刷新验证码图片未成功，仍尝试识别当前图片");
+      }
+    }
+
+    const image = await readCaptchaImage(page);
+    if (!image) {
+      console.log(`[crawler:crecgec] 第 ${attempt} 次未读到验证码图片`);
+      continue;
+    }
+
+    let code: string;
+    try {
+      code = await recognizeCaptcha(image, await resolvePython());
+    } catch (error) {
+      if (error instanceof CaptchaRecognizerUnavailableError) {
+        unavailable = error.message;
+        console.error(`[crawler:crecgec] ${error.message}`);
+        break;
+      }
+      console.log(`[crawler:crecgec] 第 ${attempt} 次验证码识别失败`);
+      continue;
+    }
+
+    console.log(`[crawler:crecgec] 第 ${attempt} 次识别验证码：${code}`);
+    await page.getByPlaceholder("请输入图片验证码").fill(code);
+    await page.getByPlaceholder("请输入用户名或邮箱").fill(credentials.account);
+    await page.getByPlaceholder("请输入密码").fill(credentials.password);
+    await clickLogin(page);
+
+    const outcome = await waitForLoginOutcome(page, 12_000);
+    if (outcome === "success") return { status: "success" };
+    if (outcome === "credentials") return { status: "credentials" };
+    console.log(
+      `[crawler:crecgec] 第 ${attempt} 次验证码未通过${
+        attempt < CAPTCHA_ATTEMPTS ? "，刷新后重试" : ""
+      }`,
+    );
+  }
+
+  if (unavailable) {
+    return {
+      status: "failed",
+      message: `${unavailable}。请安装后重试，或执行 npm run crawler:login 人工登录一次`,
+    };
+  }
+  return {
+    status: "failed",
+    message:
+      "图片验证码自动识别未通过，请执行 npm run crawler:login 人工登录一次；会话会保存并自动复用",
+  };
 }
 
 async function saveLoginScreenshot(page: Page): Promise<string | null> {
@@ -155,6 +437,27 @@ async function clickLogin(page: Page): Promise<void> {
   await page.press('input[placeholder="请输入密码"]', "Enter").catch(() => undefined);
 }
 
+type LoginOutcome = "success" | "captcha" | "credentials" | "timeout";
+
+async function waitForLoginOutcome(
+  page: Page,
+  timeoutMs: number,
+): Promise<LoginOutcome> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await page.waitForTimeout(800);
+    const text = await pageNotice(page);
+    if (looksBlocked(text)) {
+      throw new Error("登录被平台安全策略拦截，请降低频率或联系平台处理");
+    }
+    if (!isLoginUrl(page.url()) && !text.includes("请登录")) return "success";
+    if (credentialError(text)) return "credentials";
+    if (captchaRejected(text)) return "captcha";
+  }
+  if (!isLoginUrl(page.url())) return "success";
+  return "timeout";
+}
+
 async function waitForLoginSuccess(
   page: Page,
   timeoutMs: number,
@@ -175,7 +478,7 @@ async function waitForLoginSuccess(
 
 /**
  * 自动填写账号密码并登录。
- * manual=true 时，如果出现验证码会等待人工处理（用于 CLI）。
+ * 先识别图片验证码；manual=true 且识别失败时，等待人工在浏览器中完成。
  */
 export async function loginCrecgec(
   context: BrowserContext,
@@ -197,37 +500,55 @@ export async function loginCrecgec(
       return;
     }
 
+    const landed = await page.locator("body").innerText().catch(() => "");
+    if (looksBlocked(landed)) {
+      throw new Error("登录被平台安全策略拦截，请降低频率或联系平台处理");
+    }
+
+    await page
+      .getByPlaceholder("请输入用户名或邮箱")
+      .waitFor({ state: "visible", timeout: 15_000 });
     await page
       .getByPlaceholder("请输入用户名或邮箱")
       .fill(credentials.account);
     await page.getByPlaceholder("请输入密码").fill(credentials.password);
-    await clickLogin(page);
 
-    // 先等自动登录；如果验证码出现，根据模式转人工或报错。
-    const autoDeadline = Date.now() + 20_000;
-    let captcha = false;
     let success = false;
-    while (Date.now() < autoDeadline) {
-      await page.waitForTimeout(1_000);
-      const body = await page.locator("body").innerText().catch(() => "");
-      if (looksBlocked(body)) {
-        throw new Error("登录被平台安全策略拦截，请降低频率或联系平台处理");
-      }
-      if (!isLoginUrl(page.url()) && !body.includes("请登录")) {
+    let manualMessage: string | null = null;
+
+    const imageReady = await waitForCaptchaImage(page);
+    const slider = await hasNonImageChallenge(page);
+
+    if (imageReady && !slider) {
+      const solved = await submitWithCaptcha(page, credentials);
+      if (solved.status === "success") {
         success = true;
-        break;
+      } else if (solved.status === "credentials") {
+        const screenshotPath = await saveLoginScreenshot(page);
+        throw new NeedsManualLoginError(
+          "自动登录未成功，请检查账号密码",
+          screenshotPath,
+        );
+      } else {
+        manualMessage = solved.message;
       }
-      if (await hasCaptcha(page)) {
-        captcha = true;
-        break;
+    } else if (!slider) {
+      await clickLogin(page);
+      success = (await waitForLoginOutcome(page, 15_000)) === "success";
+      if (!success) {
+        manualMessage =
+          "自动登录未成功，请检查账号密码或执行 npm run crawler:login";
       }
+    } else {
+      manualMessage =
+        "登录出现滑块或短信验证，请执行 npm run crawler:login 人工完成";
     }
 
-    if (!success && captcha) {
+    if (!success && manualMessage) {
       const screenshotPath = await saveLoginScreenshot(page);
       if (options.manual) {
         console.log(
-          "[crawler:crecgec] 登录需要验证码，请在打开的浏览器中完成验证码并点击登录",
+          `[crawler:crecgec] ${manualMessage}。请在打开的浏览器中完成验证码并点击登录`,
         );
         success = await waitForLoginSuccess(page, 5 * 60_000);
         if (!success) {
@@ -237,17 +558,10 @@ export async function loginCrecgec(
           );
         }
       } else {
-        throw new NeedsManualLoginError(
-          "自动登录需要图片验证码，请执行 npm run crawler:login 人工登录一次；" +
-            "会话会保存并自动复用",
-          screenshotPath,
-        );
+        throw new NeedsManualLoginError(manualMessage, screenshotPath);
       }
     }
 
-    if (!success) {
-      success = await waitForLoginSuccess(page, 15_000);
-    }
     if (!success) {
       const screenshotPath = await saveLoginScreenshot(page);
       throw new NeedsManualLoginError(

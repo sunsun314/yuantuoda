@@ -255,7 +255,7 @@ export function CrawlerConfigPanel({
 
             {source === "crecgec" ? (
               <div className="rounded-md border border-brand/20 bg-brand-soft/40 px-3 py-2 text-[12px] leading-5 text-ink-muted">
-                账号密码用于自动登录；如出现图片验证码，需执行一次
+                账号密码用于自动登录，图片验证码会自动识别。识别失败时执行一次
                 <code className="mx-1 rounded bg-white px-1 py-0.5 text-[11px]">npm run crawler:login</code>
                 人工登录，之后自动复用会话。
               </div>
