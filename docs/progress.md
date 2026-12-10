@@ -1015,3 +1015,10 @@ AI 识别失败或字段缺失时，详情页可人工修正：
 - 新商机 id=823，附件 PDF 1 个，AI 解析成功；
 - 再次运行被 30 分钟频率限制拦截，验证通过；
 - AI 筛选本轮返回 FAILED，爬虫和 AI 解析本身正常，筛选需单独排查。
+
+## AI 标讯列表：projectCode 为空被误过滤（2026-12-10）
+
+- 现象：主看板待处理 3 条，AI 标讯列表只显示 1 条；
+- 原因：`listNotices` 使用 `NOT (projectCode LIKE 'BID-%' OR parsedJson LIKE ...)`，MySQL 中 NULL 的 NOT LIKE 结果仍为 NULL，导致 projectCode 为空的标讯被整体排除；
+- 修复：显式保留 `projectCode IS NULL` 和 `parsedJson IS NULL`，再排除 BID- / PROJECT_CREATED；
+- 验证：默认「进行中」列表现在返回 3 条，与看板一致。

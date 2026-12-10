@@ -102,15 +102,23 @@ export async function listNotices(
       });
     }
 
-    if (and.length > 0) where.AND = and;
-
     // AI 标讯只展示尚未立项的标讯；已立项记录继续在 AI执行 / AI成交反馈查看。
-    where.NOT = {
+    // 注意：MySQL 中 NULL NOT LIKE 结果仍为 NULL，不能直接用 NOT (projectCode LIKE ...)，
+    // 否则 projectCode 为空的标讯会被误排除。这里显式保留 NULL。
+    and.push({
       OR: [
-        { projectCode: { startsWith: "BID-" } },
-        { parsedJson: { contains: '"status":"PROJECT_CREATED"' } },
+        { projectCode: null },
+        { projectCode: { not: { startsWith: "BID-" } } },
       ],
-    };
+    });
+    and.push({
+      OR: [
+        { parsedJson: null },
+        { NOT: { parsedJson: { contains: '"status":"PROJECT_CREATED"' } } },
+      ],
+    });
+
+    if (and.length > 0) where.AND = and;
 
     const [total, rows] = await prisma.$transaction([
       prisma.opportunity.count({ where }),
