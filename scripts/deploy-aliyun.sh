@@ -425,6 +425,34 @@ install_browser_deps() {
   fi
 }
 
+install_docx_runtime() {
+  log "安装 Word 模板渲染依赖（LibreOffice + python-docx）"
+  if [ "$OS_FAMILY" = "debian" ]; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y libreoffice-writer python3-venv python3-pip fonts-noto-cjk || \
+      warn "LibreOffice / 中文字体安装失败，原版式生成会回退 HTML"
+  else
+    dnf install -y libreoffice-writer python3-pip || \
+      dnf install -y libreoffice || \
+      warn "LibreOffice 安装失败，原版式生成会回退 HTML"
+    dnf install -y google-noto-sans-cjk-fonts || \
+      dnf install -y wqy-microhei-fonts || \
+      warn "中文字体安装失败"
+    dnf install -y google-noto-serif-cjk-fonts >/dev/null 2>&1 || true
+  fi
+
+  if ! command -v soffice >/dev/null 2>&1 && [ ! -x /usr/bin/soffice ]; then
+    warn "未找到 soffice，原版式生成会回退 HTML 模板"
+  fi
+
+  log "创建 python-docx 虚拟环境（$DATA_DIR/.venv-docx）"
+  mkdir -p "$DATA_DIR"
+  chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
+  if ! run_as_app "cd '$APP_DIR' && python3 -m venv '$DATA_DIR/.venv-docx' && '$DATA_DIR/.venv-docx/bin/pip' install --quiet --upgrade pip && '$DATA_DIR/.venv-docx/bin/pip' install --quiet -r scripts/document/requirements.txt"; then
+    warn "python-docx 安装失败，原版式生成会回退 HTML 模板"
+  fi
+  chown -R "$APP_USER:$APP_USER" "$DATA_DIR/.venv-docx" 2>/dev/null || true
+}
+
 install_crawler_deps() {
   [ "$INSTALL_CRAWLER" = "yes" ] || return
   warn "中铁鲁班爬虫首次仍需人工登录："
@@ -484,6 +512,7 @@ main() {
   write_env
   install_and_build
   install_browser_deps
+  install_docx_runtime
   install_service
   install_nginx
   install_ai_worker

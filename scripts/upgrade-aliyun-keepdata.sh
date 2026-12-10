@@ -274,6 +274,25 @@ mv "$APP_DIR" "$BACKUP"
 mv "$STAGE" "$APP_DIR"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
+# Word 模板渲染依赖：LibreOffice + python-docx + Noto CJK 字体
+log "检查 Word 模板渲染依赖"
+if command -v apt-get >/dev/null 2>&1; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y libreoffice-writer python3-venv fonts-noto-cjk >/dev/null 2>&1 || \
+    warn "LibreOffice / 中文字体安装失败，原版式生成会回退 HTML"
+elif command -v dnf >/dev/null 2>&1; then
+  dnf install -y libreoffice-writer python3-pip >/dev/null 2>&1 || \
+    dnf install -y libreoffice >/dev/null 2>&1 || \
+    warn "LibreOffice 安装失败，原版式生成会回退 HTML"
+  dnf install -y google-noto-sans-cjk-fonts >/dev/null 2>&1 || true
+  dnf install -y google-noto-serif-cjk-fonts >/dev/null 2>&1 || true
+fi
+mkdir -p "$DATA_DIR"
+chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
+if ! run_as_app "cd '$APP_DIR' && python3 -m venv '$DATA_DIR/.venv-docx' && '$DATA_DIR/.venv-docx/bin/pip' install --quiet --upgrade pip && '$DATA_DIR/.venv-docx/bin/pip' install --quiet -r scripts/document/requirements.txt"; then
+  warn "python-docx 安装失败，原版式生成会回退 HTML"
+fi
+chown -R "$APP_USER:$APP_USER" "$DATA_DIR/.venv-docx" 2>/dev/null || true
+
 # ------------------------------------------------------------
 # 6. 启动与健康检查
 # ------------------------------------------------------------

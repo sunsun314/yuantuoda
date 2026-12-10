@@ -18,6 +18,7 @@ tar $TAR_EXTRA \
   --exclude='./data' \
   --exclude='./storage' \
   --exclude='./.data' \
+  --exclude='./.venv-docx' \
   --exclude='./contracts' \
   --exclude='./client-docs' \
   --exclude='./.git' \

@@ -21,6 +21,7 @@ import {
   type BidDocumentTable,
 } from "../bid-document-spec";
 import { htmlToPdf } from "../pdf";
+import { renderBidFromDocx, type DocxQuoteRow } from "../docx-template";
 import {
   readStorageFile,
   removeStorageFile,
@@ -40,6 +41,7 @@ import type {
   RunComplianceInput,
   RunComplianceResult,
   ParsedFields,
+  RequirementLine,
 } from "../types";
 import { resolveActor, writeLog } from "./log";
 import { transition } from "./opportunity";
@@ -335,6 +337,43 @@ function specCells(
     }
     if (/备注/.test(key)) return remark || "—";
     return "—";
+  });
+}
+
+function templateQuoteRows(
+  columns: string[],
+  lines: QuoteLine[],
+  requirements: RequirementLine[],
+  fields: ParsedFields,
+): DocxQuoteRow[] {
+  const taxAware = columns.some((column) => /含税/.test(column));
+  const text = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.trim() : "";
+
+  return lines.map((line, index) => {
+    const requirement = requirements[index];
+    const row: DocxQuoteRow = {};
+    columns.forEach((column, columnIndex) => {
+      const key = column.replace(/\s+/g, "");
+      let value = "";
+      if (/包件号/.test(key)) value = text(fields.batch);
+      else if (/服务名称|^名称$|品名/.test(key)) {
+        value = requirement?.name || line.name;
+      } else if (/服务明细|规格型号|规格/.test(key)) {
+        value = requirement?.spec || line.spec;
+      } else if (/单位/.test(key)) value = requirement?.unit || line.unit;
+      else if (/数量/.test(key)) {
+        const qty = requirement?.qty ?? line.qty;
+        value = qty === null || qty === undefined ? "" : String(qty);
+      } else if (/不含税.*单价/.test(key)) value = taxAware ? "" : line.unitPrice?.toFixed(2) ?? "";
+      else if (/含税.*单价|^单价/.test(key)) value = line.unitPrice?.toFixed(2) ?? "";
+      else if (/税率/.test(key)) value = "";
+      else if (/不含税.*(总价|金额)/.test(key)) value = taxAware ? "" : line.amount.toFixed(2);
+      else if (/(含税.*)?(总价|金额)/.test(key)) value = line.amount.toFixed(2);
+      else if (/到货时间|交货期|交付/.test(key)) value = text(fields.delivery);
+      row[String(columnIndex)] = value;
+    });
+    return row;
   });
 }
 
@@ -711,7 +750,50 @@ export async function generateDocument(
       }
     }
 
-    const pdf = await htmlToPdf(html);
+    let pdf: Buffer | null = null;
+    let renderer = "html";
+    if (documentSpec && documentSpec.quoteTable) {
+      const sourceFile = readFiles(opportunity.files).find(
+        (file) =>
+          file.type === "TENDER" && /\.docx?$/i.test(file.path),
+      );
+      const startChapter =
+        documentSpec.chapters.find(
+          (chapter) =>
+            chapter.partOfBid !== false && /报价|投标|响应/.test(chapter.title),
+        ) ?? documentSpec.chapters.find((chapter) => chapter.partOfBid !== false);
+      if (sourceFile && startChapter) {
+        try {
+          const result = await renderBidFromDocx({
+            sourceFile: sourceFile.path,
+            startMarker: startChapter.title,
+            company: companyInfo,
+            quote: {
+              columns: documentSpec.quoteTable.columns,
+              rows: templateQuoteRows(
+                documentSpec.quoteTable.columns,
+                lines,
+                requirements,
+                parsed?.fields ?? {},
+              ),
+            },
+            images: {
+              seal: company.sealPath,
+              license: company.businessLicensePath,
+              bankAccount: company.bankAccountPath,
+            },
+            generatedAt,
+          });
+          pdf = result.pdf;
+          renderer = "docx";
+        } catch (error) {
+          console.warn("[generateDocument] 原版式生成失败，回退 HTML 模板", error);
+        }
+      }
+    }
+    if (!pdf) {
+      pdf = await htmlToPdf(html);
+    }
     const stored = await writeStorageFile(storageKey, pdf, {
       contentType: "application/pdf",
       upsert: true,
@@ -747,7 +829,7 @@ export async function generateDocument(
           action: "document.generate",
           bizType: "OPPORTUNITY",
           bizId: opportunity.id,
-          summary: `生成报价文件 ${fileName}（${stored.size} 字节，投标公司：${company.name}）`,
+          summary: `生成报价文件 ${fileName}（${stored.size} 字节，投标公司：${company.name}，渲染：${renderer}）`,
           before: { bidFiles: previousFiles },
           after: {
             bidFiles: nextFiles,
@@ -755,6 +837,7 @@ export async function generateDocument(
             bidPrice,
             companyId: company.id,
             companyName: company.name,
+            renderer,
             generatedAt: generatedAt.toISOString(),
           },
         },

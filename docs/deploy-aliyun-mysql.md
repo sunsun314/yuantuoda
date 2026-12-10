@@ -171,6 +171,31 @@ server {
 
 ### 报价文件 PDF
 
+2026-12 起，报价文件优先按招标文件原 Word 版式生成，需要额外安装 LibreOffice 与 python-docx：
+
+```bash
+# Ubuntu / Debian
+apt-get install -y libreoffice-writer python3-venv fonts-noto-cjk
+
+# Alibaba Cloud Linux / RHEL
+dnf install -y libreoffice-writer python3-pip
+dnf install -y google-noto-sans-cjk-fonts google-noto-serif-cjk-fonts
+
+# python-docx 运行时（放在数据盘，升级时复用）
+bash scripts/setup-docx-runtime.sh /data/bidops-storage/.venv-docx
+```
+
+检查：
+
+```bash
+soffice --version
+/data/bidops-storage/.venv-docx/bin/python -c "import docx"
+fc-list :lang=zh | head
+```
+
+依赖缺失时系统自动回退到 HTML 模板，不会中断生成。
+
+
 报价文件由 Playwright Chromium 渲染为 A4 PDF。部署脚本会自动安装 Chromium 与中文字体；手动部署时执行：
 
 ```bash
