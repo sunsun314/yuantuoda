@@ -73,7 +73,7 @@ timeout       默认 180s（调用方可传 timeoutMs）
 | 操作日志 | `operation_log.action = ai.parse_document` |
 | 提示词版本 | `document-extract-v3`（`lib/ai/prompts/document-extract/index.ts:9`） |
 | 重试 | `attempts < 3` 回 `PENDING`，否则 `FAILED`（`worker.ts:281`） |
-| 跳过条件 | 无可解析附件、附件抽不出文本、旧版 .doc、扫描件 → `SKIPPED` |
+| 跳过条件 | 无可解析附件、附件抽不出文本、加密/损坏 Word、扫描件 → `SKIPPED` |
 
 输入限制：文档文本截断 5 万字符（`worker.ts:27` `MAX_DOCUMENT_CHARS`）。
 

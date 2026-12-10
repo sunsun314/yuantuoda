@@ -10,6 +10,7 @@
 import path from "node:path";
 
 import mammoth from "mammoth";
+import WordExtractor from "word-extractor";
 import * as XLSX from "xlsx";
 
 import {
@@ -89,6 +90,18 @@ export async function GET(
     }
 
     const data = await readStorageFile(key);
+
+    if (extension === ".doc") {
+      const document = await new WordExtractor().extract(data);
+      const text = document.getBody().trim();
+      return htmlResponse(
+        name,
+        text
+          ? `<pre>${escapeHtml(text)}</pre>`
+          : '<p class="empty">文档没有可展示的内容。</p>',
+        fileHref,
+      );
+    }
 
     if (extension === ".docx") {
       const result = await mammoth.convertToHtml({ buffer: data });

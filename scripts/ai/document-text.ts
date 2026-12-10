@@ -6,6 +6,7 @@
 import path from "node:path";
 
 import AdmZip from "adm-zip";
+import WordExtractor from "word-extractor";
 import * as XLSX from "xlsx";
 
 import { readStorageFile, toStorageKey } from "../../lib/storage";
@@ -13,6 +14,7 @@ import { extractPdfText } from "./pdf-text";
 
 const SUPPORTED_EXTENSIONS = new Set([
   ".pdf",
+  ".doc",
   ".docx",
   ".xlsx",
   ".xls",
@@ -103,6 +105,10 @@ export async function extractDocumentText(
 
   const buffer = await readStorageFile(key);
 
+  if (extension === ".doc") {
+    const document = await new WordExtractor().extract(buffer);
+    return { text: document.getBody().trim(), pages: 0, kind: "doc" };
+  }
   if (extension === ".docx") {
     return { text: extractDocx(buffer), pages: 0, kind: "docx" };
   }
