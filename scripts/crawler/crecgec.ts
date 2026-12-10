@@ -319,7 +319,10 @@ async function main(): Promise<void> {
 
     browser = await launchCrawlerBrowser({
       headless: process.env.CRECGEC_HEADLESS === "1",
-      args: ["--disable-blink-features=AutomationControlled"],
+      args: [
+        "--disable-blink-features=AutomationControlled",
+        "--no-proxy-server",
+      ],
     });
     context = await ensureCrecgecSession(browser, config, { manual: false });
     await prisma.crawlerConfig.updateMany({

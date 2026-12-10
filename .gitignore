@@ -43,3 +43,7 @@ public/demo/crecgec/
 
 # crawler downloads
 storage/
+
+# Python cache
+__pycache__/
+*.pyc

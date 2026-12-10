@@ -29,7 +29,10 @@ async function main(): Promise<void> {
       headless: false,
       viewport: { width: 1440, height: 900 },
       locale: "zh-CN",
-      args: ["--disable-blink-features=AutomationControlled"],
+      args: [
+        "--disable-blink-features=AutomationControlled",
+        "--no-proxy-server",
+      ],
     },
   );
 
