@@ -1,3 +1,7 @@
+"use client";
+
+import { useMemo, useState } from "react";
+
 import { formatDateTime } from "@/components/format";
 import type { MaterialTable } from "@/lib/types";
 
@@ -5,15 +9,44 @@ function isNumericColumn(header: string): boolean {
   return /数量|单价|合价|金额|税率|比例/.test(header);
 }
 
-/**
- * 商机详情：只读展示招标附件中的物料/报价表。
- * 不做编辑、不读取供应商报价。
- */
-export function OpportunityMaterialTable({ table }: { table: MaterialTable }) {
-  const summaryText =
+function summaryTextOf(table: MaterialTable): string {
+  return (
     table.summaryRow
-      ?.filter((cell) => cell && !/^(合计|合价)/.test(cell))
-      .join(" / ") ?? "";
+      ?.map((cell, index) => ({
+        cell: cell.trim(),
+        header: table.columns[index] ?? "",
+      }))
+      .filter(
+        (item) =>
+          item.cell &&
+          !/^(合计|合价)/.test(item.cell) &&
+          /数量|金额|合价|总价|合计|税额|税率/.test(item.header),
+      )
+      .map((item) => item.cell)
+      .join(" / ") ?? ""
+  );
+}
+
+/**
+ * 商机详情：只读展示附件解析出的物料/报价表。
+ * 多张表时允许切换，不做编辑、不读取供应商报价。
+ */
+export function OpportunityMaterialTable({
+  tables,
+  selectedId,
+}: {
+  tables: MaterialTable[];
+  selectedId?: string | null;
+}) {
+  const [activeId, setActiveId] = useState(selectedId ?? tables[0]?.id ?? "");
+  const active = useMemo(
+    () => tables.find((table) => table.id === activeId) ?? tables[0] ?? null,
+    [tables, activeId],
+  );
+
+  if (!active) return null;
+  const summaryText = summaryTextOf(active);
+  const hasMultiple = tables.length > 1;
 
   return (
     <section className="card mt-4 overflow-hidden">
@@ -26,17 +59,35 @@ export function OpportunityMaterialTable({ table }: { table: MaterialTable }) {
             </span>
           </div>
           <p className="mt-1 text-[11px] text-ink-faint">
-            来源：{table.sourceFile} · {formatDateTime(table.extractedAt)}
+            来源：{active.sourceFile}
+            {active.page ? ` · 第 ${active.page} 页` : ""} ·{" "}
+            {formatDateTime(active.extractedAt)}
           </p>
         </div>
-        <span className="text-[11px] text-ink-faint">只读展示</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {hasMultiple ? (
+            <select
+              className="select h-8 w-[280px] text-[12px]"
+              value={active.id}
+              onChange={(event) => setActiveId(event.target.value)}
+            >
+              {tables.map((table, index) => (
+                <option key={table.id} value={table.id}>
+                  表 {index + 1} · {table.sourceFile}
+                  {table.page ? ` · 第 ${table.page} 页` : ""}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          <span className="text-[11px] text-ink-faint">只读展示</span>
+        </div>
       </div>
 
       <div className="overflow-x-auto">
         <table className="w-full min-w-[900px] border-collapse text-[12px]">
           <thead>
             <tr className="bg-surface text-[11px] text-ink-muted">
-              {table.columns.map((column, index) => (
+              {active.columns.map((column, index) => (
                 <th
                   key={`${column}-${index}`}
                   className={`whitespace-nowrap border-b border-line px-3 py-2 ${
@@ -49,9 +100,9 @@ export function OpportunityMaterialTable({ table }: { table: MaterialTable }) {
             </tr>
           </thead>
           <tbody>
-            {table.rows.map((row, rowIndex) => (
+            {active.rows.map((row, rowIndex) => (
               <tr key={rowIndex} className="align-top">
-                {table.columns.map((column, columnIndex) => (
+                {active.columns.map((column, columnIndex) => (
                   <td
                     key={`${rowIndex}-${columnIndex}`}
                     className={`border-b border-line px-3 py-2 ${

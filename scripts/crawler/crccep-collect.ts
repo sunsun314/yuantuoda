@@ -29,6 +29,8 @@ import { isSupportedDocument } from "../ai/document-text";
 import type { DemoFile } from "../../lib/types";
 import type { CrccepRegisterResult } from "./crccep-register";
 import { containsExcludedKeyword } from "./crccep-register";
+import { classifyNotice } from "../../lib/actions/notice-classify";
+import { screenNotice } from "../../lib/actions/notice-screening";
 
 const SOURCE = "crccep";
 const VIEW_PATTERN = /^(查看|查看详情)$/;
@@ -315,6 +317,20 @@ async function openDetail(
 }
 
 /** 找到「采购文件」附件区域；找不到时返回 null，避免误下载其它文件。 */
+async function findVisibleFileBox(page: Page): Promise<Locator | null> {
+  const boxes = page.locator(".file-box");
+  const count = await boxes.count().catch(() => 0);
+  for (let index = 0; index < count; index += 1) {
+    const box = boxes.nth(index);
+    if (!(await isVisible(box))) continue;
+    if ((await box.locator(".file-preview-group").count().catch(() => 0)) === 0) {
+      continue;
+    }
+    return box;
+  }
+  return null;
+}
+
 async function findPurchaseFileScope(page: Page): Promise<Locator | null> {
   let label = page.getByText("采购文件", { exact: false }).first();
   if (!(await label.count().catch(() => 0))) return null;
@@ -462,7 +478,18 @@ export async function downloadAttachments(
   detailPage: Page,
   externalId: string,
 ): Promise<DemoFile[]> {
-  const scope = await findPurchaseFileScope(detailPage);
+  // 详情页的「采购文件」区域可能比 DOMContentLoaded 晚几秒渲染，
+  // 先显式等待文件区域出现，避免过早判断为“没有附件”。
+  await detailPage
+    .locator(".file-box:visible, .file-preview-group:visible")
+    .first()
+    .waitFor({ state: "visible", timeout: 20_000 })
+    .catch(() => undefined);
+  await detailPage.waitForTimeout(1_000);
+
+  const scope =
+    (await findVisibleFileBox(detailPage)) ??
+    (await findPurchaseFileScope(detailPage));
   if (!scope) {
     console.warn(`[crawler:${SOURCE}] 详情页没有找到「采购文件」区域`);
     return [];
@@ -669,6 +696,14 @@ async function createOpportunity(params: {
     await enqueueAiParseJobOnce(created.id).catch((error) => {
       console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
     });
+  } else {
+    // 没有可解析附件时也要自动分类和筛选，不能只停留在爬虫兜底结果。
+    try {
+      await classifyNotice({ noticeId: created.id });
+      await screenNotice({ noticeId: created.id });
+    } catch (error) {
+      console.warn(`[crawler:${SOURCE}] AI 分类/筛选失败：`, error);
+    }
   }
 
   return created.id;

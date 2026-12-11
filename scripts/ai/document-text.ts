@@ -104,21 +104,27 @@ export async function extractDocumentText(
   }
 
   const buffer = await readStorageFile(key);
-
-  if (extension === ".doc") {
-    const document = await new WordExtractor().extract(buffer);
-    return { text: document.getBody().trim(), pages: 0, kind: "doc" };
-  }
-  if (extension === ".docx") {
-    return { text: extractDocx(buffer), pages: 0, kind: "docx" };
-  }
-  if (extension === ".xlsx" || extension === ".xls") {
-    return { text: extractWorkbook(buffer), pages: 0, kind: extension.slice(1) };
-  }
-
   return {
-    text: buffer.toString("utf8").trim(),
+    text: await extractDocumentTextFromBuffer(buffer, extension),
     pages: 0,
     kind: extension.slice(1),
   };
+}
+
+/** 从内存 buffer 提取文本，供本地临时文件/解压后的文件复用。 */
+export async function extractDocumentTextFromBuffer(
+  buffer: Buffer,
+  extension: string,
+): Promise<string> {
+  if (extension === ".doc") {
+    const document = await new WordExtractor().extract(buffer);
+    return document.getBody().trim();
+  }
+  if (extension === ".docx") {
+    return extractDocx(buffer);
+  }
+  if (extension === ".xlsx" || extension === ".xls") {
+    return extractWorkbook(buffer);
+  }
+  return buffer.toString("utf8").trim();
 }

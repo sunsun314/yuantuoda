@@ -18,6 +18,7 @@ import type { ParsedFields, ParsedNotice } from "../../lib/types";
 import { chatJson, getDeepSeekConfig, type DeepSeekConfig } from "../../lib/ai/deepseek";
 import { systemPromptWithSkillRules } from "../../lib/skill-rules";
 import { screenNotice } from "../../lib/actions/notice-screening";
+import { classifyNotice } from "../../lib/actions/notice-classify";
 import { parseExtraction } from "./extract-document";
 import {
   buildUserPrompt,
@@ -294,6 +295,21 @@ async function processJob(
       },
     });
   });
+
+  // 解析后先做独立的 AI 分类（复杂/简单），再执行 AI 筛选，
+  // 避免只依赖文档抽取提示词里的 classification 字段。
+  try {
+    const classified = await classifyNotice({ noticeId: opportunity.id });
+    if (classified.ok) {
+      console.log(
+        `[ai:worker] #${job.id} AI 分类：${classified.data.classification}（${classified.data.source}）`,
+      );
+    } else {
+      console.warn(`[ai:worker] #${job.id} AI 分类失败：${classified.error}`);
+    }
+  } catch (error) {
+    console.warn("[ai:worker] AI 分类异常：", error);
+  }
 
   try {
     const screened = await screenNotice({ noticeId: opportunity.id });

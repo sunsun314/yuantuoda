@@ -102,8 +102,10 @@ model Opportunity {
   bidDocumentSpecJson         String?   @map("bid_document_spec_json") @db.LongText
   bidDocumentSpecAt           DateTime? @map("bid_document_spec_at")
   bidDocumentSpecModel        String?   @map("bid_document_spec_model")
-  /// JSON 字符串：附件中的物料/报价表（只读展示）
+  /// JSON 字符串：附件中的物料/报价表（最终选中的表）
   materialTableJson           String?   @map("material_table_json") @db.LongText
+  /// JSON 字符串：完整抽取结果（多文件、多表格、警告、AI 校对）
+  materialExtractionJson      String?   @map("material_extraction_json") @db.LongText
   materialTableAt             DateTime? @map("material_table_at")
   /// 生成报价文件时选用的投标公司
   documentCompanyId           Int?      @map("document_company_id")

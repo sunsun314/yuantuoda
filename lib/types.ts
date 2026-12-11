@@ -1398,9 +1398,39 @@ export interface ListCompanyOptionsParams {
 // ------------------------------------------------------------
 
 export interface MaterialTable {
+  id: string;
   columns: string[];
   rows: string[][];
   summaryRow: string[] | null;
   sourceFile: string;
+  tableIndex: number;
+  page: number | null;
+  score: number;
   extractedAt: string;
+}
+
+export type MaterialSourceType = "doc" | "docx" | "pdf" | "zip" | "mixed";
+
+export interface MaterialExtractionFile {
+  name: string;
+  type: string;
+  pages: number;
+  tables: number;
+  textLength: number;
+  textPreview?: string;
+  warnings: string[];
+  error?: string | null;
+}
+
+export interface MaterialExtraction {
+  sourceType: MaterialSourceType;
+  files: MaterialExtractionFile[];
+  tables: MaterialTable[];
+  selectedTableId: string | null;
+  warnings: string[];
+  extractedAt: string;
+  reconciledAt?: string | null;
+  reconcileModel?: string | null;
+  reconcileConfidence?: number | null;
+  conflicts?: string[];
 }
