@@ -87,6 +87,7 @@ function emptyCollection(): CrccepCollectResult {
     skippedDuplicate: 0,
     skippedNoFiles: 0,
     skippedUnregistered: 0,
+    skippedExcluded: 0,
     failed: 0,
     items: [],
     details: [],
@@ -117,6 +118,7 @@ function mergeCollection(
   target.skippedDuplicate += source.skippedDuplicate;
   target.skippedNoFiles += source.skippedNoFiles;
   target.skippedUnregistered += source.skippedUnregistered;
+  target.skippedExcluded += source.skippedExcluded;
   target.failed += source.failed;
   target.items.push(...source.items);
   target.details.push(...source.details);
@@ -227,28 +229,48 @@ async function main(): Promise<void> {
         `method-${index + 1}-${method}-register`,
       );
 
+      // 无论本轮是否新报名，都要补录平台侧已报名的标书：
+      // 1.「进行中」列表里可能仍有刚报名的标书；
+      // 2.「已参与」列表才是历史已报名标书的主入口，本地库清理后靠它回补。
       if (registration.registered > 0) {
         console.log(
           `[crawler:${SOURCE}] ${method} 报名成功 ${registration.registered} 条，刷新列表等待「查看」`,
         );
+      } else {
+        console.log(
+          `[crawler:${SOURCE}] ${method} 本轮无新报名，刷新列表补录已报名标书`,
+        );
+      }
+      const collectionLimit = Number(
+        process.env.CRCCEP_COLLECT_LIMIT ?? "",
+      );
+      const limit =
+        Number.isFinite(collectionLimit) && collectionLimit > 0
+          ? collectionLimit
+          : undefined;
+
+      for (const collectStatus of [
+        CRCCEP_FILTERS.status,
+        CRCCEP_FILTERS.participatedStatus,
+      ]) {
         await page.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });
         await page.waitForTimeout(5_000);
-        // 报名后行按钮会变成「查看」，重新加载时不再勾选「仅显示可报名的」，
-        // 否则已报名标书可能被过滤掉。
         await applyCrccepFilters(page, {
           method,
           onlyRegisterable: false,
+          status: collectStatus,
         });
         const collection = await collectRegisteredTenders(
           context,
           page,
           registration,
+          { limit },
         );
         mergeCollection(collectionTotal, collection);
         await saveDebugPage(
           page,
           run.id,
-          `method-${index + 1}-${method}-collect`,
+          `method-${index + 1}-${method}-${collectStatus}-collect`,
         );
       }
     }
@@ -266,12 +288,13 @@ async function main(): Promise<void> {
         `筛选：${appliedFilters.join("；")}；` +
         `报名成功 ${registrationTotal.registered}；` +
         `采集 ${collectionTotal.collected} 条，重复 ${collectionTotal.skippedDuplicate}，` +
-        `无采购文件 ${collectionTotal.skippedNoFiles}，失败 ${collectionTotal.failed}`,
+        `无采购文件 ${collectionTotal.skippedNoFiles}，` +
+        `劳务/租赁 ${collectionTotal.skippedExcluded}，失败 ${collectionTotal.failed}`,
     });
     console.log(
       `[crawler:${SOURCE}] 完成：报名 ${registrationTotal.registered} 条，` +
         `采集 ${collectionTotal.collected} 条，无附件 ${collectionTotal.skippedNoFiles}，` +
-        `失败 ${collectionTotal.failed}`,
+        `劳务/租赁 ${collectionTotal.skippedExcluded}，失败 ${collectionTotal.failed}`,
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

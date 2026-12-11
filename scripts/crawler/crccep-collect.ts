@@ -2,12 +2,13 @@
  * 中建云采：已报名标书的详情采集。
  *
  * 触发条件：
- * - 本轮自动报名成功（REGISTERED）的标书；
- * - 报名后列表行按钮变为「查看」；
+ * - 列表行状态为已报名（按钮显示「查看」）；
+ * - 包括本轮自动报名成功的标书，也包括历史上已经报名、
+ *   但本地库被清理后不存在记录的标书；
  * - 点击查看进入详情页，找到「采购文件」附件列表；
  * - 下载附件并保存到 storage/crccep/<externalId>/。
  *
- * 只采集本轮报名成功的标书；劳务、租赁、非零费用、无弹窗的标书不会进入这里。
+ * 劳务、租赁标书仍然跳过；本地已存在的标书按重复处理，不重复入库。
  */
 import { createHash } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
@@ -27,6 +28,7 @@ import { safeFileName, writeStorageFile } from "../../lib/storage";
 import { isSupportedDocument } from "../ai/document-text";
 import type { DemoFile } from "../../lib/types";
 import type { CrccepRegisterResult } from "./crccep-register";
+import { containsExcludedKeyword } from "./crccep-register";
 
 const SOURCE = "crccep";
 const VIEW_PATTERN = /^(查看|查看详情)$/;
@@ -40,7 +42,7 @@ export interface CrccepCollectItem {
   noticeId: string;
   externalId: string;
   title: string;
-  sourceUrl: string;
+  sourceUrl: string | null;
 }
 
 export interface CrccepCollectDetail {
@@ -61,6 +63,7 @@ export interface CrccepCollectResult {
   skippedDuplicate: number;
   skippedNoFiles: number;
   skippedUnregistered: number;
+  skippedExcluded: number;
   failed: number;
   items: CrccepCollectItem[];
   details: CrccepCollectDetail[];
@@ -68,22 +71,6 @@ export interface CrccepCollectResult {
 
 async function isVisible(locator: Locator): Promise<boolean> {
   return locator.isVisible().catch(() => false);
-}
-
-function titleMatches(actual: string, expected: string[]): boolean {
-  const normalizedActual = normalizeCrawlTitle(actual);
-  if (!normalizedActual) return false;
-  return expected.some((title) => {
-    const normalizedExpected = normalizeCrawlTitle(title);
-    if (!normalizedExpected) return false;
-    return (
-      normalizedActual === normalizedExpected ||
-      (normalizedExpected.length >= 12 &&
-        normalizedActual.includes(normalizedExpected)) ||
-      (normalizedActual.length >= 12 &&
-        normalizedExpected.includes(normalizedActual))
-    );
-  });
 }
 
 async function findRowRoot(button: Locator): Promise<Locator> {
@@ -174,6 +161,17 @@ function externalIdFromUrl(url: string, title: string): string {
     .update(title || url)
     .digest("hex")
     .slice(0, 16)}`;
+}
+
+/** 中建云采详情可能仍停留在 ManageInfo 列表页，不能把列表 URL 当唯一标识。 */
+function normalizeDetailUrl(url: string | null | undefined): string | null {
+  const value = (url ?? "").trim();
+  if (!value) return null;
+  const hasId =
+    /[?&#](id|noticeId|projectId|tenderId|bidId|purchaseId)=/i.test(value) ||
+    /\/\d{5,}(?:[/?#]|$)/.test(value);
+  if (!hasId) return null;
+  return value;
 }
 
 function textAfterLabel(body: string, labels: string[]): string | null {
@@ -594,10 +592,11 @@ async function createOpportunity(params: {
   body: string;
   files: DemoFile[];
 }): Promise<number | null> {
+  const sourceUrl = normalizeDetailUrl(params.detailUrl);
   const duplicate = await findCrawlDuplicate({
     source: SOURCE,
     externalId: params.externalId,
-    sourceUrl: params.detailUrl,
+    sourceUrl,
     title: params.title,
   });
   if (duplicate.duplicate) return null;
@@ -641,7 +640,7 @@ async function createOpportunity(params: {
       title: params.title,
       projectCode,
       source: SOURCE,
-      sourceUrl: params.detailUrl,
+      sourceUrl,
       externalId: params.externalId,
       purchaser,
       regionCode: null,
@@ -682,6 +681,7 @@ export async function collectRegisteredTenders(
   context: BrowserContext,
   listPage: Page,
   registration: CrccepRegisterResult,
+  options: { limit?: number } = {},
 ): Promise<CrccepCollectResult> {
   const result: CrccepCollectResult = {
     scanned: 0,
@@ -689,24 +689,38 @@ export async function collectRegisteredTenders(
     skippedDuplicate: 0,
     skippedNoFiles: 0,
     skippedUnregistered: 0,
+    skippedExcluded: 0,
     failed: 0,
     items: [],
     details: [],
   };
 
-  const registeredTitles = registration.details
-    .filter((item) => item.status === "REGISTERED")
-    .map((item) => item.title);
-
-  if (registeredTitles.length === 0) {
-    console.log(`[crawler:${SOURCE}] 本轮没有报名成功的标书，跳过详情采集`);
-    return result;
+  // 不再只处理本轮报名成功的标书：
+  // 用户会频繁清理本地库，只要平台侧已经是「已报名 / 查看」状态，
+  // 即使本轮没有新报名，也要补录到本地库。
+  const newlyRegistered = registration.details.filter(
+    (item) => item.status === "REGISTERED",
+  ).length;
+  if (newlyRegistered === 0) {
+    console.log(
+      `[crawler:${SOURCE}] 本轮没有新报名，开始补录平台侧已报名但本地缺失的标书`,
+    );
   }
 
+  const envLimit = Number(process.env.CRCCEP_COLLECT_LIMIT ?? "");
+  const limit =
+    options.limit ??
+    (Number.isFinite(envLimit) && envLimit > 0 ? envLimit : Infinity);
   const processed = new Set<string>();
   const maxRounds = 100;
 
   for (let round = 0; round < maxRounds; round += 1) {
+    if (result.collected >= limit) {
+      console.log(
+        `[crawler:${SOURCE}] 已达到采集上限 ${limit} 条，停止本轮补录`,
+      );
+      break;
+    }
     const views = listPage.getByText(VIEW_PATTERN);
     const count = await views.count().catch(() => 0);
     let target: { view: Locator; row: Locator; title: string } | null = null;
@@ -727,14 +741,21 @@ export async function collectRegisteredTenders(
     result.scanned += 1;
     console.log(`[crawler:${SOURCE}] 处理查看：${target.title}`);
 
-    if (!titleMatches(target.title, registeredTitles)) {
-      result.skippedUnregistered += 1;
+    const rowText = await target.row.innerText().catch(() => "");
+    if (
+      containsExcludedKeyword(target.title) ||
+      containsExcludedKeyword(rowText)
+    ) {
+      result.skippedExcluded += 1;
       result.details.push({
         title: target.title,
         status: "SKIPPED_UNREGISTERED",
         files: 0,
-        message: "不是本轮报名成功的标书，跳过采集",
+        message: "劳务/租赁标书，按规则跳过",
       });
+      console.log(
+        `[crawler:${SOURCE}] 跳过（劳务/租赁）：${target.title}`,
+      );
       continue;
     }
 
@@ -747,7 +768,7 @@ export async function collectRegisteredTenders(
 
     const preDuplicate = await findCrawlDuplicate({
       source: SOURCE,
-      sourceUrl: href || null,
+      sourceUrl: normalizeDetailUrl(href),
       title: target.title,
     });
     if (preDuplicate.duplicate) {
@@ -770,18 +791,13 @@ export async function collectRegisteredTenders(
         target.title,
       );
 
-      if (collected.files.length === 0) {
+      // 已报名的标书即使附件下载失败，也要先入库，避免本地库一直缺失。
+      const hasFiles = collected.files.length > 0;
+      if (!hasFiles) {
         result.skippedNoFiles += 1;
-        result.details.push({
-          title: collected.title,
-          status: "SKIPPED_NO_FILES",
-          files: 0,
-          message: "详情页没有找到可下载的采购文件",
-        });
         console.log(
-          `[crawler:${SOURCE}] 跳过（没有采购文件）：${collected.title}`,
+          `[crawler:${SOURCE}] 无采购文件，仅创建记录：${collected.title}`,
         );
-        continue;
       }
 
       const noticeId = await createOpportunity(collected);
@@ -801,12 +817,13 @@ export async function collectRegisteredTenders(
         noticeId: noticeId.toString(),
         externalId: collected.externalId,
         title: collected.title,
-        sourceUrl: collected.detailUrl,
+        sourceUrl: normalizeDetailUrl(collected.detailUrl),
       });
       result.details.push({
         title: collected.title,
         status: "COLLECTED",
         files: collected.files.length,
+        message: hasFiles ? undefined : "详情页没有可下载文件，仅创建记录",
       });
       console.log(
         `[crawler:${SOURCE}] 采集成功：${collected.title}（附件 ${collected.files.length} 个）`,
@@ -829,7 +846,7 @@ export async function collectRegisteredTenders(
   console.log(
     `[crawler:${SOURCE}] 详情采集 ${result.scanned} 条：成功 ${result.collected}，` +
       `重复 ${result.skippedDuplicate}，无附件 ${result.skippedNoFiles}，` +
-      `非本轮报名 ${result.skippedUnregistered}，失败 ${result.failed}`,
+      `劳务/租赁 ${result.skippedExcluded}，失败 ${result.failed}`,
   );
 
   return result;

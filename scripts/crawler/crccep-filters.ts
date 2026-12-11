@@ -13,6 +13,7 @@ import type { Locator, Page } from "@playwright/test";
 
 export const CRCCEP_FILTERS = {
   status: "进行中",
+  participatedStatus: "已参与",
   methodLabel: "采购方式",
   methods: ["快速询价", "询比采购"],
   onlyRegisterable: "仅显示可报名",
@@ -83,10 +84,11 @@ async function findFilterRoot(page: Page): Promise<Locator | null> {
 async function applyStatusFilter(
   page: Page,
   root: Locator | null,
+  status: string,
 ): Promise<void> {
   const scope = root ?? page;
 
-  const statusTab = page.getByRole("tab", { name: new RegExp(CRCCEP_FILTERS.status) }).first();
+  const statusTab = page.getByRole("tab", { name: new RegExp(status) }).first();
   if (await statusTab.count().catch(() => 0)) {
     if (await isVisible(statusTab)) {
       await statusTab.click().catch(() => undefined);
@@ -96,7 +98,7 @@ async function applyStatusFilter(
 
   const tabItem = page
     .locator(".el-tabs__item")
-    .filter({ hasText: CRCCEP_FILTERS.status })
+    .filter({ hasText: status })
     .first();
   if (await tabItem.count().catch(() => 0)) {
     if (await isVisible(tabItem)) {
@@ -106,10 +108,10 @@ async function applyStatusFilter(
   }
 
   // 文本可能带前后空格，先用非精确匹配。
-  if (await clickVisibleText(scope, CRCCEP_FILTERS.status, false)) {
+  if (await clickVisibleText(scope, status, false)) {
     return;
   }
-  if (await clickVisibleText(scope, CRCCEP_FILTERS.status, true)) {
+  if (await clickVisibleText(scope, status, true)) {
     return;
   }
 
@@ -129,15 +131,15 @@ async function applyStatusFilter(
         .catch(() => "");
       if (tagName === "select") {
         await trigger
-          .selectOption({ label: CRCCEP_FILTERS.status })
+          .selectOption({ label: status })
           .catch(async () => {
-            await trigger.selectOption(CRCCEP_FILTERS.status).catch(() => undefined);
+            await trigger.selectOption(status).catch(() => undefined);
           });
         return;
       }
       await trigger.click();
       await page.waitForTimeout(500);
-      if (await clickVisibleText(page, CRCCEP_FILTERS.status, true)) return;
+      if (await clickVisibleText(page, status, true)) return;
     }
   }
 
@@ -148,18 +150,18 @@ async function applyStatusFilter(
     const select = selects.nth(index);
     const hasOption = await select
       .locator("option")
-      .filter({ hasText: CRCCEP_FILTERS.status })
+      .filter({ hasText: status })
       .count()
       .catch(() => 0);
     if (hasOption) {
       await select
-        .selectOption({ label: CRCCEP_FILTERS.status })
+        .selectOption({ label: status })
         .catch(() => undefined);
       return;
     }
   }
 
-  throw new Error(`筛选失败：没有找到状态「${CRCCEP_FILTERS.status}」`);
+  throw new Error(`筛选失败：没有找到状态「${status}」`);
 }
 
 async function selectProcurementMethods(
@@ -340,7 +342,7 @@ async function checkOnlyRegisterable(
  */
 export async function applyCrccepFilters(
   page: Page,
-  options: { method?: string; onlyRegisterable?: boolean } = {},
+  options: { method?: string; onlyRegisterable?: boolean; status?: string } = {},
 ): Promise<{
   status: string;
   methods: string[];
@@ -349,8 +351,9 @@ export async function applyCrccepFilters(
   // 真实页面里“采购方式”是下拉框 placeholder，不是文字标签；
   // 卡片里也有“采购方式”文字，不能再拿它当筛选容器锚点。
   const root: Locator | null = null;
+  const status = options.status?.trim() || CRCCEP_FILTERS.status;
 
-  await applyStatusFilter(page, root);
+  await applyStatusFilter(page, root, status);
   await page.waitForTimeout(500);
 
   const methods = options.method
@@ -374,13 +377,13 @@ export async function applyCrccepFilters(
   await page.waitForTimeout(2_000);
 
   console.log(
-    `[crawler:crccep] 已应用筛选：${CRCCEP_FILTERS.status} / ` +
+    `[crawler:crccep] 已应用筛选：${status} / ` +
       `${methods.join(" + ")}` +
       (onlyRegisterable ? ` / ${CRCCEP_FILTERS.onlyRegisterable}` : ""),
   );
 
   return {
-    status: CRCCEP_FILTERS.status,
+    status,
     methods,
     onlyRegisterable,
   };
