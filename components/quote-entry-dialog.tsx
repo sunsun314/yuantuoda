@@ -1,19 +1,69 @@
 "use client";
 
-import { useEffect, useState } from "react";
+/**
+ * 报价录入 / 编辑。
+ *
+ * 物料级报价：
+ * - 默认从招标需求带出物料、规格、单位、数量；
+ * - 支持手工逐行录入单价；
+ * - 支持 Excel 导入（物料名称/规格/单位/数量/单价/税率/备注）；
+ * - 分项合计自动计算，报价总额默认等于分项合计，也允许人工修改。
+ */
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+
 import { Button } from "@/components/button";
 import { useToast } from "@/components/toast";
 import type { SupplierOption } from "@/components/quote-data";
 import { saveQuote } from "@/components/quote-data";
-import type { QuoteSummary } from "@/components/quote-types";
+import type {
+  QuoteItemInput,
+  QuoteSummary,
+} from "@/components/quote-types";
+import type { MaterialTable } from "@/lib/types";
+
+interface QuoteRequirement {
+  lineNo: number;
+  name: string;
+  spec: string;
+  unit: string;
+  qty: number;
+  remark?: string;
+}
 
 interface QuoteEntryDialogProps {
   mode: "create" | "edit";
   opportunityId: string;
   initial?: QuoteSummary | null;
   suppliers: SupplierOption[];
+  requirements?: QuoteRequirement[];
+  materialTable?: MaterialTable | null;
   onClose: () => void;
   onSaved: () => void;
+}
+
+interface EditableItem {
+  key: string;
+  lineNo: string;
+  name: string;
+  spec: string;
+  unit: string;
+  qty: string;
+  unitPrice: string;
+  taxRate: string;
+  remark: string;
+  brand: string;
+  brandRequired: boolean;
+  brandHint: string;
+  deliveryDate: string;
+  deliveryRequired: boolean;
+  deliveryHint: string;
+}
+
+let itemSeed = 0;
+
+function nextKey(): string {
+  itemSeed += 1;
+  return `item-${Date.now()}-${itemSeed}`;
 }
 
 function toDateInput(value: string | null | undefined): string {
@@ -26,18 +76,491 @@ function toNumber(value: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function money(value: number): string {
+  return value.toLocaleString("zh-CN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function emptyItem(lineNo: number): EditableItem {
+  return {
+    key: nextKey(),
+    lineNo: String(lineNo),
+    name: "",
+    spec: "",
+    unit: "",
+    qty: "0",
+    unitPrice: "",
+    taxRate: "",
+    remark: "",
+    brand: "",
+    brandRequired: false,
+    brandHint: "",
+    deliveryDate: "",
+    deliveryRequired: false,
+    deliveryHint: "",
+  };
+}
+
+function itemsFromRequirements(requirements: QuoteRequirement[]): EditableItem[] {
+  return requirements.map((item, index) => ({
+    key: nextKey(),
+    lineNo: String(item.lineNo || index + 1),
+    name: item.name || "",
+    spec: item.spec || "",
+    unit: item.unit || "",
+    qty: item.qty === null || item.qty === undefined ? "" : String(item.qty),
+    unitPrice: "",
+    taxRate: "",
+    remark: item.remark || "",
+    brand: "",
+    brandRequired: false,
+    brandHint: "",
+    deliveryDate: "",
+    deliveryRequired: false,
+    deliveryHint: "",
+  }));
+}
+
+function itemsFromInitial(items: QuoteSummary["items"]): EditableItem[] {
+  return items.map((item, index) => ({
+    key: nextKey(),
+    lineNo: String(item.lineNo || index + 1),
+    name: item.name || "",
+    spec: item.spec || "",
+    unit: item.unit || "",
+    qty: String(item.qty ?? ""),
+    unitPrice: item.unitPrice ? String(item.unitPrice) : "",
+    taxRate:
+      item.taxRate === null || item.taxRate === undefined
+        ? ""
+        : String(item.taxRate),
+    remark: item.remark || "",
+    brand: item.brand || "",
+    brandRequired: false,
+    brandHint: "",
+    deliveryDate: item.deliveryDate || "",
+    deliveryRequired: false,
+    deliveryHint: "",
+  }));
+}
+
+function normalizeHeader(value: unknown): string {
+  return String(value ?? "")
+    .replace(/\s+/g, "")
+    .replace(/[（(].*?[）)]/g, "")
+    .toUpperCase();
+}
+
+const HEADER_PATTERNS: Array<{
+  field: keyof EditableItem | "amount";
+  patterns: RegExp[];
+}> = [
+  { field: "lineNo", patterns: [/行号/, /序号/, /^NO$/] },
+  {
+    field: "name",
+    patterns: [/物料名称/, /材料名称/, /产品名称/, /服务名称/, /名称/, /品名/],
+  },
+  { field: "spec", patterns: [/规格型号/, /规格/, /型号/, /服务明细/] },
+  { field: "unit", patterns: [/^单位$/] },
+  { field: "qty", patterns: [/数量/, /采购数量/] },
+  { field: "unitPrice", patterns: [/含税单价/, /单价/, /报价/] },
+  { field: "taxRate", patterns: [/税率/] },
+  { field: "amount", patterns: [/含税金额/, /金额/, /总价/, /合价/] },
+  { field: "remark", patterns: [/备注/, /说明/] },
+  { field: "brand", patterns: [/品牌/] },
+  { field: "deliveryDate", patterns: [/交货日期/, /到货时间/, /交付时间/, /交货期/] },
+];
+
+function headerField(value: unknown): (typeof HEADER_PATTERNS)[number]["field"] | null {
+  const normalized = normalizeHeader(value);
+  if (!normalized) return null;
+  for (const item of HEADER_PATTERNS) {
+    if (item.patterns.some((pattern) => pattern.test(normalized))) {
+      return item.field;
+    }
+  }
+  return null;
+}
+
+function parseNumberCell(value: unknown): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  const text = String(value ?? "")
+    .replace(/[,，￥¥\s]/g, "")
+    .replace(/%$/, "");
+  const num = Number(text);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function parseTaxCell(value: unknown): number | null {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  const num = parseNumberCell(value);
+  if (!Number.isFinite(num) || num < 0) return null;
+  if (text.includes("%")) return round2(num);
+  return num > 0 && num <= 1 ? round2(num * 100) : round2(num);
+}
+
+interface ImportedRow {
+  lineNo: string;
+  name: string;
+  spec: string;
+  unit: string;
+  qty: string;
+  unitPrice: string;
+  taxRate: string;
+  remark: string;
+  brand: string;
+  deliveryDate: string;
+}
+
+function parseWorkbookRows(rows: unknown[][]): ImportedRow[] {
+  const headerIndex = rows.findIndex((row) => {
+    const matches = row.filter((cell) => headerField(cell) !== null).length;
+    return matches >= 2;
+  });
+  if (headerIndex < 0) return [];
+
+  const header = rows[headerIndex] ?? [];
+  const columns = new Map<string, number>();
+  header.forEach((cell, index) => {
+    const field = headerField(cell);
+    if (field && !columns.has(field)) columns.set(field, index);
+  });
+
+  const get = (row: unknown[], field: string): unknown => {
+    const index = columns.get(field);
+    return index === undefined ? "" : row[index];
+  };
+
+  const result: ImportedRow[] = [];
+  for (const row of rows.slice(headerIndex + 1)) {
+    if (!row || row.every((cell) => String(cell ?? "").trim() === "")) continue;
+    const name = String(get(row, "name") ?? "").trim();
+    const spec = String(get(row, "spec") ?? "").trim();
+    const amount = parseNumberCell(get(row, "amount"));
+    const qty = parseNumberCell(get(row, "qty"));
+    let unitPrice = parseNumberCell(get(row, "unitPrice"));
+    if (!unitPrice && amount > 0 && qty > 0) unitPrice = amount / qty;
+    if (!name && !spec) continue;
+    const taxRate = parseTaxCell(get(row, "taxRate"));
+    result.push({
+      lineNo: String(get(row, "lineNo") ?? "").trim(),
+      name: name || spec,
+      spec,
+      unit: String(get(row, "unit") ?? "").trim(),
+      qty: qty ? String(qty) : "",
+      unitPrice: unitPrice ? String(round2(unitPrice)) : "",
+      taxRate: taxRate === null ? "" : String(taxRate),
+      remark: String(get(row, "remark") ?? "").trim(),
+      brand: String(get(row, "brand") ?? "").trim(),
+      deliveryDate: explicitDate(String(get(row, "deliveryDate") ?? "")),
+    });
+  }
+  return result;
+}
+
+function materialColumnIndex(
+  columns: string[],
+  patterns: RegExp[],
+): number {
+  return columns.findIndex((column) => {
+    const normalized = normalizeHeader(column);
+    return patterns.some((pattern) => pattern.test(normalized));
+  });
+}
+
+function parseTaxText(value: string): string {
+  const text = String(value ?? "").trim();
+  if (!text) return "";
+  const num = Number(text.replace(/[%％]/g, ""));
+  if (!Number.isFinite(num)) return "";
+  return String(num > 0 && num <= 1 && !text.includes("%") ? Math.round(num * 10000) / 100 : num);
+}
+
+function explicitDate(value: string): string {
+  const text = String(value ?? "").trim();
+  if (!text) return "";
+  const iso = text.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) {
+    return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
+  }
+  const cn = text.match(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+  if (cn) {
+    return `${cn[1]}-${cn[2].padStart(2, "0")}-${cn[3].padStart(2, "0")}`;
+  }
+  return "";
+}
+
+function itemsFromMaterialTable(table: MaterialTable): EditableItem[] {
+  const columns = table.columns;
+  const lineIndex = materialColumnIndex(columns, [/序号/, /行号/]);
+  const nameIndex = materialColumnIndex(columns, [
+    /物资名称/,
+    /物料名称/,
+    /名称/,
+    /品名/,
+  ]);
+  const specIndex = materialColumnIndex(columns, [/规格型号/, /规格/, /型号/]);
+  const unitIndex = materialColumnIndex(columns, [/^单位$/]);
+  const qtyIndex = materialColumnIndex(columns, [/数量/, /采购数量/]);
+  const taxIndex = materialColumnIndex(columns, [/税率/]);
+  const remarkIndex = materialColumnIndex(columns, [/备注/]);
+  const brandIndex = materialColumnIndex(columns, [/品牌/]);
+  const deliveryIndex = materialColumnIndex(columns, [
+    /交货日期/,
+    /到货时间/,
+    /交付时间/,
+    /交货期/,
+    /供货时间/,
+  ]);
+
+  return table.rows
+    .map((row, index) => {
+      const name = nameIndex >= 0 ? row[nameIndex] ?? "" : "";
+      if (!name.trim()) return null;
+      const brandText = brandIndex >= 0 ? (row[brandIndex] ?? "").trim() : "";
+      const deliveryText =
+        deliveryIndex >= 0 ? (row[deliveryIndex] ?? "").trim() : "";
+      const brandRequired = /必填/.test(brandText);
+      const cleanBrand = brandText
+        .replace(/[（(]\s*必填\s*[）)]/g, "")
+        .replace(/必填/g, "")
+        .trim();
+      const brandOptions = /[、,，]/.test(cleanBrand);
+      return {
+        key: nextKey(),
+        lineNo: lineIndex >= 0 && row[lineIndex] ? row[lineIndex] : String(index + 1),
+        name,
+        spec: specIndex >= 0 ? row[specIndex] ?? "" : "",
+        unit: unitIndex >= 0 ? row[unitIndex] ?? "" : "",
+        qty: qtyIndex >= 0 ? row[qtyIndex] ?? "" : "",
+        unitPrice: "",
+        taxRate: taxIndex >= 0 ? parseTaxText(row[taxIndex] ?? "") : "",
+        remark: remarkIndex >= 0 ? row[remarkIndex] ?? "" : "",
+        brand: brandRequired || brandOptions ? "" : cleanBrand,
+        brandRequired,
+        brandHint: brandOptions
+          ? `可选品牌：${cleanBrand}`
+          : brandRequired
+            ? "必填"
+            : "",
+        deliveryDate: explicitDate(deliveryText),
+        deliveryRequired: Boolean(deliveryText),
+        deliveryHint: deliveryText ? `需求：${deliveryText}` : "",
+      } satisfies EditableItem;
+    })
+    .filter((item): item is EditableItem => item !== null);
+}
+
+function mergeItemsWithMaterial(
+  items: QuoteSummary["items"],
+  table: MaterialTable,
+): EditableItem[] {
+  const rows = itemsFromMaterialTable(table);
+  const used = new Set<number>();
+  const merged = rows.map((row) => {
+    let index = items.findIndex(
+      (item) => item.lineNo > 0 && String(item.lineNo) === row.lineNo,
+    );
+    if (index < 0) {
+      index = items.findIndex(
+        (item, candidate) =>
+          !used.has(candidate) &&
+          item.name.trim() === row.name.trim() &&
+          (!item.spec || !row.spec || item.spec.trim() === row.spec.trim()),
+      );
+    }
+    if (index < 0) return row;
+    used.add(index);
+    const item = items[index];
+    return {
+      ...row,
+      qty: item.qty > 0 ? String(item.qty) : row.qty,
+      unitPrice: item.unitPrice ? String(item.unitPrice) : "",
+      taxRate:
+        item.taxRate === null || item.taxRate === undefined
+          ? row.taxRate
+          : String(item.taxRate),
+      remark:
+        row.remark ||
+        (item.remark && item.remark !== "必填" ? item.remark : ""),
+      brand: item.brand || row.brand,
+      brandRequired: row.brandRequired,
+      brandHint: row.brandHint,
+      deliveryDate: item.deliveryDate || row.deliveryDate,
+      deliveryRequired: row.deliveryRequired,
+      deliveryHint: row.deliveryHint,
+    };
+  });
+
+  const extras = items
+    .map((item, index) => ({ item, index }))
+    .filter(({ index }) => !used.has(index))
+    .map(({ item }) => ({
+      key: nextKey(),
+      lineNo: String(item.lineNo || rows.length + 1),
+      name: item.name || "",
+      spec: item.spec || "",
+      unit: item.unit || "",
+      qty: String(item.qty ?? ""),
+      unitPrice: item.unitPrice ? String(item.unitPrice) : "",
+      taxRate:
+        item.taxRate === null || item.taxRate === undefined
+          ? ""
+          : String(item.taxRate),
+      remark: item.remark || "",
+      brand: item.brand || "",
+      brandRequired: false,
+      brandHint: "",
+      deliveryDate: item.deliveryDate || "",
+      deliveryRequired: false,
+      deliveryHint: "",
+    }));
+
+  return [...merged, ...extras];
+}
+
+function mergeItemsWithRequirements(
+  items: QuoteSummary["items"],
+  requirements: QuoteRequirement[],
+): EditableItem[] {
+  const used = new Set<number>();
+  const rows = requirements.map((requirement, index) => {
+    let itemIndex = items.findIndex(
+      (item) => item.lineNo > 0 && item.lineNo === requirement.lineNo,
+    );
+    if (itemIndex < 0) {
+      itemIndex = items.findIndex(
+        (item, candidate) =>
+          !used.has(candidate) &&
+          item.name.trim() === requirement.name.trim() &&
+          (!item.spec || !requirement.spec || item.spec.trim() === requirement.spec.trim()),
+      );
+    }
+    const item = itemIndex >= 0 ? items[itemIndex] : null;
+    if (itemIndex >= 0) used.add(itemIndex);
+    return {
+      key: nextKey(),
+      lineNo: String(requirement.lineNo || index + 1),
+      name: requirement.name || item?.name || "",
+      spec: requirement.spec || item?.spec || "",
+      unit: requirement.unit || item?.unit || "",
+      qty:
+        item?.qty !== undefined && item.qty !== null && item.qty > 0
+          ? String(item.qty)
+          : requirement.qty === null || requirement.qty === undefined
+            ? ""
+            : String(requirement.qty),
+      unitPrice: item?.unitPrice ? String(item.unitPrice) : "",
+      taxRate:
+        item?.taxRate === null || item?.taxRate === undefined
+          ? ""
+          : String(item.taxRate),
+      remark: item?.remark || requirement.remark || "",
+      brand: item?.brand || "",
+      brandRequired: false,
+      brandHint: "",
+      deliveryDate: item?.deliveryDate || "",
+      deliveryRequired: false,
+      deliveryHint: "",
+    };
+  });
+
+  const extras = items
+    .map((item, index) => ({ item, index }))
+    .filter(({ index }) => !used.has(index))
+    .map(({ item }, index) => ({
+      key: nextKey(),
+      lineNo: String(item.lineNo || requirements.length + index + 1),
+      name: item.name || "",
+      spec: item.spec || "",
+      unit: item.unit || "",
+      qty: String(item.qty ?? ""),
+      unitPrice: item.unitPrice ? String(item.unitPrice) : "",
+      taxRate:
+        item.taxRate === null || item.taxRate === undefined
+          ? ""
+          : String(item.taxRate),
+      remark: item.remark || "",
+      brand: item.brand || "",
+      brandRequired: false,
+      brandHint: "",
+      deliveryDate: item.deliveryDate || "",
+      deliveryRequired: false,
+      deliveryHint: "",
+    }));
+
+  return [...rows, ...extras];
+}
+
 export function QuoteEntryDialog({
   mode,
   opportunityId,
   initial,
   suppliers,
+  requirements = [],
+  materialTable = null,
   onClose,
   onSaved,
 }: QuoteEntryDialogProps) {
   const { show } = useToast();
   const isDraft = initial?.status === "DRAFT";
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const initialItems = useMemo(() => {
+    if (materialTable && materialTable.rows.length > 0) {
+      if (initial?.items && initial.items.length > 0) {
+        return mergeItemsWithMaterial(initial.items, materialTable);
+      }
+      return itemsFromMaterialTable(materialTable);
+    }
+    if (initial?.items && initial.items.length > 0) {
+      if (requirements.length > 0) {
+        return mergeItemsWithRequirements(initial.items, requirements);
+      }
+      return itemsFromInitial(initial.items);
+    }
+    if (requirements.length > 0) {
+      return itemsFromRequirements(requirements);
+    }
+    return [] as EditableItem[];
+  }, [initial, materialTable, requirements]);
+
   const [supplierId, setSupplierId] = useState(
     initial?.supplierId ?? suppliers[0]?.id ?? "",
+  );
+  const [items, setItems] = useState<EditableItem[]>(initialItems);
+  const materialOptions = useMemo(() => {
+    if (!materialTable || materialTable.rows.length === 0) return [];
+    return itemsFromMaterialTable(materialTable).filter(
+      (option) =>
+        !items.some(
+          (item) =>
+            item.name.trim() === option.name.trim() &&
+            item.spec.trim() === option.spec.trim(),
+        ),
+    );
+  }, [items, materialTable]);
+  const showBrand = useMemo(
+    () =>
+      Boolean(materialTable?.columns.some((column) => /品牌/.test(column))) ||
+      items.some((item) => item.brandRequired || item.brand),
+    [items, materialTable],
+  );
+  const showDelivery = useMemo(
+    () =>
+      Boolean(
+        materialTable?.columns.some((column) =>
+          /交货日期|到货时间|交付时间|交货期|供货时间/.test(column),
+        ),
+      ) || items.some((item) => item.deliveryRequired || item.deliveryDate),
+    [items, materialTable],
   );
   const [goods, setGoods] = useState(
     isDraft ? "" : initial ? String(initial.goodsCost) : "",
@@ -61,6 +584,44 @@ export function QuoteEntryDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const itemsTotal = useMemo(
+    () =>
+      round2(
+        items.reduce(
+          (sum, item) => sum + round2(toNumber(item.qty) * toNumber(item.unitPrice)),
+          0,
+        ),
+      ),
+    [items],
+  );
+  const initialTotal = useMemo(() => {
+    if (initial?.quotedTotal) return initial.quotedTotal;
+    return round2(
+      initialItems.reduce(
+        (sum, item) =>
+          sum + round2(toNumber(item.qty) * toNumber(item.unitPrice)),
+        0,
+      ),
+    );
+  }, [initial, initialItems]);
+  const hasInitialItems = Boolean(initial?.items?.length);
+  const [quotedTotal, setQuotedTotal] = useState(
+    hasInitialItems && initialTotal > 0 ? String(initialTotal) : "",
+  );
+  const [manualTotal, setManualTotal] = useState(
+    hasInitialItems &&
+      initialTotal > 0 &&
+      Math.abs(initialTotal - itemsTotal) > 0.005,
+  );
+
+  const showItems =
+    requirements.length > 0 || items.length > 0 || Boolean(initial?.items?.length);
+
+  useEffect(() => {
+    if (!showItems || manualTotal) return;
+    setQuotedTotal(itemsTotal > 0 ? String(itemsTotal) : "");
+  }, [itemsTotal, manualTotal, showItems]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !saving) onClose();
@@ -69,23 +630,163 @@ export function QuoteEntryDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, saving]);
 
-  const finalCost = toNumber(goods) + toNumber(freight) + toNumber(tax) + toNumber(other);
+  const finalCost = round2(
+    toNumber(goods) + toNumber(freight) + toNumber(tax) + toNumber(other),
+  );
   const supplier = suppliers.find((item) => item.id === supplierId);
+  const totalValue = toNumber(quotedTotal);
+  const totalDiff = round2(totalValue - itemsTotal);
+
+  const updateItem = (key: string, patch: Partial<EditableItem>) => {
+    setItems((current) =>
+      current.map((item) => (item.key === key ? { ...item, ...patch } : item)),
+    );
+  };
+
+  const addRow = () => {
+    setItems((current) => [
+      ...current,
+      emptyItem(current.length > 0 ? Number(current[current.length - 1].lineNo) + 1 : 1),
+    ]);
+  };
+
+  const removeRow = (key: string) => {
+    setItems((current) => current.filter((item) => item.key !== key));
+  };
+
+  const applyImportedRows = (rows: ImportedRow[]) => {
+    const byName = new Map(
+      requirements.map((item) => [
+        `${item.name.trim()}||${item.spec.trim()}`.toLowerCase(),
+        item,
+      ]),
+    );
+    const next = rows.map((row, index) => {
+      const matched = byName.get(`${row.name.trim()}||${row.spec.trim()}`.toLowerCase());
+      return {
+        key: nextKey(),
+        lineNo: row.lineNo || String(matched?.lineNo ?? index + 1),
+        name: row.name,
+        spec: row.spec || matched?.spec || "",
+        unit: row.unit || matched?.unit || "",
+        qty: row.qty || (matched?.qty !== undefined ? String(matched.qty) : ""),
+        unitPrice: row.unitPrice,
+        taxRate: row.taxRate,
+        remark: row.remark || matched?.remark || "",
+        brand: /必填/.test(row.brand) ? "" : row.brand,
+        brandRequired: /必填/.test(row.brand),
+        brandHint: /必填/.test(row.brand) ? "必填" : "",
+        deliveryDate: row.deliveryDate,
+        deliveryRequired: false,
+        deliveryHint: "",
+      };
+    });
+    setItems(next);
+    setManualTotal(false);
+    setQuotedTotal("");
+    show(`已导入 ${next.length} 行物料`);
+  };
+
+  const handleImport = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const XLSX = await import("xlsx");
+      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      if (!sheet) {
+        setError("Excel 中没有可读取的工作表");
+        return;
+      }
+      const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+        header: 1,
+        defval: "",
+        raw: false,
+      });
+      const parsed = parseWorkbookRows(rows as unknown[][]);
+      if (parsed.length === 0) {
+        setError("没有识别到物料行，请确认表头包含名称、数量、单价等列");
+        return;
+      }
+      applyImportedRows(parsed);
+      setError(null);
+    } catch {
+      setError("Excel 解析失败，请检查文件格式");
+    }
+  };
 
   const handleSave = async () => {
     if (!supplierId) {
       setError("请选择供应商");
       return;
     }
-    for (const [label, value] of [
-      ["货值", goods],
-      ["运费", freight],
-      ["税费", tax],
-      ["其他费用", other],
-    ]) {
-      if (value.trim() !== "" && toNumber(value) < 0) {
-        setError(`${label}必须是非负数字`);
+
+    const pricedEditable = items.filter(
+      (item) => item.name.trim().length > 0 && toNumber(item.unitPrice) > 0,
+    );
+    if (
+      showBrand &&
+      pricedEditable.some(
+        (item) =>
+          item.brandRequired &&
+          (!item.brand.trim() || item.brand.trim() === "必填"),
+      )
+    ) {
+      setError("标书要求必填的品牌，请填写实际报价品牌");
+      return;
+    }
+    if (
+      showDelivery &&
+      pricedEditable.some(
+        (item) => item.deliveryRequired && !item.deliveryDate,
+      )
+    ) {
+      setError("标书要求交货日期的物料，请填写明确交货日期");
+      return;
+    }
+
+    const normalizedItems: QuoteItemInput[] = items
+      .map((item, index) => ({
+        lineNo: Number(item.lineNo) || index + 1,
+        name: item.name.trim(),
+        spec: item.spec.trim(),
+        unit: item.unit.trim(),
+        qty: toNumber(item.qty),
+        unitPrice: toNumber(item.unitPrice),
+        taxRate: item.taxRate.trim() === "" ? null : toNumber(item.taxRate),
+        amount: round2(toNumber(item.qty) * toNumber(item.unitPrice)),
+        remark: item.remark.trim(),
+        brand: item.brand.trim(),
+        deliveryDate: item.deliveryDate,
+      }))
+      .filter((item) => item.name.length > 0);
+
+    const pricedItems = normalizedItems.filter((item) => item.unitPrice > 0);
+    if (showItems) {
+      if (pricedItems.length === 0) {
+        setError("请至少填写一项物料的单价");
         return;
+      }
+      if (pricedItems.some((item) => item.qty <= 0)) {
+        setError("填写了单价的物料，数量必须大于 0");
+        return;
+      }
+      if (totalValue < 0) {
+        setError("报价总额必须是非负数字");
+        return;
+      }
+    } else {
+      for (const [label, value] of [
+        ["货值", goods],
+        ["运费", freight],
+        ["税费", tax],
+        ["其他费用", other],
+      ]) {
+        if (value.trim() !== "" && toNumber(value) < 0) {
+          setError(`${label}必须是非负数字`);
+          return;
+        }
       }
     }
 
@@ -95,10 +796,16 @@ export function QuoteEntryDialog({
       const result = await saveQuote({
         opportunityId,
         supplierId,
-        goodsCost: toNumber(goods),
-        freightCost: toNumber(freight),
-        taxCost: toNumber(tax),
-        otherCost: toNumber(other),
+        goodsCost: showItems ? 0 : toNumber(goods),
+        freightCost: showItems ? 0 : toNumber(freight),
+        taxCost: showItems ? 0 : toNumber(tax),
+        otherCost: showItems ? 0 : toNumber(other),
+        quotedTotal: showItems
+          ? quotedTotal.trim() === ""
+            ? itemsTotal
+            : totalValue
+          : null,
+        items: showItems ? pricedItems : undefined,
         leadDays: leadDays.trim() === "" ? null : toNumber(leadDays),
         validUntil: validUntil ? new Date(`${validUntil}T00:00:00`).toISOString() : null,
         paymentTerms: paymentTerms.trim() || null,
@@ -118,14 +825,14 @@ export function QuoteEntryDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 px-4 py-6">
-      <div className="flex w-full max-w-[680px] flex-col overflow-hidden rounded-lg bg-white shadow-card">
-        <div className="flex h-14 items-center justify-between border-b border-line px-5">
+      <div className="flex max-h-[92vh] w-full max-w-[1080px] flex-col overflow-hidden rounded-lg bg-white shadow-card">
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-line px-5">
           <div>
             <h2 className="text-[15px] font-semibold text-ink">
               {mode === "create" || isDraft ? "录入报价" : "编辑报价"}
             </h2>
             <p className="text-[11px] text-ink-faint">
-              落地成本 = 货值 + 运费 + 税费 + 其他；按总成本比价。
+              按物料录入单价，分项合计自动计算；报价总额可以最后人工修改。
             </p>
           </div>
           <button
@@ -139,14 +846,14 @@ export function QuoteEntryDialog({
           </button>
         </div>
 
-        <div className="space-y-4 px-5 py-4">
+        <div className="space-y-4 overflow-y-auto px-5 py-4">
           {error ? (
             <p className="rounded-md border border-status-danger/30 bg-status-danger/5 px-3 py-2 text-[12px] text-status-danger">
               {error}
             </p>
           ) : null}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             <label className="flex flex-col gap-1">
               <span className="text-[12px] text-ink-muted">供应商</span>
               <select
@@ -175,47 +882,6 @@ export function QuoteEntryDialog({
             </label>
 
             <label className="flex flex-col gap-1">
-              <span className="text-[12px] text-ink-muted">货值（元）</span>
-              <input
-                className="input"
-                inputMode="decimal"
-                value={goods}
-                onChange={(event) => setGoods(event.target.value)}
-                placeholder="例如 98000"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[12px] text-ink-muted">运费（元）</span>
-              <input
-                className="input"
-                inputMode="decimal"
-                value={freight}
-                onChange={(event) => setFreight(event.target.value)}
-                placeholder="例如 4000"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[12px] text-ink-muted">税费（元）</span>
-              <input
-                className="input"
-                inputMode="decimal"
-                value={tax}
-                onChange={(event) => setTax(event.target.value)}
-                placeholder="例如 16000"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[12px] text-ink-muted">其他费用（元）</span>
-              <input
-                className="input"
-                inputMode="decimal"
-                value={other}
-                onChange={(event) => setOther(event.target.value)}
-                placeholder="例如 0"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1">
               <span className="text-[12px] text-ink-muted">交期（天）</span>
               <input
                 className="input"
@@ -234,31 +900,347 @@ export function QuoteEntryDialog({
                 onChange={(event) => setValidUntil(event.target.value)}
               />
             </label>
-            <label className="col-span-2 flex flex-col gap-1">
-              <span className="text-[12px] text-ink-muted">付款方式</span>
-              <input
-                className="input"
-                value={paymentTerms}
-                onChange={(event) => setPaymentTerms(event.target.value)}
-                placeholder="例如 验收后 30 日付款"
-              />
-            </label>
           </div>
 
-          <div className="flex items-center justify-between rounded-md bg-brand-soft px-4 py-3">
-            <span className="text-[13px] text-ink">
-              落地成本
-              <span className="ml-2 text-[11px] text-ink-muted">
-                {supplier?.name ?? "未选择供应商"}
-              </span>
+          <label className="flex flex-col gap-1">
+            <span className="text-[12px] text-ink-muted">付款方式</span>
+            <input
+              className="input"
+              value={paymentTerms}
+              onChange={(event) => setPaymentTerms(event.target.value)}
+              placeholder="例如 验收后 30 日付款"
+            />
+          </label>
+
+          {showItems ? (
+            <section>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-[13px] font-semibold text-ink">物料明细</h3>
+                  <span className="rounded-full bg-surface px-2 text-[11px] leading-5 text-ink-muted">
+                    {items.length} 行
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {materialTable && materialOptions.length > 0 ? (
+                    <select
+                      className="select h-8 w-[240px] text-[12px]"
+                      value=""
+                      onChange={(event) => {
+                        const selected = materialOptions.find(
+                          (option) => option.key === event.target.value,
+                        );
+                        if (selected) {
+                          setItems((current) => [
+                            ...current,
+                            { ...selected, key: nextKey() },
+                          ]);
+                        }
+                        event.currentTarget.value = "";
+                      }}
+                      disabled={saving}
+                    >
+                      <option value="">从物料明细添加…</option>
+                      {materialOptions.map((option) => (
+                        <option key={option.key} value={option.key}>
+                          {option.lineNo} · {option.name} · {option.spec}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    className="hidden"
+                    onChange={handleImport}
+                  />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => fileRef.current?.click()}
+                    disabled={saving}
+                  >
+                    导入 Excel
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={addRow} disabled={saving}>
+                    添加物料
+                  </Button>
+                </div>
+              </div>
+
+              <p className="mb-1.5 text-[11px] text-ink-faint">
+                只填需要报价的物料即可，未填单价的物料不会保存。
+                {showBrand ? " 品牌标注「必填」的物料，需要填写实际报价品牌。" : ""}
+                {showDelivery ? " 有交货日期要求的物料，需要填写明确日期。" : ""}
+              </p>
+
+              <div className="overflow-x-auto rounded-md border border-line">
+                <table className="w-full min-w-[1200px] border-collapse text-[12px]">
+                  <thead>
+                    <tr className="bg-surface text-[11px] text-ink-muted">
+                      <th className="w-12 border-b border-line px-2 py-2 text-left">行号</th>
+                      <th className="min-w-[150px] border-b border-line px-2 py-2 text-left">物料名称</th>
+                      <th className="min-w-[220px] border-b border-line px-2 py-2 text-left">规格型号</th>
+                      <th className="w-16 border-b border-line px-2 py-2 text-left">单位</th>
+                      <th className="w-20 border-b border-line px-2 py-2 text-right">数量</th>
+                      <th className="w-28 border-b border-line px-2 py-2 text-right">含税单价（元）</th>
+                      <th className="w-20 border-b border-line px-2 py-2 text-right">税率%</th>
+                      <th className="w-28 border-b border-line px-2 py-2 text-right">金额（元）</th>
+                      {showDelivery ? (
+                        <th className="w-36 border-b border-line px-2 py-2 text-left">交货日期</th>
+                      ) : null}
+                      {showBrand ? (
+                        <th className="w-32 border-b border-line px-2 py-2 text-left">品牌</th>
+                      ) : null}
+                      <th className="min-w-[120px] border-b border-line px-2 py-2 text-left">备注</th>
+                      <th className="w-12 border-b border-line px-2 py-2" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((item, index) => {
+                      const amount = round2(toNumber(item.qty) * toNumber(item.unitPrice));
+                      return (
+                        <tr key={item.key} className="align-top">
+                          <td className="border-b border-line px-2 py-1.5">
+                            <input
+                              className="input h-8 w-11 px-1 text-center"
+                              value={item.lineNo}
+                              onChange={(event) =>
+                                updateItem(item.key, { lineNo: event.target.value })
+                              }
+                            />
+                          </td>
+                          <td className="border-b border-line px-2 py-1.5">
+                            <input
+                              className="input h-8 w-full"
+                              value={item.name}
+                              onChange={(event) =>
+                                updateItem(item.key, { name: event.target.value })
+                              }
+                              placeholder={`物料 ${index + 1}`}
+                            />
+                          </td>
+                          <td className="border-b border-line px-2 py-1.5">
+                            <input
+                              className="input h-8 w-full"
+                              value={item.spec}
+                              onChange={(event) =>
+                                updateItem(item.key, { spec: event.target.value })
+                              }
+                            />
+                          </td>
+                          <td className="border-b border-line px-2 py-1.5">
+                            <input
+                              className="input h-8 w-14"
+                              value={item.unit}
+                              onChange={(event) =>
+                                updateItem(item.key, { unit: event.target.value })
+                              }
+                            />
+                          </td>
+                          <td className="border-b border-line px-2 py-1.5">
+                            <input
+                              className="input h-8 w-20 text-right"
+                              inputMode="decimal"
+                              value={item.qty}
+                              onChange={(event) =>
+                                updateItem(item.key, { qty: event.target.value })
+                              }
+                            />
+                          </td>
+                          <td className="border-b border-line px-2 py-1.5">
+                            <input
+                              className="input h-8 w-24 text-right"
+                              inputMode="decimal"
+                              value={item.unitPrice}
+                              onChange={(event) =>
+                                updateItem(item.key, { unitPrice: event.target.value })
+                              }
+                              placeholder="0.00"
+                            />
+                          </td>
+                          <td className="border-b border-line px-2 py-1.5">
+                            <input
+                              className="input h-8 w-16 text-right"
+                              inputMode="decimal"
+                              value={item.taxRate}
+                              onChange={(event) =>
+                                updateItem(item.key, { taxRate: event.target.value })
+                              }
+                              placeholder="13"
+                            />
+                          </td>
+                          <td className="border-b border-line px-2 py-1.5 text-right tabular-nums text-ink">
+                            {money(amount)}
+                          </td>
+                          {showDelivery ? (
+                            <td className="border-b border-line px-2 py-1.5">
+                              <input
+                                type="date"
+                                className="input h-8 w-full"
+                                value={item.deliveryDate}
+                                title={item.deliveryHint || undefined}
+                                onChange={(event) =>
+                                  updateItem(item.key, { deliveryDate: event.target.value })
+                                }
+                              />
+                              {item.deliveryHint ? (
+                                <div className="mt-0.5 truncate text-[10px] text-ink-faint" title={item.deliveryHint}>
+                                  {item.deliveryHint}
+                                </div>
+                              ) : null}
+                            </td>
+                          ) : null}
+                          {showBrand ? (
+                            <td className="border-b border-line px-2 py-1.5">
+                              <input
+                                className="input h-8 w-full"
+                                value={item.brand}
+                                title={item.brandHint || undefined}
+                                placeholder={item.brandRequired ? "必填" : ""}
+                                onChange={(event) =>
+                                  updateItem(item.key, { brand: event.target.value })
+                                }
+                              />
+                              {item.brandHint ? (
+                                <div className="mt-0.5 truncate text-[10px] text-ink-faint" title={item.brandHint}>
+                                  {item.brandHint}
+                                </div>
+                              ) : null}
+                            </td>
+                          ) : null}
+                          <td className="border-b border-line px-2 py-1.5">
+                            <input
+                              className="input h-8 w-full"
+                              value={item.remark}
+                              onChange={(event) =>
+                                updateItem(item.key, { remark: event.target.value })
+                              }
+                            />
+                          </td>
+                          <td className="border-b border-line px-2 py-1.5 text-center">
+                            <button
+                              type="button"
+                              className="text-[12px] text-ink-faint hover:text-status-danger"
+                              onClick={() => removeRow(item.key)}
+                              disabled={saving}
+                              aria-label="删除物料"
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center justify-end gap-3 rounded-md bg-brand-soft px-4 py-3">
+                <span className="text-[12px] text-ink-muted">
+                  分项合计
+                  <span className="ml-2 text-[14px] font-semibold tabular-nums text-ink">
+                    ¥ {money(itemsTotal)}
+                  </span>
+                </span>
+                <label className="flex items-center gap-2">
+                  <span className="text-[12px] text-ink-muted">报价总额</span>
+                  <input
+                    className="input h-9 w-36 text-right text-[14px] font-semibold"
+                    inputMode="decimal"
+                    value={quotedTotal}
+                    placeholder={itemsTotal ? money(itemsTotal) : "0.00"}
+                    onChange={(event) => {
+                      setManualTotal(true);
+                      setQuotedTotal(event.target.value);
+                    }}
+                  />
+                </label>
+                {manualTotal ? (
+                  <button
+                    type="button"
+                    className="text-[11px] text-brand underline"
+                    onClick={() => {
+                      setManualTotal(false);
+                      setQuotedTotal(itemsTotal ? String(itemsTotal) : "");
+                    }}
+                  >
+                    恢复自动计算
+                  </button>
+                ) : null}
+                {manualTotal && Math.abs(totalDiff) > 0.005 ? (
+                  <span className="text-[11px] text-status-warn">
+                    与分项合计相差 ¥ {money(totalDiff)}
+                  </span>
+                ) : null}
+              </div>
+            </section>
+          ) : (
+            <div className="grid grid-cols-2 gap-4">
+              <label className="flex flex-col gap-1">
+                <span className="text-[12px] text-ink-muted">货值（元）</span>
+                <input
+                  className="input"
+                  inputMode="decimal"
+                  value={goods}
+                  onChange={(event) => setGoods(event.target.value)}
+                  placeholder="例如 98000"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[12px] text-ink-muted">运费（元）</span>
+                <input
+                  className="input"
+                  inputMode="decimal"
+                  value={freight}
+                  onChange={(event) => setFreight(event.target.value)}
+                  placeholder="例如 4000"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[12px] text-ink-muted">税费（元）</span>
+                <input
+                  className="input"
+                  inputMode="decimal"
+                  value={tax}
+                  onChange={(event) => setTax(event.target.value)}
+                  placeholder="例如 16000"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-[12px] text-ink-muted">其他费用（元）</span>
+                <input
+                  className="input"
+                  inputMode="decimal"
+                  value={other}
+                  onChange={(event) => setOther(event.target.value)}
+                  placeholder="例如 0"
+                />
+              </label>
+              <div className="col-span-2 flex items-center justify-between rounded-md bg-brand-soft px-4 py-3">
+                <span className="text-[13px] text-ink">落地成本</span>
+                <span className="text-[20px] font-semibold tabular-nums text-brand">
+                  ¥ {money(finalCost)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between rounded-md border border-line px-4 py-2.5 text-[12px]">
+            <span className="text-ink-muted">
+              供应商：{supplier?.name ?? "未选择"}
             </span>
-            <span className="text-[20px] font-semibold tabular-nums text-brand">
-              ¥ {finalCost.toLocaleString("zh-CN", { minimumFractionDigits: 2 })}
+            <span className="text-ink">
+              报价总额：
+              <span className="ml-1 text-[15px] font-semibold tabular-nums text-brand">
+                ¥ {money(showItems ? totalValue : toNumber(goods) + toNumber(freight) + toNumber(tax) + toNumber(other))}
+              </span>
             </span>
           </div>
         </div>
 
-        <div className="flex h-14 items-center justify-end gap-2 border-t border-line px-5">
+        <div className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-line px-5">
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             取消
           </Button>

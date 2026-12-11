@@ -159,6 +159,8 @@ interface QuoteLine {
   unitPrice: number | null;
   amount: number;
   remark: string;
+  brand: string;
+  deliveryDate: string;
 }
 
 function buildHtml(params: {
@@ -340,6 +342,13 @@ function specCells(
   });
 }
 
+function bidStartMarker(title: string): string {
+  const normalized = title.replace(/\s+/g, " ").trim();
+  const chapter = normalized.match(/^第[一二三四五六七八九十百]+章\s*\S+/);
+  if (chapter) return chapter[0];
+  return normalized.split(" ")[0] || normalized;
+}
+
 function templateQuoteRows(
   columns: string[],
   lines: QuoteLine[],
@@ -357,7 +366,7 @@ function templateQuoteRows(
       const key = column.replace(/\s+/g, "");
       let value = "";
       if (/包件号/.test(key)) value = text(fields.batch);
-      else if (/服务名称|^名称$|品名/.test(key)) {
+      else if (/服务名称|物资名称|物料名称|^名称$|品名/.test(key)) {
         value = requirement?.name || line.name;
       } else if (/服务明细|规格型号|规格/.test(key)) {
         value = requirement?.spec || line.spec;
@@ -368,9 +377,12 @@ function templateQuoteRows(
       } else if (/不含税.*单价/.test(key)) value = taxAware ? "" : line.unitPrice?.toFixed(2) ?? "";
       else if (/含税.*单价|^单价/.test(key)) value = line.unitPrice?.toFixed(2) ?? "";
       else if (/税率/.test(key)) value = "";
-      else if (/不含税.*(总价|金额)/.test(key)) value = taxAware ? "" : line.amount.toFixed(2);
-      else if (/(含税.*)?(总价|金额)/.test(key)) value = line.amount.toFixed(2);
-      else if (/到货时间|交货期|交付/.test(key)) value = text(fields.delivery);
+      else if (/不含税.*(总价|金额|合价)/.test(key)) value = taxAware ? "" : line.amount.toFixed(2);
+      else if (/(含税.*)?(总价|金额|合价)/.test(key)) value = line.amount.toFixed(2);
+      else if (/到货时间|交货期|交货日期|交付/.test(key)) {
+        value = line.deliveryDate || text(fields.delivery);
+      }
+      else if (/品牌/.test(key)) value = line.brand || line.remark;
       row[String(columnIndex)] = value;
     });
     return row;
@@ -638,25 +650,31 @@ export async function generateDocument(
           unitPrice: round2(bidPrice),
           amount: round2(bidPrice),
           remark: "",
+          brand: "",
+          deliveryDate: "",
         },
       ];
     } else {
       const factor = bidPrice / baseTotal;
       const sources =
         requirements.length > 0
-          ? requirements.map((item) => ({
+          ? requirements.map((item, index) => ({
               name: item.name,
               spec: item.spec,
               unit: item.unit,
               qty: item.qty,
               remark: item.remark ?? "",
+              brand: quoteItems[index]?.brand ?? "",
+              deliveryDate: quoteItems[index]?.deliveryDate ?? "",
             }))
           : quoteItems.map((item) => ({
               name: item.name,
               spec: item.spec,
-              unit: "",
+              unit: item.unit || "",
               qty: item.qty,
-              remark: "",
+              remark: item.remark || "",
+              brand: item.brand || "",
+              deliveryDate: item.deliveryDate || "",
             }));
 
       lines = sources.map((item, index) => {
@@ -671,6 +689,8 @@ export async function generateDocument(
           unitPrice: qty ? round2(amount / qty) : null,
           amount,
           remark: item.remark,
+          brand: item.brand,
+          deliveryDate: item.deliveryDate,
         };
       });
 
@@ -766,7 +786,7 @@ export async function generateDocument(
         try {
           const result = await renderBidFromDocx({
             sourceFile: sourceFile.path,
-            startMarker: startChapter.title,
+            startMarker: bidStartMarker(startChapter.title),
             company: companyInfo,
             quote: {
               columns: documentSpec.quoteTable.columns,

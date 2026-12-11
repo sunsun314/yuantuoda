@@ -83,8 +83,15 @@ def remove_before_marker(doc, marker: str) -> bool:
     """删除目标章节之前的内容；优先匹配标题完全一致的段落，避免误删到目录。"""
     paragraphs = [p for p in doc.paragraphs if marker.strip() in p.text]
     if not paragraphs:
+        # 标题可能被拆成多个段落（如「供应商报价」+「报 价 表」），
+        # 去掉空白后再匹配一次。
+        compact = re.sub(r"\s+", "", marker)
+        paragraphs = [
+            p for p in doc.paragraphs if compact and compact in re.sub(r"\s+", "", p.text)
+        ]
+    if not paragraphs:
         return False
-    exact = [p for p in paragraphs if p.text.strip() == marker.strip()]
+    exact = [p for p in paragraphs if re.sub(r"\s+", "", p.text) == re.sub(r"\s+", "", marker)]
     target = (exact or paragraphs)[-1]
 
     body = doc.element.body
@@ -236,7 +243,6 @@ def fill_quote_table(doc, columns: list[str], rows: list[dict]) -> int:
     if table is None or len(table.rows) < 2:
         return 0
 
-    template_row = table.rows[-1]
     values = [
         [
             str(row.get(str(index), "") or "")
@@ -247,21 +253,53 @@ def fill_quote_table(doc, columns: list[str], rows: list[dict]) -> int:
     if not values:
         return 0
 
-    if len(values) <= len(table.rows) - 1:
-        target_rows = [table.rows[index + 1] for index in range(len(values))]
+    # 报价表可能有两行表头、数据行和合计行：
+    # 只填真正的数据行，合计行保持原样；数据行不够时复制最后一条数据行。
+    data_rows = []
+    summary_row = None
+    for row in table.rows[1:]:
+        first = row.cells[0].text.strip()
+        joined = " ".join(cell.text for cell in row.cells)
+        if re.search(r"合计|合价", first):
+            summary_row = row
+            continue
+        if first in {"序号", "行号"} or re.search(r"\d\s*=\s*\d", joined):
+            continue
+        if not first and not any(cell.text.strip() for cell in row.cells[1:]):
+            continue
+        data_rows.append(row)
+    if not data_rows:
+        return 0
+
+    template_row = data_rows[-1]
+    if len(values) <= len(data_rows):
+        target_rows = data_rows[: len(values)]
     else:
-        target_rows = [table.rows[index + 1] for index in range(len(table.rows) - 1)]
-        for _ in range(len(values) - len(target_rows)):
+        target_rows = list(data_rows)
+        for _ in range(len(values) - len(data_rows)):
             new_tr = copy.deepcopy(template_row._tr)
-            table._tbl.append(new_tr)
+            if summary_row is not None:
+                summary_row._tr.addprevious(new_tr)
+            else:
+                table._tbl.append(new_tr)
             target_rows.append(_Row(new_tr, table))
 
     filled = 0
     for row, cells in zip(target_rows, values):
-        for index, value in enumerate(cells):
-            if index >= len(row.cells) or not value:
+        # 合并单元格会让 row.cells 出现重复对象（例如「交货日期」和「品牌」共用一个 tc），
+        # 不能按 row.cells 的下标直接填，否则后一个值会覆盖前一个值。
+        unique_cells = []
+        seen = set()
+        for cell in row.cells:
+            identity = id(cell._tc)
+            if identity in seen:
                 continue
-            set_cell_text(row.cells[index], value)
+            seen.add(identity)
+            unique_cells.append(cell)
+        for index, value in enumerate(cells):
+            if index >= len(unique_cells) or not value:
+                continue
+            set_cell_text(unique_cells[index], value)
             filled += 1
     return filled
 
@@ -361,19 +399,33 @@ def insert_images(doc, images: dict) -> None:
     seal = images.get("seal")
     license_image = images.get("license")
     bank = images.get("bankAccount")
+    qualification_inserted = False
 
     for paragraph in doc.paragraphs:
         text = paragraph.text.strip()
-        if seal and text.startswith("报价单位名称："):
+        compact = re.sub(r"\s+", "", text)
+        if seal and compact.startswith("报价单位名称："):
             add_anchored_picture(paragraph, seal, 2.4, 17.2, -1.5)
-        elif seal and "（盖单位公章）" in text:
+        elif seal and "（盖单位公章）" in compact:
             add_anchored_picture(paragraph, seal, 3.0, 11.8, -0.6)
-        elif seal and "（盖单位章）" in text:
+        elif seal and "（盖单位章）" in compact:
             add_picture_inline(paragraph, seal, 2.6)
-        elif seal and text.startswith("申请人名称（公章）："):
+        elif seal and compact.startswith("申请人名称（公章）："):
             add_picture_inline(paragraph, seal, 2.6)
-        elif license_image and text.startswith("4.2"):
-            insert_picture_after(paragraph, license_image, 15.5)
+        elif seal and compact.startswith("报价人（盖章）"):
+            add_picture_inline(paragraph, seal, 2.6)
+
+        if qualification_inserted:
+            continue
+        is_qualification = (
+            compact.startswith("4.2")
+            or re.match(r"^附件2[：:]?(资质|资格)", compact) is not None
+            or "资质文件复印件" in compact
+        )
+        if is_qualification and (license_image or bank):
+            qualification_inserted = True
+            if license_image:
+                insert_picture_after(paragraph, license_image, 15.5)
             if bank:
                 # 追加在营业执照图片之后
                 last = paragraph._p.getnext()
@@ -383,8 +435,6 @@ def insert_images(doc, images: dict) -> None:
                     insert_picture_after(Paragraph(last, paragraph._parent), bank, 15.5)
                 else:
                     insert_picture_after(paragraph, bank, 15.5)
-        elif bank and text.startswith("4.2"):
-            insert_picture_after(paragraph, bank, 15.5)
 
 
 def remove_blank_pages(doc) -> int:

@@ -102,6 +102,9 @@ model Opportunity {
   bidDocumentSpecJson         String?   @map("bid_document_spec_json") @db.LongText
   bidDocumentSpecAt           DateTime? @map("bid_document_spec_at")
   bidDocumentSpecModel        String?   @map("bid_document_spec_model")
+  /// JSON 字符串：附件中的物料/报价表（只读展示）
+  materialTableJson           String?   @map("material_table_json") @db.LongText
+  materialTableAt             DateTime? @map("material_table_at")
   /// 生成报价文件时选用的投标公司
   documentCompanyId           Int?      @map("document_company_id")
   selectedQuoteId             Int?      @map("selected_quote_id")
@@ -243,6 +246,9 @@ model SupplierQuote {
   otherCost   Decimal @default(0) @map("other_cost")
   /// 含税含运落地成本，比价只看这个
   finalCost   Decimal @default(0) @map("final_cost")
+
+  /// 供应商报价总额（分项合计，可人工调整；不填时等于 finalCost）
+  quotedTotal Decimal? @map("quoted_total")
 
   /// JSON 字符串：[{line_no,name,spec,unit,qty,unit_price,amount,lead_days}]
   items String @default(dbgenerated("('[]')")) @db.LongText

@@ -384,12 +384,28 @@ export function readQuoteItems(raw: string | null | undefined): QuoteItem[] {
         const num = Number(value);
         return Number.isFinite(num) ? num : 0;
       };
+      const taxRateRaw = item.tax_rate ?? item.taxRate;
+      const taxRate =
+        taxRateRaw === null || taxRateRaw === undefined || taxRateRaw === ""
+          ? null
+          : toNumber(taxRateRaw);
       return {
+        lineNo: toNumber(item.line_no ?? item.lineNo) || 0,
         name: name || spec,
         spec,
+        unit: typeof item.unit === "string" ? item.unit : "",
         qty: toNumber(item.qty),
         unitPrice: toNumber(item.unit_price ?? item.unitPrice),
+        taxRate,
         amount: toNumber(item.amount),
+        remark: typeof item.remark === "string" ? item.remark : "",
+        brand: typeof item.brand === "string" ? item.brand : "",
+        deliveryDate:
+          typeof item.delivery_date === "string"
+            ? item.delivery_date
+            : typeof item.deliveryDate === "string"
+              ? item.deliveryDate
+              : "",
       };
     })
     .filter((item): item is QuoteItem => item !== null);
@@ -407,6 +423,8 @@ export function mapQuoteSummary(
     supplierId: row.supplierId.toString(),
     supplierName: row.supplier.name,
     finalCost: decimalToNumber(row.finalCost) ?? 0,
+    quotedTotal:
+      decimalToNumber(row.quotedTotal) ?? decimalToNumber(row.finalCost) ?? 0,
     goodsCost: decimalToNumber(row.goodsCost) ?? 0,
     freightCost: decimalToNumber(row.freightCost) ?? 0,
     taxCost: decimalToNumber(row.taxCost) ?? 0,

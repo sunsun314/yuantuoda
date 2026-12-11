@@ -18,6 +18,7 @@ import {
   type SupplierOption,
 } from "@/components/quote-data";
 import { isEffectiveQuote, type QuoteSummary } from "@/components/quote-types";
+import type { MaterialTable } from "@/lib/types";
 import { StatusTag } from "@/components/status-tag";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
@@ -48,6 +49,17 @@ export default function QuotesPage() {
 
   const [quotes, setQuotes] = useState<QuoteSummary[] | null>(null);
   const [stage, setStage] = useState<string | null>(null);
+  const [materialTable, setMaterialTable] = useState<MaterialTable | null>(null);
+  const [requirements, setRequirements] = useState<
+    Array<{
+      lineNo: number;
+      name: string;
+      spec: string;
+      unit: string;
+      qty: number;
+      remark?: string;
+    }>
+  >([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -78,7 +90,7 @@ export default function QuotesPage() {
                 const aDraft = a.status === "DRAFT" ? 1 : 0;
                 const bDraft = b.status === "DRAFT" ? 1 : 0;
                 if (aDraft !== bDraft) return aDraft - bDraft;
-                return a.finalCost - b.finalCost;
+                return a.quotedTotal - b.quotedTotal;
               }),
           );
         } else {
@@ -88,6 +100,17 @@ export default function QuotesPage() {
 
         if (opportunityResult && opportunityResult.ok) {
           setStage(opportunityResult.data.stage);
+          setMaterialTable(opportunityResult.data.materialTable ?? null);
+          setRequirements(
+            opportunityResult.data.requirements.map((item) => ({
+              lineNo: item.lineNo,
+              name: item.name,
+              spec: item.spec,
+              unit: item.unit,
+              qty: item.qty,
+              remark: item.remark ?? undefined,
+            })),
+          );
         }
       })
       .catch(() => {
@@ -121,7 +144,7 @@ export default function QuotesPage() {
   const effectiveRows = rows.filter((quote) => isEffectiveQuote(quote.status));
   const lowestCost =
     effectiveRows.length > 0
-      ? Math.min(...effectiveRows.map((quote) => quote.finalCost))
+      ? Math.min(...effectiveRows.map((quote) => quote.quotedTotal))
       : null;
   const quotedSupplierIds = new Set(rows.map((quote) => quote.supplierId));
   const unquotedSuppliers = suppliers.filter(
@@ -153,12 +176,8 @@ export default function QuotesPage() {
   }, [show, suppliers.length, unquotedSuppliers.length]);
 
   const openEditDialog = useCallback((quote: QuoteSummary) => {
-    if (quote.isSelected) {
-      show("已选定的报价不能直接修改，请先重新定商", "error");
-      return;
-    }
     setDialog({ open: true, initial: quote });
-  }, [show]);
+  }, []);
 
   const closeDialog = useCallback(() => {
     setDialog({ open: false, initial: null });
@@ -243,27 +262,36 @@ export default function QuotesPage() {
         ),
     },
     {
-      key: "finalCost",
-      header: "落地成本",
+      key: "quotedTotal",
+      header: "报价总额",
       align: "right",
-      width: "min-w-[110px]",
+      width: "min-w-[130px]",
       className: "bg-surface/40",
       render: (quote) => {
         if (quote.status === "DRAFT") {
           return <span className="text-[12px] text-ink-faint">待录入</span>;
         }
-        const isLowest = lowestCost !== null && quote.finalCost === lowestCost;
+        const isLowest = lowestCost !== null && quote.quotedTotal === lowestCost;
         return (
-          <span className="inline-flex items-center justify-end gap-1.5">
-            <Money
-              value={quote.finalCost}
-              className={
-                isLowest ? "text-[13px] font-semibold text-status-ok" : "text-[13px] font-semibold text-ink"
-              }
-            />
-            {isLowest ? (
-              <span className="rounded bg-status-ok/10 px-1 py-0.5 text-[11px] leading-4 text-status-ok">
-                最低
+          <span className="inline-flex flex-col items-end gap-0.5">
+            <span className="inline-flex items-center justify-end gap-1.5">
+              <Money
+                value={quote.quotedTotal}
+                className={
+                  isLowest
+                    ? "text-[13px] font-semibold text-status-ok"
+                    : "text-[13px] font-semibold text-ink"
+                }
+              />
+              {isLowest ? (
+                <span className="rounded bg-status-ok/10 px-1 py-0.5 text-[11px] leading-4 text-status-ok">
+                  最低
+                </span>
+              ) : null}
+            </span>
+            {Math.abs(quote.quotedTotal - quote.finalCost) > 0.005 ? (
+              <span className="text-[10px] text-ink-faint">
+                成本 ¥{quote.finalCost.toLocaleString("zh-CN")}
               </span>
             ) : null}
           </span>
@@ -299,14 +327,16 @@ export default function QuotesPage() {
       header: "操作",
       align: "right",
       width: "min-w-[80px]",
-      render: (quote) =>
-        quote.isSelected ? (
-          <span className="text-[12px] font-medium text-status-ok">已选定</span>
-        ) : (
+      render: (quote) => (
+        <span className="inline-flex items-center justify-end gap-2">
+          {quote.isSelected ? (
+            <span className="text-[11px] font-medium text-status-ok">已选定</span>
+          ) : null}
           <Button size="sm" variant="secondary" onClick={() => openEditDialog(quote)}>
             {quote.status === "DRAFT" ? "录入" : "编辑"}
           </Button>
-        ),
+        </span>
+      ),
     },
   ];
 
@@ -451,6 +481,8 @@ export default function QuotesPage() {
           opportunityId={id}
           initial={dialog.initial}
           suppliers={dialog.initial ? suppliers : unquotedSuppliers}
+          requirements={requirements}
+          materialTable={materialTable}
           onClose={closeDialog}
           onSaved={handleQuoteSaved}
         />

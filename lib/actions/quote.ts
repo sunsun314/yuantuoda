@@ -101,6 +101,10 @@ function normalizeQuoteItems(
     }
     const lineNo = Number(raw.lineNo ?? raw.line_no ?? index + 1);
     const leadDays = Number(raw.leadDays ?? raw.lead_days ?? 0);
+    const taxRateRaw = Number(raw.taxRate ?? raw.tax_rate ?? 0);
+    if (!Number.isFinite(taxRateRaw) || taxRateRaw < 0) {
+      return { ok: false, error: `第 ${index + 1} 行税率不合法` };
+    }
     items.push({
       line_no: Number.isFinite(lineNo) && lineNo > 0 ? Math.trunc(lineNo) : index + 1,
       name,
@@ -108,8 +112,23 @@ function normalizeQuoteItems(
       unit: typeof raw.unit === "string" && raw.unit ? raw.unit : "批",
       qty,
       unit_price: round2(unitPrice),
+      tax_rate: round2(taxRateRaw),
       amount: round2(amountRaw),
       lead_days: Number.isFinite(leadDays) && leadDays >= 0 ? Math.trunc(leadDays) : 0,
+      remark: typeof raw.remark === "string" ? raw.remark : "",
+      brand: typeof raw.brand === "string" ? raw.brand : "",
+      delivery_date:
+        typeof raw.deliveryDate === "string"
+          ? raw.deliveryDate
+          : typeof raw.delivery_date === "string"
+            ? raw.delivery_date
+            : "",
+      package_no:
+        typeof raw.packageNo === "string"
+          ? raw.packageNo
+          : typeof raw.package_no === "string"
+            ? raw.package_no
+            : "",
     });
   }
   return { ok: true, items };
@@ -230,7 +249,33 @@ export async function upsertQuote(
   }
   const round = Math.trunc(roundRaw);
 
-  const finalCost = round2(goodsCost + freightCost + taxCost + otherCost);
+  const itemCount = normalizedItems.items.length;
+  const itemsTotal = round2(
+    (normalizedItems.items as Array<{ amount?: number }>).reduce<number>(
+      (sum, item) => {
+        const amount = Number(item.amount ?? 0);
+        return sum + (Number.isFinite(amount) ? amount : 0);
+      },
+      0,
+    ),
+  );
+  const effectiveGoodsCost = itemCount > 0 ? itemsTotal : goodsCost;
+  const finalCost = round2(
+    effectiveGoodsCost + freightCost + taxCost + otherCost,
+  );
+  const quotedTotalInput =
+    input.quotedTotal === null || input.quotedTotal === undefined
+      ? null
+      : parseCost(input.quotedTotal);
+  if (quotedTotalInput === null && input.quotedTotal !== null && input.quotedTotal !== undefined) {
+    return {
+      ok: false,
+      code: "INVALID_INPUT",
+      error: "报价总额必须为非负数",
+    };
+  }
+  const quotedTotal =
+    quotedTotalInput ?? (itemCount > 0 ? itemsTotal : finalCost);
 
   try {
     const actor = await resolveActor(input.actorId);
@@ -266,11 +311,12 @@ export async function upsertQuote(
         currency: "CNY",
         taxIncluded: true,
         freightIncluded: true,
-        goodsCost,
+        goodsCost: effectiveGoodsCost,
         freightCost,
         taxCost,
         otherCost,
         finalCost,
+        quotedTotal,
         items:
           input.items === undefined || input.items === null
             ? (existing?.items ?? "[]")
@@ -316,8 +362,8 @@ export async function upsertQuote(
           bizType: "QUOTE",
           bizId: quote.id,
           summary: existing
-            ? `更新报价 ${quote.quoteNo ?? quote.id}，落地成本 ${finalCost} 元`
-            : `录入报价 ${quote.quoteNo ?? quote.id}，落地成本 ${finalCost} 元`,
+            ? `更新报价 ${quote.quoteNo ?? quote.id}，报价总额 ${quotedTotal} 元`
+            : `录入报价 ${quote.quoteNo ?? quote.id}，报价总额 ${quotedTotal} 元`,
           before: existing
             ? {
                 finalCost: existing.finalCost.toString(),
@@ -335,6 +381,7 @@ export async function upsertQuote(
             taxCost,
             otherCost,
             finalCost,
+            quotedTotal,
             status: data.status,
             leadDays: data.leadDays,
           },
@@ -499,12 +546,14 @@ export async function selectQuote(
       });
 
       const finalCost = Number(quote.finalCost.toString());
+      const quotedTotal =
+        decimalToNumber(quote.quotedTotal) ?? finalCost;
       await tx.opportunity.update({
         where: { id: opportunityId },
         data: {
           stage: finalStage,
           selectedQuoteId: quote.id,
-          bidPrice: finalCost,
+          bidPrice: quotedTotal,
           quoteAdviceJson: null,
           quoteAdviceAt: null,
           quoteAdviceModel: null,
@@ -544,12 +593,13 @@ export async function selectQuote(
           action: "quote.select",
           bizType: "QUOTE",
           bizId: quote.id,
-          summary: `选定 ${quote.supplier.name} 的报价 ${quote.quoteNo ?? quote.id}，落地成本 ${finalCost} 元`,
+          summary: `选定 ${quote.supplier.name} 的报价 ${quote.quoteNo ?? quote.id}，报价总额 ${quotedTotal} 元`,
           before: {
             stage: fromStage,
             selectedQuoteId: previousSelectedId ? previousSelectedId.toString() : null,
             selectedFinalCost: previousSelected
-              ? Number(previousSelected.finalCost.toString())
+              ? decimalToNumber(previousSelected.quotedTotal) ??
+                Number(previousSelected.finalCost.toString())
               : null,
           },
           after: {

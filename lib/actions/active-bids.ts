@@ -3,7 +3,9 @@
 /**
  * AI执行列表：
  * - 阶段范围：SHORTLISTED（入围）到 DOC_READY（文件就绪），不含 SUBMITTED（已投标）；
- * - 投标截止时间必须晚于当前时间，过期项目不返回；
+ * - 未到截止时间的项目正常显示；
+ * - 已进入「已定价 / 文件就绪」的项目，即使截止时间已过或缺失，也继续显示，
+ *   避免审批完成后从列表消失；
  * - 支持关键词、阶段筛选与分页。
  */
 import type { Prisma } from "@prisma/client";
@@ -48,18 +50,31 @@ export async function listActiveBids(
             ? ACTIVE_BID_STAGES.filter((stage) => stage === filters.stage)
             : ACTIVE_BID_STAGES,
       },
-      bidDeadline: { gt: now },
     };
+    const and: Prisma.OpportunityWhereInput[] = [
+      {
+        OR: [
+          { bidDeadline: { gt: now } },
+          { bidDeadline: null },
+          { stage: { in: ["PRICED", "DOC_READY"] } },
+        ],
+      },
+    ];
 
     const keyword = filters.keyword?.trim();
     if (keyword) {
-      where.OR = [
+      const keywordOr: Prisma.OpportunityWhereInput[] = [
         { title: { contains: keyword } },
         { projectCode: { contains: keyword } },
         { externalId: { contains: keyword } },
         { purchaser: { contains: keyword } },
       ];
+      if (/^\d+$/.test(keyword)) {
+        keywordOr.push({ id: Number(keyword) });
+      }
+      and.push({ OR: keywordOr });
     }
+    where.AND = and;
 
     const [total, rows] = await prisma.$transaction([
       prisma.opportunity.count({ where }),

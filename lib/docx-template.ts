@@ -80,7 +80,7 @@ async function commandWorks(command: string, args: string[]): Promise<boolean> {
   });
 }
 
-async function resolveSoffice(): Promise<string | null> {
+export async function resolveSoffice(): Promise<string | null> {
   if (!sofficePromise) {
     sofficePromise = (async () => {
       const candidates = [
@@ -102,7 +102,7 @@ async function resolveSoffice(): Promise<string | null> {
   return sofficePromise;
 }
 
-async function resolvePython(): Promise<string | null> {
+export async function resolvePython(): Promise<string | null> {
   if (!pythonPromise) {
     pythonPromise = (async () => {
       const candidates = [
@@ -126,7 +126,7 @@ async function resolvePython(): Promise<string | null> {
   return pythonPromise;
 }
 
-function childEnv(): NodeJS.ProcessEnv {
+export function childEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   // macOS 开发环境：LibreOffice 26 通过 fontconfig 找字体，需要显式指定配置。
   if (process.platform === "darwin" && !env.FONTCONFIG_FILE) {
@@ -136,7 +136,7 @@ function childEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-function runCommand(
+export function runCommand(
   command: string,
   args: string[],
   timeoutMs: number,

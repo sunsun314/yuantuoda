@@ -30,6 +30,7 @@ import type {
   ActionResult,
   CreateInquiryResult,
   QuoteItem,
+  QuoteItemInput,
   QuoteRecommendationItem,
   QuoteSummary,
   SelectQuoteResult,
@@ -83,11 +84,17 @@ function toItems(value: unknown): QuoteItem[] {
   return value.map((raw) => {
     const row = asRow(raw);
     return {
+      lineNo: num(row.lineNo ?? row.line_no, 0),
       name: text(row.name, "—"),
       spec: text(row.spec, "—"),
+      unit: text(row.unit, ""),
       qty: num(row.qty, 0),
       unitPrice: num(row.unitPrice ?? row.unit_price, 0),
+      taxRate: numOrNull(row.taxRate ?? row.tax_rate),
       amount: num(row.amount, 0),
+      remark: text(row.remark, ""),
+      brand: text(row.brand, ""),
+      deliveryDate: text(row.deliveryDate ?? row.delivery_date, ""),
     };
   });
 }
@@ -121,6 +128,10 @@ export function toQuoteSummary(raw: unknown): QuoteSummary {
     supplierId: text(row.supplierId ?? row.supplier_id, ""),
     supplierName: text(row.supplierName ?? row.supplier_name, "未知供应商"),
     finalCost: num(row.finalCost ?? row.final_cost, 0),
+    quotedTotal: num(
+      row.quotedTotal ?? row.quoted_total,
+      num(row.finalCost ?? row.final_cost, 0),
+    ),
     goodsCost: num(row.goodsCost ?? row.goods_cost, 0),
     freightCost: num(row.freightCost ?? row.freight_cost, 0),
     taxCost: num(row.taxCost ?? row.tax_cost, 0),
@@ -231,6 +242,8 @@ export async function saveQuote(input: {
   freightCost: number;
   taxCost: number;
   otherCost: number;
+  quotedTotal?: number | null;
+  items?: QuoteItemInput[];
   leadDays?: number | null;
   validUntil?: string | null;
   paymentTerms?: string | null;
@@ -242,6 +255,8 @@ export async function saveQuote(input: {
     freightCost: input.freightCost,
     taxCost: input.taxCost,
     otherCost: input.otherCost,
+    quotedTotal: input.quotedTotal ?? null,
+    items: input.items,
     leadDays: input.leadDays ?? null,
     validUntil: input.validUntil ?? null,
     paymentTerms: input.paymentTerms ?? null,

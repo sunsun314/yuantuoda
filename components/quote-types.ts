@@ -40,11 +40,31 @@ export interface SupplierMatch {
 export type QuoteStatus = "DRAFT" | "RECEIVED" | "NORMALIZED" | "INVALID";
 
 export interface QuoteItem {
+  lineNo: number;
   name: string;
   spec: string;
+  unit: string;
   qty: number;
   unitPrice: number;
+  taxRate: number | null;
   amount: number;
+  remark: string;
+  brand: string;
+  deliveryDate: string;
+}
+
+export interface QuoteItemInput {
+  lineNo: number;
+  name: string;
+  spec: string;
+  unit: string;
+  qty: number;
+  unitPrice: number;
+  taxRate: number | null;
+  amount: number;
+  remark: string;
+  brand: string;
+  deliveryDate: string;
 }
 
 /** listQuotes 返回元素 */
@@ -61,6 +81,8 @@ export interface QuoteSummary {
   supplierName: string;
   /** 比价只看这个 */
   finalCost: number;
+  /** 分项合计或人工调整后的报价总额 */
+  quotedTotal: number;
   goodsCost: number;
   freightCost: number;
   taxCost: number;

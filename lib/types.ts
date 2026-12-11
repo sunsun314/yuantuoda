@@ -235,7 +235,9 @@ export interface SelectedQuoteBrief {
   supplierId: string;
   supplierName: string;
   finalCost: number;
+  quotedTotal: number;
   leadDays: number | null;
+  items: QuoteItem[];
 }
 
 // ------------------------------------------------------------
@@ -314,6 +316,7 @@ export interface OpportunityDetail {
   nextDueAt: string | null;
   selectedQuoteId: string | null;
   selectedQuote: SelectedQuoteBrief | null;
+  materialTable: MaterialTable | null;
   bidPrice: number | null;
   /** 报价总数 / 有效报价数（RECEIVED + NORMALIZED） */
   quoteCount: number;
@@ -432,11 +435,19 @@ export interface SupplierDetail extends SupplierListItem {
 
 /** 报价行项目：对前端输出的驼峰形状 */
 export interface QuoteItem {
+  lineNo: number;
   name: string;
   spec: string;
+  unit: string;
   qty: number;
   unitPrice: number;
+  /** 税率百分比，例如 13 表示 13% */
+  taxRate: number | null;
   amount: number;
+  remark: string;
+  brand: string;
+  /** 供应商承诺的明确交货日期，ISO 日期字符串，例如 2026-12-15 */
+  deliveryDate: string;
 }
 
 export interface QuoteRecommendationItem extends QuoteSummary {
@@ -477,6 +488,8 @@ export interface QuoteSummary {
   supplierName: string;
   /** 含税含运落地成本，比价只看这个 */
   finalCost: number;
+  /** 供应商报价总额：分项合计或人工调整后的总额 */
+  quotedTotal: number;
   goodsCost: number;
   freightCost: number;
   taxCost: number;
@@ -498,9 +511,18 @@ export interface QuoteItemInput {
   qty?: number;
   unitPrice?: number;
   unit_price?: number;
+  /** 税率百分比，例如 13 表示 13% */
+  taxRate?: number | null;
+  tax_rate?: number | null;
   amount?: number;
   leadDays?: number;
   lead_days?: number;
+  remark?: string | null;
+  brand?: string | null;
+  deliveryDate?: string | null;
+  delivery_date?: string | null;
+  packageNo?: string | null;
+  package_no?: string | null;
 }
 
 // ------------------------------------------------------------
@@ -1150,6 +1172,8 @@ export interface UpsertQuoteInput {
   validUntil?: string | Date | null;
   paymentTerms?: string | null;
   items?: QuoteItemInput[] | null;
+  /** 分项合计或人工调整后的报价总额；不传时按分项/finalCost 推导 */
+  quotedTotal?: number | null;
   status?: QuoteStatus | null;
   /** 询价轮次，默认 1 */
   round?: number | null;
@@ -1367,4 +1391,16 @@ export interface CompanyOption {
 
 export interface ListCompanyOptionsParams {
   actorId?: IdInput;
+}
+
+// ------------------------------------------------------------
+// 招标附件表格（物料 / 报价表）
+// ------------------------------------------------------------
+
+export interface MaterialTable {
+  columns: string[];
+  rows: string[][];
+  summaryRow: string[] | null;
+  sourceFile: string;
+  extractedAt: string;
 }

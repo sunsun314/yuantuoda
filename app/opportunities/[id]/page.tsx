@@ -2,11 +2,13 @@ import Link from "next/link";
 import { Button, buttonClass } from "@/components/button";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
+import { OpportunityMaterialTable } from "@/components/opportunity-material-table";
 import { formatDateTime } from "@/components/format";
 import type { RequirementLine } from "@/components/app-types";
 import { Tooltip } from "@/components/tooltip";
 import { toOpportunityDetail } from "@/components/view-adapters";
 import { getOpportunity } from "@/lib/actions/opportunity";
+import { ensureOpportunityMaterialTable } from "@/lib/actions/material-table";
 
 export default async function OpportunityDetailPage({
   params,
@@ -16,6 +18,10 @@ export default async function OpportunityDetailPage({
   const { id } = await params;
   const result = await getOpportunity({ id });
   const opportunity = result.ok ? toOpportunityDetail(result.data) : null;
+  const materialResult = result.ok
+    ? await ensureOpportunityMaterialTable({ opportunityId: id })
+    : null;
+  const materialTable = materialResult?.ok ? materialResult.data : null;
 
   if (!opportunity) return null;
 
@@ -85,7 +91,7 @@ export default async function OpportunityDetailPage({
 
   return (
     <>
-      <section>
+      <section className={opportunity.requirements.length > 0 && !materialTable ? undefined : "hidden"}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h2 className="text-[14px] font-semibold text-ink">需求明细</h2>
@@ -127,6 +133,8 @@ export default async function OpportunityDetailPage({
           }
         />
       </section>
+
+      {materialTable ? <OpportunityMaterialTable table={materialTable} /> : null}
 
       <div className="mt-4 grid grid-cols-2 gap-4">
         <section className="card px-5 py-4">

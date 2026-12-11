@@ -10,6 +10,7 @@ import {
   readFiles,
   readNoticeStatus,
   readParsed,
+  readQuoteItems,
 } from "../mappers";
 import type {
   ActionResult,
@@ -25,6 +26,7 @@ import type {
   TransitionResult,
 } from "../types";
 import { stringifyJson } from "../json";
+import { readMaterialTable } from "../material-table";
 import { resolveActor, writeLog } from "./log";
 import { applyTransition } from "./opportunity-core";
 
@@ -83,7 +85,12 @@ export async function getOpportunity(
           supplierId: selectedRow.supplierId.toString(),
           supplierName: selectedRow.supplier.name,
           finalCost: decimalToNumber(selectedRow.finalCost) ?? 0,
+          quotedTotal:
+            decimalToNumber(selectedRow.quotedTotal) ??
+            decimalToNumber(selectedRow.finalCost) ??
+            0,
           leadDays: selectedRow.leadDays,
+          items: readQuoteItems(selectedRow.items),
         }
       : null;
 
@@ -123,6 +130,7 @@ export async function getOpportunity(
       nextDueAt: row.nextDueAt ? row.nextDueAt.toISOString() : null,
       selectedQuoteId: idToString(row.selectedQuoteId),
       selectedQuote,
+      materialTable: readMaterialTable(row.materialTableJson),
       bidPrice: decimalToNumber(row.bidPrice),
       quoteCount: row.quotes.length,
       validQuoteCount,
