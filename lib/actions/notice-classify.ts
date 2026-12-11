@@ -11,7 +11,12 @@ import { prisma } from "../db";
 import { pickId, decimalToNumber } from "../convert";
 import { categoryName } from "../dictionaries";
 import { stringifyJson } from "../json";
-import { readParsed } from "../mappers";
+import { readFiles, readParsed } from "../mappers";
+import { loadNoticeDocumentText } from "../notice-document-text";
+import {
+  extractScreeningSignals,
+  mergeScreeningSignals,
+} from "../screening-signals";
 import { chatJson, getDeepSeekConfig } from "../ai/deepseek";
 import {
   NOTICE_CLASSIFY_SYSTEM_PROMPT,
@@ -59,6 +64,8 @@ function ruleFallback(
 export async function classifyNotice(input: {
   noticeId: IdInput;
   actorId?: IdInput;
+  /** 调用方已经提取好的附件文本；不传时从标讯附件重新读取 */
+  documentText?: string;
 }): Promise<ActionResult<NoticeClassificationResult>> {
   const noticeId = pickId(input, "noticeId");
   if (noticeId === null) {
@@ -75,6 +82,16 @@ export async function classifyNotice(input: {
     const classifiedAt = new Date();
     const rules = await loadActiveSkillRules("NOTICE_CLASSIFY");
     const config = getDeepSeekConfig();
+
+    const documentText =
+      input.documentText?.trim() ||
+      (await loadNoticeDocumentText(readFiles(row.files))) ||
+      row.rawText ||
+      "";
+    const fields = mergeScreeningSignals(
+      parsed?.fields ?? {},
+      extractScreeningSignals(documentText),
+    );
 
     let classification: Classification;
     let reason: string;
@@ -102,7 +119,7 @@ export async function classifyNotice(input: {
         purchaser: row.purchaser,
         category: categoryName(row.categoryCode),
         budgetAmount: decimalToNumber(row.budgetAmount),
-        fields: (parsed?.fields ?? {}) as Record<string, unknown>,
+        fields: fields as Record<string, unknown>,
         missing: parsed?.missing ?? [],
         requirements: (parsed?.requirements ?? []).map((item) => ({
           name: item.name,
@@ -110,7 +127,7 @@ export async function classifyNotice(input: {
           unit: item.unit,
           qty: item.qty,
         })),
-        rawText: row.rawText ?? "",
+        rawText: documentText,
       };
 
       try {
@@ -155,6 +172,7 @@ export async function classifyNotice(input: {
       classificationModel: model,
       classifiedAt: classifiedAt.toISOString(),
       classificationSource: source,
+      fields,
     };
 
     await prisma.opportunity.update({
@@ -162,6 +180,8 @@ export async function classifyNotice(input: {
       data: {
         parsedJson: stringifyJson(nextParsed),
         parseConfidence: confidence,
+        depositRequired: fields.depositRequired ?? row.depositRequired,
+        caRequired: fields.caRequired ?? row.caRequired,
         updatedAt: new Date(),
       },
     });

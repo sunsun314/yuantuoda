@@ -8,11 +8,13 @@
  * 运行：npm run crawler:crecgec
  *
  * 流程：
- * 1. 默认无头后台打开电子采购门户；本地调试可设 CRECGEC_HEADLESS=0；
- * 2. 从公告列表里找第一条数据库中没有的公告；
- * 3. 打开详情，抽取基础字段，下载附件到共享存储 crecgec/；
- * 4. 写入 opportunity，并记录一轮 crawl_run；
- * 5. 没有新公告时只记录一轮成功（新增 0）。
+ * 1. 默认无头后台打开电子采购门户的“采购公告”列表；
+ *    本地调试可设 CRECGEC_HEADLESS=0；
+ * 2. 通过页面筛选：采购公告 + 询价采购 + 物资/机械设备 + 近一周；
+ * 3. 从筛选结果里找第一条数据库中没有的公告；
+ * 4. 打开详情，抽取基础字段，下载附件到共享存储 crecgec/；
+ * 5. 写入 opportunity，并记录一轮 crawl_run；
+ * 6. 没有新公告时只记录一轮成功（新增 0）。
  *
  * 默认无头；如需看页面：CRECGEC_HEADLESS=0 npm run crawler:crecgec
  */
@@ -40,8 +42,16 @@ import type { DemoFile } from "../../lib/types";
 
 const SOURCE = "crecgec";
 const SOURCE_LABEL = "中国中铁采购电子商务平台";
-const HOME_URL = "https://eproport.crecgec.com/#/home";
+const NOTICE_URL =
+  "https://eproport.crecgec.com/#/notice/notice?noticeType=1";
 const DEBUG_DIR = path.join(process.cwd(), ".data", "crawler-debug");
+
+/** 页面筛选条件：采购公告 + 询价采购 + 物资/机械设备 + 近一周 */
+const FILTER_NOTICE_TYPE = "采购公告";
+const FILTER_PURCHASE_TYPE = "询价采购";
+const FILTER_CATEGORIES = ["物资", "机械设备"] as const;
+const FILTER_TIME_RANGE = "近一周";
+const MAX_LIST_PAGES = 3;
 
 interface Candidate {
   title: string;
@@ -49,6 +59,20 @@ interface Candidate {
   externalId: string;
   /** notice=招标公告，inquiry=询价采购；优先招标公告（通常有招标文件） */
   kind: "notice" | "inquiry";
+}
+
+interface ListRow {
+  /** 在 tr.project 中的原始下标，用于点击对应行 */
+  index: number;
+  title: string;
+  purchaser: string;
+  purchaseType: string;
+  publishDate: string;
+}
+
+interface CandidateSearchResult {
+  next: Candidate | null;
+  scanned: number;
 }
 
 function decodeRedirect(href: string): { externalId: string; detailUrl: string } {
@@ -131,32 +155,201 @@ function extensionFor(url: string, contentType: string | null): string {
   return "bin";
 }
 
-async function collectCandidates(page: Page): Promise<Candidate[]> {
-  const anchors = await page.locator("a").evaluateAll((elements) =>
-    elements.map((element) => ({
-      text: (element.textContent ?? "").trim(),
-      href: element.getAttribute("href") ?? "",
-    })),
-  );
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
-  const seen = new Set<string>();
-  const result: Candidate[] = [];
-  for (const anchor of anchors) {
-    if (!anchor.href.includes("notice-detail") && !anchor.href.includes("noticexj-detail")) {
-      continue;
-    }
-    if (anchor.text.length < 8 || /补遗|中标|结果|终止/.test(anchor.text)) continue;
-    const { externalId, detailUrl } = decodeRedirect(anchor.href);
-    if (!externalId || seen.has(externalId)) continue;
-    seen.add(externalId);
-    result.push({
-      title: anchor.text,
-      href: detailUrl,
-      externalId,
-      kind: anchor.href.includes("notice-detail") ? "notice" : "inquiry",
-    });
+async function clickFilterRadio(
+  page: Page,
+  group: string,
+  text: string,
+): Promise<void> {
+  const label = page
+    .locator(`nz-radio-group[formcontrolname="${group}"] label`)
+    .filter({ hasText: new RegExp(`^\\s*${escapeRegExp(text)}\\s*$`) })
+    .first();
+  await label.waitFor({ state: "visible", timeout: 20_000 });
+  const className = (await label.getAttribute("class")) ?? "";
+  if (!className.includes("ant-radio-button-wrapper-checked")) {
+    await label.click();
   }
-  return result.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "notice" ? -1 : 1));
+}
+
+async function applyNoticeFilters(
+  page: Page,
+  category: (typeof FILTER_CATEGORIES)[number],
+): Promise<void> {
+  // 公告类型：采购公告
+  await clickFilterRadio(page, "noticeType", FILTER_NOTICE_TYPE);
+  // 采购类型：询价采购
+  await clickFilterRadio(page, "purchaseType", FILTER_PURCHASE_TYPE);
+  // 分类搜索：物资 / 机械设备
+  await clickFilterRadio(page, "classify", category);
+  // 发布时间：近一周
+  await clickFilterRadio(page, "timeType", FILTER_TIME_RANGE);
+
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await page
+    .locator("tr.project")
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 })
+    .catch(() => undefined);
+  await page.waitForTimeout(1_500);
+}
+
+async function readNoticeRows(page: Page): Promise<ListRow[]> {
+  return page.locator("tr.project").evaluateAll((nodes) =>
+    nodes
+      .map((node, index) => {
+        const cells = Array.from(node.querySelectorAll("td"));
+        return {
+          index,
+          title: (node.querySelector("a")?.textContent ?? "")
+            .replace(/\s+/g, " ")
+            .trim(),
+          purchaser: (cells[1]?.textContent ?? "")
+            .replace(/\s+/g, " ")
+            .trim(),
+          purchaseType: (cells[2]?.textContent ?? "")
+            .replace(/\s+/g, " ")
+            .trim(),
+          publishDate: (cells[3]?.textContent ?? "")
+            .replace(/\s+/g, " ")
+            .trim(),
+        };
+      })
+      .filter(
+        (row) =>
+          row.title.length >= 8 &&
+          row.purchaseType.includes(FILTER_PURCHASE_TYPE) &&
+          !/补遗|中标|结果|终止/.test(row.title),
+      ),
+  );
+}
+
+async function openDetailFromRow(
+  page: Page,
+  rowIndex: number,
+): Promise<{ href: string; externalId: string } | null> {
+  const row = page.locator("tr.project").nth(rowIndex);
+  const popupPromise = page.waitForEvent("popup", { timeout: 20_000 });
+  await row.locator("a").first().click();
+  const popup = await popupPromise;
+  try {
+    await popup.waitForURL(
+      /notice(?:xj)?-detail|notice-detail|noticexj-detail/,
+      { timeout: 30_000 },
+    );
+    await popup.waitForTimeout(800);
+    const href = popup.url();
+    const { externalId, detailUrl } = decodeRedirect(href);
+    if (!externalId) return null;
+    return { href: detailUrl, externalId };
+  } finally {
+    await popup.close().catch(() => undefined);
+  }
+}
+
+async function goToNextListPage(page: Page): Promise<boolean> {
+  const next = page.locator(".ant-pagination-next").first();
+  if ((await next.count()) === 0) return false;
+  const className = (await next.getAttribute("class")) ?? "";
+  if (className.includes("ant-pagination-disabled")) return false;
+  await next.click();
+  await page.waitForTimeout(2_000);
+  await page
+    .locator("tr.project")
+    .first()
+    .waitFor({ state: "visible", timeout: 20_000 })
+    .catch(() => undefined);
+  return true;
+}
+
+async function findNextCandidate(
+  page: Page,
+  runId: number,
+): Promise<CandidateSearchResult> {
+  let scanned = 0;
+  // 两类都要抓；按运行轮次轮换优先顺序，避免物资一直占满、机械设备饿死。
+  const categories =
+    runId % 2 === 0
+      ? [...FILTER_CATEGORIES]
+      : [...FILTER_CATEGORIES].reverse();
+
+  for (const category of categories) {
+    await applyNoticeFilters(page, category);
+    console.log(`[crawler:crecgec] 已应用筛选：${category} / 询价采购 / 近一周`);
+
+    for (let pageNo = 0; pageNo < MAX_LIST_PAGES; pageNo += 1) {
+      const rows = await readNoticeRows(page);
+      if (rows.length === 0) break;
+
+      for (const row of rows) {
+        scanned += 1;
+
+        const byTitle = await findCrawlDuplicate({
+          source: SOURCE,
+          title: row.title,
+          purchaser: row.purchaser,
+        });
+        if (byTitle.duplicate) {
+          console.log(
+            `[crawler:crecgec] 跳过已存在公告 ${row.title.slice(0, 40)}（${byTitle.matchBy}）`,
+          );
+          continue;
+        }
+
+        let opened: { href: string; externalId: string } | null = null;
+        try {
+          opened = await openDetailFromRow(page, row.index);
+        } catch (error) {
+          console.warn(
+            `[crawler:crecgec] 打开公告失败：${row.title.slice(0, 40)}`,
+            error instanceof Error ? error.message : error,
+          );
+        }
+        if (!opened) continue;
+
+        const duplicate = await findCrawlDuplicate({
+          source: SOURCE,
+          externalId: opened.externalId,
+          sourceUrl: opened.href,
+          title: row.title,
+          purchaser: row.purchaser,
+        });
+        if (duplicate.duplicate) {
+          console.log(
+            `[crawler:crecgec] 跳过已存在公告 ${opened.externalId}（${duplicate.matchBy}）`,
+          );
+          continue;
+        }
+
+        return {
+          next: {
+            title: row.title,
+            href: opened.href,
+            externalId: opened.externalId,
+            kind: opened.href.includes("noticexj-detail")
+              ? "inquiry"
+              : "notice",
+          },
+          scanned,
+        };
+      }
+
+      try {
+        if (!(await goToNextListPage(page))) break;
+      } catch (error) {
+        console.warn(
+          "[crawler:crecgec] 翻页失败，停止当前分类",
+          error instanceof Error ? error.message : error,
+        );
+        break;
+      }
+    }
+  }
+
+  return { next: null, scanned };
 }
 
 async function downloadAttachments(
@@ -333,28 +526,14 @@ async function main(): Promise<void> {
 
     const page = await context.newPage();
     debugPage = page;
-    await page.goto(HOME_URL, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    // 无头模式下 CAS 跳转可能比有头慢，给足重定向时间。
+    await page.goto(NOTICE_URL, {
+      waitUntil: "domcontentloaded",
+      timeout: 60_000,
+    });
+    // 无头模式下 CAS / Angular 首屏可能比有头慢，给足时间。
     await page.waitForTimeout(8_000);
 
-    const candidates = await collectCandidates(page);
-    let next: Candidate | null = null;
-    for (const candidate of candidates) {
-      const duplicate = await findCrawlDuplicate({
-        source: SOURCE,
-        externalId: candidate.externalId,
-        sourceUrl: candidate.href,
-        title: candidate.title,
-      });
-      if (duplicate.duplicate) {
-        console.log(
-          `[crawler:crecgec] 跳过已存在公告 ${candidate.externalId || candidate.title}（${duplicate.matchBy}）`,
-        );
-        continue;
-      }
-      next = candidate;
-      break;
-    }
+    const { next, scanned } = await findNextCandidate(page, run.id);
 
     if (!next) {
       await prisma.crawlRun.update({
@@ -362,12 +541,12 @@ async function main(): Promise<void> {
         data: {
           status: "SUCCESS",
           finishedAt: new Date(),
-          scannedCount: candidates.length,
+          scannedCount: scanned,
           newCount: 0,
           errorMessage: "没有新公告",
         },
       });
-      console.log(`[crawler:crecgec] 本轮没有新公告（扫描 ${candidates.length} 条）`);
+      console.log(`[crawler:crecgec] 本轮没有新公告（扫描 ${scanned} 条）`);
       await browser.close();
       return;
     }
@@ -521,7 +700,7 @@ async function main(): Promise<void> {
           data: {
             status: "SUCCESS",
             finishedAt: new Date(),
-            scannedCount: candidates.length,
+            scannedCount: scanned,
             newCount: 0,
             errorMessage: "并发重复，已跳过",
           },
@@ -554,7 +733,7 @@ async function main(): Promise<void> {
       data: {
         status: files.length > 0 ? "SUCCESS" : "PARTIAL",
         finishedAt,
-        scannedCount: candidates.length,
+        scannedCount: scanned,
         newCount: 1,
         itemsJson: stringifyJson([
           {

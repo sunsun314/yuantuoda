@@ -12,7 +12,7 @@ import {
   CLASSIFICATION_LABELS,
   PARSE_FIELD_LABELS,
 } from "@/lib/notice-display";
-import type { Classification } from "@/components/app-types";
+import type { Classification, NoticeDetail } from "@/components/app-types";
 import { Money } from "@/components/money";
 import { NoticeAiStatusBadges } from "@/components/notice-ai-status";
 import { NoticeCaseAction } from "@/components/notice-case-action";
@@ -42,6 +42,34 @@ function confidenceBarClass(confidence: number): string {
 function fileSizeLabel(size: number): string {
   if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(size / 1024))} KB`;
+}
+
+function depositLabel(notice: NoticeDetail): string {
+  const amount = Number(notice.parsedJson.fields.depositAmount ?? "");
+  if (notice.depositRequired === true) {
+    return Number.isFinite(amount) && amount > 0
+      ? `需要 · ${amount.toLocaleString("zh-CN")} 元`
+      : "需要";
+  }
+  if (notice.depositRequired === false) return "不需要";
+  return "未识别";
+}
+
+function caLabel(notice: NoticeDetail): string {
+  if (notice.caRequired === true) return "需要";
+  if (notice.caRequired === false) return "不需要";
+  return "未识别";
+}
+
+function parsedFieldValue(key: string, value: string | null | undefined): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (key === "depositAmount") {
+    const amount = Number(value);
+    return Number.isFinite(amount)
+      ? `${amount.toLocaleString("zh-CN")} 元`
+      : value;
+  }
+  return value;
 }
 
 export default async function NoticeDetailPage({
@@ -145,6 +173,8 @@ export default async function NoticeDetailPage({
             ),
           },
           { label: "采购方式", value: notice.procurementMethod },
+          { label: "保证金", value: depositLabel(notice) },
+          { label: "CA要求", value: caLabel(notice) },
           { label: "标讯来源", value: notice.sourceLabel },
           {
             label: "原文链接",
@@ -277,7 +307,7 @@ export default async function NoticeDetailPage({
                 </span>
                 {parsed.screeningSource ? (
                   <span className="text-[11px] text-ink-faint">
-                    {parsed.screeningSource === "AI" ? "AI 判定" : "规则兜底"}
+                    {parsed.screeningSource === "AI" ? "AI 判定" : "规则判定"}
                   </span>
                 ) : null}
               </div>
@@ -336,6 +366,7 @@ export default async function NoticeDetailPage({
               <div className="divide-y divide-line">
                 {PARSE_FIELD_LABELS.map((field) => {
                   const value = parsed.fields[field.key];
+                  const displayValue = parsedFieldValue(field.key, value);
                   const missing = parsed.missing.includes(field.label);
                   const excerpt = parsed.fieldSources?.[field.key];
 
@@ -350,12 +381,12 @@ export default async function NoticeDetailPage({
                             "min-w-0 flex-1 text-[13px] leading-5",
                             missing
                               ? "text-status-danger"
-                              : value
+                              : displayValue
                                 ? "text-ink"
                                 : "text-ink-faint",
                           )}
                         >
-                          {missing ? "缺失，需人工补充" : (value ?? "—")}
+                          {missing ? "缺失，需人工补充" : (displayValue ?? "—")}
                         </span>
                       </div>
                       {excerpt ? (

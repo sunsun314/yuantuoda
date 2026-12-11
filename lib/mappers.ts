@@ -396,6 +396,14 @@ export function readQuoteItems(raw: string | null | undefined): QuoteItem[] {
         unit: typeof item.unit === "string" ? item.unit : "",
         qty: toNumber(item.qty),
         unitPrice: toNumber(item.unit_price ?? item.unitPrice),
+        basePrice:
+          item.base_price === null || item.base_price === undefined
+            ? null
+            : toNumber(item.base_price),
+        comprehensiveFee:
+          item.comprehensive_fee === null || item.comprehensive_fee === undefined
+            ? null
+            : toNumber(item.comprehensive_fee),
         taxRate,
         amount: toNumber(item.amount),
         remark: typeof item.remark === "string" ? item.remark : "",

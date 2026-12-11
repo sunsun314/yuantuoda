@@ -462,7 +462,7 @@ export default function MatchPage() {
               黑名单供应商已排除
               <div className="mt-0.5 text-[11px] text-ink-faint">
                 {inquiryEditable
-                  ? "点击「去填写报价」后进入「询价与报价」，收到 ≥ 3 家有效报价即可进入报价推荐。"
+                  ? "点击「去填写报价」后进入「询价与报价」，收到 ≥ 1 家有效报价即可进入报价推荐。"
                   : "当前阶段已完成询价，匹配结果仅供查看，不能重复标记。"}
               </div>
             </div>

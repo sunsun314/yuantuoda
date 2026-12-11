@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "../db";
 import { decimalToNumber, pickId, toIntId } from "../convert";
-import { canTransition, isTerminal, nextDueFor } from "../flow";
+import { canTransition, isTerminal, MIN_VALID_QUOTES, nextDueFor } from "../flow";
 import { stringifyJson } from "../json";
 import { isCredentialExpired, mapQuoteSummary } from "../mappers";
 import type {
@@ -112,6 +112,14 @@ function normalizeQuoteItems(
       unit: typeof raw.unit === "string" && raw.unit ? raw.unit : "批",
       qty,
       unit_price: round2(unitPrice),
+      base_price:
+        raw.basePrice === null || raw.basePrice === undefined
+          ? null
+          : round2(Number(raw.basePrice)),
+      comprehensive_fee:
+        raw.comprehensiveFee === null || raw.comprehensiveFee === undefined
+          ? null
+          : round2(Number(raw.comprehensiveFee)),
       tax_rate: round2(taxRateRaw),
       amount: round2(amountRaw),
       lead_days: Number.isFinite(leadDays) && leadDays >= 0 ? Math.trunc(leadDays) : 0,
@@ -399,7 +407,7 @@ export async function upsertQuote(
 
 /**
  * 选报价（事务）：
- * 1) 报价必须属于该商机，且有效报价 ≥ 3；
+ * 1) 报价必须属于该商机，且有效报价 ≥ 1；
  * 2) 清旧 isSelected → 设新；
  * 3) SOURCING 先置 QUOTED（写日志），再置 SUPPLIER_SELECTED；
  * 4) 回写 opportunity.selectedQuoteId 与 bidPrice = finalCost；
@@ -457,12 +465,12 @@ export async function selectQuote(
         where: { opportunityId, status: { in: EFFECTIVE_STATUSES } },
       });
 
-      // 有效报价门槛（契约：≥ 3 条）；先于任何写操作，避免部分提交
-      if (validQuoteCount < 3) {
+      // 有效报价门槛（当前：≥ 1 条）；先于任何写操作，避免部分提交
+      if (validQuoteCount < MIN_VALID_QUOTES) {
         return {
           ok: false,
           code: "GATE_BLOCKED",
-          error: `还差 ${3 - validQuoteCount} 家有效报价`,
+          error: `还差 ${MIN_VALID_QUOTES - validQuoteCount} 家有效报价`,
         };
       }
 
@@ -923,7 +931,7 @@ export async function recommendQuotes(input: {
 
 /**
  * 进入报价推荐前的显式门禁：SOURCING → QUOTED。
- * 只有收到 ≥ 3 家有效报价才允许推进；推进后「推荐与成本」模块才开放。
+ * 只有收到 ≥ 1 家有效报价才允许推进；推进后「推荐与成本」模块才开放。
  */
 export async function startQuoteRecommendation(input: {
   opportunityId: IdInput;
@@ -973,11 +981,11 @@ export async function startQuoteRecommendation(input: {
       const validCount = quotes.filter((quote) =>
         EFFECTIVE_STATUSES.includes(quote.status),
       ).length;
-      if (validCount < 3) {
+      if (validCount < MIN_VALID_QUOTES) {
         return {
           ok: false,
           code: "GATE_BLOCKED",
-          error: `还差 ${3 - validCount} 家有效报价`,
+          error: `还差 ${MIN_VALID_QUOTES - validCount} 家有效报价`,
         };
       }
 

@@ -46,6 +46,8 @@ export interface QuoteItem {
   unit: string;
   qty: number;
   unitPrice: number;
+  basePrice: number | null;
+  comprehensiveFee: number | null;
   taxRate: number | null;
   amount: number;
   remark: string;
@@ -60,6 +62,8 @@ export interface QuoteItemInput {
   unit: string;
   qty: number;
   unitPrice: number;
+  basePrice: number | null;
+  comprehensiveFee: number | null;
   taxRate: number | null;
   amount: number;
   remark: string;

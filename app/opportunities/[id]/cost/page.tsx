@@ -813,7 +813,7 @@ export default function CostPage() {
             <p className="mt-3 rounded-card border border-status-ok/30 bg-status-ok/5 px-3 py-2 text-[12px] leading-5 text-ink">
               已由 <span className="font-medium">{cost.signedBy ?? "当前用户"}</span> 于{" "}
               <span className="tabular-nums">{formatDateTime(cost.signedAt)}</span> 签署；
-              后续可在「报价文件」中生成报价文件并执行合规自检。
+              后续可在「报价文件」中生成报价文件并完成投标。
             </p>
           ) : null}
         </section>

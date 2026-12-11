@@ -27,6 +27,7 @@ import type {
 } from "../types";
 import { stringifyJson } from "../json";
 import { readMaterialTable } from "../material-table";
+import { readBidDocumentSpec } from "../bid-document-spec";
 import { resolveActor, writeLog } from "./log";
 import { applyTransition } from "./opportunity-core";
 
@@ -131,6 +132,9 @@ export async function getOpportunity(
       selectedQuoteId: idToString(row.selectedQuoteId),
       selectedQuote,
       materialTable: readMaterialTable(row.materialTableJson),
+      quoteColumns:
+        readBidDocumentSpec(row.bidDocumentSpecJson, row.id.toString())
+          ?.quoteTable?.columns ?? [],
       bidPrice: decimalToNumber(row.bidPrice),
       quoteCount: row.quotes.length,
       validQuoteCount,

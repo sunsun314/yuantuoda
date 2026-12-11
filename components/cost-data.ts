@@ -7,14 +7,13 @@
  *   getCost({ opportunityId })        -> CostSheet
  *   saveCost({ opportunityId, ... })  -> CostSheet
  *   signCost({ opportunityId })       -> { stage, signedAt }
- *   getDocuments({ opportunityId })   -> { files, compliance, passed }
+ *   getDocuments({ opportunityId })   -> { files, documentCompanyId }
  *   generateDocument({ opportunityId }) -> { fileUrl, fileName, generatedAt }
- *   runCompliance({ opportunityId })  -> { items, passed }
  *
  * 职责：
  * 1) 转调真实 Server Action（lib/actions/cost.ts、document.ts）；
  * 2) 把返回值归一化成页面稳定形状：Decimal 字符串 → number、毛利率 12 → 0.12、
- *    items 缺 passed 时按「全部通过」推导、文件字段兜底。
+ *    文件字段兜底。
  *
  * 页面不直接 import lib/actions/*，后端拆文件时只改这里。
  */
@@ -29,12 +28,9 @@ import {
   generateDocument as actionGenerateDocument,
   submitBid as actionSubmitBid,
   getDocuments as actionGetDocuments,
-  runCompliance as actionRunCompliance,
 } from "@/lib/actions/document";
 import type {
   ActionResult,
-  ComplianceItem,
-  ComplianceResult,
   CostSheet,
   DemoFile,
   DemoFileType,
@@ -110,22 +106,6 @@ function toFiles(value: unknown): DemoFile[] {
   return files;
 }
 
-export function toComplianceItem(raw: unknown): ComplianceItem {
-  const row = asRow(raw);
-  const hint = textOrNull(row.hint ?? row.reason ?? row.message);
-  return {
-    key: text(row.key, text(row.label, "check")),
-    label: text(row.label, "自检项"),
-    pass: Boolean(row.pass ?? row.ok ?? row.passed),
-    ...(hint ? { hint } : {}),
-  };
-}
-
-export function toComplianceItems(value: unknown): ComplianceItem[] {
-  if (!Array.isArray(value)) return [];
-  return value.map(toComplianceItem);
-}
-
 export function toCostSheet(raw: unknown, opportunityId: string): CostSheet {
   const row = asRow(raw);
   const goodsCost = num(row.goodsCost ?? row.goods_cost, 0);
@@ -160,16 +140,9 @@ export function toCostSheet(raw: unknown, opportunityId: string): CostSheet {
 export function toDocumentsState(raw: unknown): DocumentsState {
   const row = asRow(raw);
   const files = toFiles(row.files ?? row.documents);
-  const compliance = toComplianceItems(row.compliance ?? row.items);
-  const passed =
-    typeof row.passed === "boolean"
-      ? row.passed
-      : compliance.length > 0 && compliance.every((item) => item.pass);
 
   return {
     files,
-    compliance,
-    passed,
     documentCompanyId:
       typeof row.documentCompanyId === "string"
         ? row.documentCompanyId
@@ -293,24 +266,6 @@ export async function generateQuoteDocument(input: {
     };
   } catch {
     return { ok: false, error: "报价文件生成失败，请稍后重试" };
-  }
-}
-
-export async function checkCompliance(input: {
-  opportunityId: string;
-}): Promise<ActionResult<ComplianceResult>> {
-  try {
-    const result = await actionRunCompliance({ opportunityId: input.opportunityId });
-    if (!result.ok) return result;
-    const row = asRow(result.data);
-    const items = toComplianceItems(row.items ?? row.compliance);
-    const passed =
-      typeof row.passed === "boolean"
-        ? row.passed
-        : items.length > 0 && items.every((item) => item.pass);
-    return { ok: true, data: { items, passed } };
-  } catch {
-    return { ok: false, error: "合规自检失败，请稍后重试" };
   }
 }
 

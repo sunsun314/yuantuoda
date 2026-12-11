@@ -20,7 +20,8 @@ export const NOTICE_SCREENING_SYSTEM_PROMPT = `你是投标业务标讯筛选助
    - 项目信息基本完整、品类与业务方向匹配、截止时间充足的，判为通过。
 4. reason 必须说明具体依据（命中了哪条规则、缺失了什么），不要空泛。
 5. 不得编造规则或项目事实；不确定时保守判为不通过。
-6. confidence 为 0 到 1 的数字。
+6. 保证金和 CA 判断必须基于附件原文及结构化字段 depositMentioned、depositAmount、depositRequired、caMentioned、caRequired。附件里已经提取到保证金金额时，不得写成“原文未提及保证金”。
+7. confidence 为 0 到 1 的数字。
 
 输出结构：
 {

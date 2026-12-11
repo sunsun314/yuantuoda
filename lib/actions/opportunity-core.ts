@@ -87,10 +87,8 @@ export async function buildGateContext(
           ).length > 0,
       };
     }
-    case "SUBMITTED": {
-      // 自检在 document.ts 里跑，按钮会先自检再流转；此处不再重复拦截。
-      return { complianceFailed: 0 };
-    }
+    case "SUBMITTED":
+      return {};
     default:
       return {};
   }

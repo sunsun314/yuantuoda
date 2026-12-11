@@ -1,5 +1,5 @@
 /**
- * D3 链路冒烟：成本卡初始化 → 保存 → 提交核价 → 投标负责人审批 → 生成报价文件 → 合规自检 → DOC_READY。
+ * D3 链路冒烟：成本卡初始化 → 保存 → 提交核价 → 投标负责人审批 → 生成报价文件 → DOC_READY。
  *
  * 用法：npx tsx scripts/smoke-d3.ts
  * 说明：会真实写库与共享存储 generated/，脚本开头把 DEMO-001 复位到「已定商」，
@@ -11,11 +11,7 @@ import { prisma } from "../lib/db";
 import { resolveStoragePath, storageFileExists, toStorageKey } from "../lib/storage";
 import { getCost, saveCost, submitCostForApproval } from "../lib/actions/cost";
 import { approveApproval } from "../lib/actions/approval";
-import {
-  generateDocument,
-  getDocuments,
-  runCompliance,
-} from "../lib/actions/document";
+import { generateDocument, getDocuments } from "../lib/actions/document";
 import { transition } from "../lib/actions/opportunity";
 import { listLogs } from "../lib/actions/log";
 import { readCostJson } from "../lib/cost";
@@ -195,33 +191,6 @@ async function main(): Promise<void> {
   console.log(
     `[smoke-d3] generateDocument file=${generated.data.fileUrl} size=${fileSize} bidFiles=${bidFiles.length}`,
   );
-
-  // 5. runCompliance：6 项全过
-  const compliance = await runCompliance({ opportunityId: opportunity.id });
-  assertOrThrow(compliance.ok, "runCompliance 应成功");
-  if (compliance.ok) {
-    assertOrThrow(compliance.data.items.length === 6, "自检应为 6 项");
-    const failed = compliance.data.items.filter((item) => !item.pass);
-    assertOrThrow(
-      compliance.data.passed && failed.length === 0,
-      `自检应全部通过，未通过：${failed.map((item) => item.label).join("、")}`,
-    );
-    console.log(
-      `[smoke-d3] runCompliance passed=${compliance.data.passed} items=${compliance.data.items
-        .map((item) => `${item.label}:${item.pass ? "✓" : "✗"}`)
-        .join(" ")}`,
-    );
-  }
-
-  const documents = await getDocuments({ opportunityId: opportunity.id });
-  assertOrThrow(documents.ok, "getDocuments 应成功");
-  if (documents.ok) {
-    assertOrThrow(documents.data.files.length === 1, "getDocuments.files 应为 1");
-    assertOrThrow(documents.data.passed, "getDocuments.passed 应为 true");
-    console.log(
-      `[smoke-d3] getDocuments files=${documents.data.files.length} passed=${documents.data.passed}`,
-    );
-  }
 
   // 6. PRICED → DOC_READY
   const docReady = await transition({ opportunityId: opportunity.id, to: "DOC_READY" });

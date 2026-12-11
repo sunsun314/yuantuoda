@@ -20,6 +20,7 @@ import type {
   QuoteSummary,
 } from "@/components/quote-types";
 import type { MaterialTable } from "@/lib/types";
+import { quoteColumnByRole, usesBaseAndFee } from "@/lib/quote-columns";
 
 interface QuoteRequirement {
   lineNo: number;
@@ -37,6 +38,7 @@ interface QuoteEntryDialogProps {
   suppliers: SupplierOption[];
   requirements?: QuoteRequirement[];
   materialTable?: MaterialTable | null;
+  quoteColumns?: string[];
   onClose: () => void;
   onSaved: () => void;
 }
@@ -49,6 +51,8 @@ interface EditableItem {
   unit: string;
   qty: string;
   unitPrice: string;
+  basePrice: string;
+  comprehensiveFee: string;
   taxRate: string;
   remark: string;
   brand: string;
@@ -96,6 +100,8 @@ function emptyItem(lineNo: number): EditableItem {
     unit: "",
     qty: "0",
     unitPrice: "",
+    basePrice: "",
+    comprehensiveFee: "",
     taxRate: "",
     remark: "",
     brand: "",
@@ -116,6 +122,8 @@ function itemsFromRequirements(requirements: QuoteRequirement[]): EditableItem[]
     unit: item.unit || "",
     qty: item.qty === null || item.qty === undefined ? "" : String(item.qty),
     unitPrice: "",
+    basePrice: "",
+    comprehensiveFee: "",
     taxRate: "",
     remark: item.remark || "",
     brand: "",
@@ -136,6 +144,14 @@ function itemsFromInitial(items: QuoteSummary["items"]): EditableItem[] {
     unit: item.unit || "",
     qty: String(item.qty ?? ""),
     unitPrice: item.unitPrice ? String(item.unitPrice) : "",
+    basePrice:
+      item.basePrice === null || item.basePrice === undefined
+        ? ""
+        : String(item.basePrice),
+    comprehensiveFee:
+      item.comprehensiveFee === null || item.comprehensiveFee === undefined
+        ? ""
+        : String(item.comprehensiveFee),
     taxRate:
       item.taxRate === null || item.taxRate === undefined
         ? ""
@@ -307,9 +323,11 @@ function itemsFromMaterialTable(table: MaterialTable): EditableItem[] {
     /品名/,
   ]);
   const specIndex = materialColumnIndex(columns, [/规格型号/, /规格/, /型号/]);
-  const unitIndex = materialColumnIndex(columns, [/^单位$/]);
+  const unitIndex = materialColumnIndex(columns, [/计量单位/, /^单位$/]);
   const qtyIndex = materialColumnIndex(columns, [/数量/, /采购数量/]);
   const taxIndex = materialColumnIndex(columns, [/税率/]);
+  const baseIndex = materialColumnIndex(columns, [/基准价/, /信息价/, /网价/]);
+  const feeIndex = materialColumnIndex(columns, [/综合费/, /加工费/, /运费/]);
   const remarkIndex = materialColumnIndex(columns, [/备注/]);
   const brandIndex = materialColumnIndex(columns, [/品牌/]);
   const deliveryIndex = materialColumnIndex(columns, [
@@ -341,6 +359,8 @@ function itemsFromMaterialTable(table: MaterialTable): EditableItem[] {
         unit: unitIndex >= 0 ? row[unitIndex] ?? "" : "",
         qty: qtyIndex >= 0 ? row[qtyIndex] ?? "" : "",
         unitPrice: "",
+        basePrice: baseIndex >= 0 ? (row[baseIndex] ?? "") : "",
+        comprehensiveFee: feeIndex >= 0 ? (row[feeIndex] ?? "") : "",
         taxRate: taxIndex >= 0 ? parseTaxText(row[taxIndex] ?? "") : "",
         remark: remarkIndex >= 0 ? row[remarkIndex] ?? "" : "",
         brand: brandRequired || brandOptions ? "" : cleanBrand,
@@ -383,6 +403,16 @@ function mergeItemsWithMaterial(
       ...row,
       qty: item.qty > 0 ? String(item.qty) : row.qty,
       unitPrice: item.unitPrice ? String(item.unitPrice) : "",
+      basePrice:
+        item.basePrice !== null && item.basePrice !== undefined
+          ? String(item.basePrice)
+          : row.basePrice,
+      comprehensiveFee:
+        item.comprehensiveFee !== null && item.comprehensiveFee !== undefined
+          ? String(item.comprehensiveFee)
+          : item.unitPrice
+            ? String(item.unitPrice)
+            : row.comprehensiveFee,
       taxRate:
         item.taxRate === null || item.taxRate === undefined
           ? row.taxRate
@@ -410,6 +440,14 @@ function mergeItemsWithMaterial(
       unit: item.unit || "",
       qty: String(item.qty ?? ""),
       unitPrice: item.unitPrice ? String(item.unitPrice) : "",
+      basePrice:
+        item.basePrice === null || item.basePrice === undefined
+          ? ""
+          : String(item.basePrice),
+      comprehensiveFee:
+        item.comprehensiveFee === null || item.comprehensiveFee === undefined
+          ? ""
+          : String(item.comprehensiveFee),
       taxRate:
         item.taxRate === null || item.taxRate === undefined
           ? ""
@@ -458,6 +496,14 @@ function mergeItemsWithRequirements(
             ? ""
             : String(requirement.qty),
       unitPrice: item?.unitPrice ? String(item.unitPrice) : "",
+      basePrice:
+        item?.basePrice === null || item?.basePrice === undefined
+          ? ""
+          : String(item.basePrice),
+      comprehensiveFee:
+        item?.comprehensiveFee === null || item?.comprehensiveFee === undefined
+          ? ""
+          : String(item.comprehensiveFee),
       taxRate:
         item?.taxRate === null || item?.taxRate === undefined
           ? ""
@@ -483,6 +529,14 @@ function mergeItemsWithRequirements(
       unit: item.unit || "",
       qty: String(item.qty ?? ""),
       unitPrice: item.unitPrice ? String(item.unitPrice) : "",
+      basePrice:
+        item.basePrice === null || item.basePrice === undefined
+          ? ""
+          : String(item.basePrice),
+      comprehensiveFee:
+        item.comprehensiveFee === null || item.comprehensiveFee === undefined
+          ? ""
+          : String(item.comprehensiveFee),
       taxRate:
         item.taxRate === null || item.taxRate === undefined
           ? ""
@@ -506,6 +560,7 @@ export function QuoteEntryDialog({
   suppliers,
   requirements = [],
   materialTable = null,
+  quoteColumns = [],
   onClose,
   onSaved,
 }: QuoteEntryDialogProps) {
@@ -553,6 +608,20 @@ export function QuoteEntryDialog({
       items.some((item) => item.brandRequired || item.brand),
     [items, materialTable],
   );
+  const baseFeeMode = useMemo(
+    () =>
+      usesBaseAndFee(
+        quoteColumns.length > 0
+          ? quoteColumns
+          : materialTable?.columns ?? [],
+      ),
+    [quoteColumns, materialTable],
+  );
+  const effectiveUnitPrice = (item: EditableItem) =>
+    baseFeeMode
+      ? round2(toNumber(item.basePrice) + toNumber(item.comprehensiveFee))
+      : toNumber(item.unitPrice);
+
   const showDelivery = useMemo(
     () =>
       Boolean(
@@ -588,7 +657,7 @@ export function QuoteEntryDialog({
     () =>
       round2(
         items.reduce(
-          (sum, item) => sum + round2(toNumber(item.qty) * toNumber(item.unitPrice)),
+          (sum, item) => sum + round2(toNumber(item.qty) * effectiveUnitPrice(item)),
           0,
         ),
       ),
@@ -605,6 +674,7 @@ export function QuoteEntryDialog({
     );
   }, [initial, initialItems]);
   const hasInitialItems = Boolean(initial?.items?.length);
+  const baseFeeInitialized = useRef(false);
   const [quotedTotal, setQuotedTotal] = useState(
     hasInitialItems && initialTotal > 0 ? String(initialTotal) : "",
   );
@@ -621,6 +691,13 @@ export function QuoteEntryDialog({
     if (!showItems || manualTotal) return;
     setQuotedTotal(itemsTotal > 0 ? String(itemsTotal) : "");
   }, [itemsTotal, manualTotal, showItems]);
+
+  useEffect(() => {
+    if (!baseFeeMode || baseFeeInitialized.current) return;
+    baseFeeInitialized.current = true;
+    setManualTotal(false);
+    setQuotedTotal(itemsTotal > 0 ? String(itemsTotal) : "");
+  }, [baseFeeMode, itemsTotal]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -671,6 +748,8 @@ export function QuoteEntryDialog({
         unit: row.unit || matched?.unit || "",
         qty: row.qty || (matched?.qty !== undefined ? String(matched.qty) : ""),
         unitPrice: row.unitPrice,
+        basePrice: "",
+        comprehensiveFee: "",
         taxRate: row.taxRate,
         remark: row.remark || matched?.remark || "",
         brand: /必填/.test(row.brand) ? "" : row.brand,
@@ -753,9 +832,18 @@ export function QuoteEntryDialog({
         spec: item.spec.trim(),
         unit: item.unit.trim(),
         qty: toNumber(item.qty),
-        unitPrice: toNumber(item.unitPrice),
+        unitPrice: baseFeeMode
+          ? round2(toNumber(item.basePrice) + toNumber(item.comprehensiveFee))
+          : toNumber(item.unitPrice),
+        basePrice: baseFeeMode ? toNumber(item.basePrice) : null,
+        comprehensiveFee: baseFeeMode ? toNumber(item.comprehensiveFee) : null,
         taxRate: item.taxRate.trim() === "" ? null : toNumber(item.taxRate),
-        amount: round2(toNumber(item.qty) * toNumber(item.unitPrice)),
+        amount: round2(
+          toNumber(item.qty) *
+            (baseFeeMode
+              ? toNumber(item.basePrice) + toNumber(item.comprehensiveFee)
+              : toNumber(item.unitPrice)),
+        ),
         remark: item.remark.trim(),
         brand: item.brand.trim(),
         deliveryDate: item.deliveryDate,
@@ -971,6 +1059,9 @@ export function QuoteEntryDialog({
 
               <p className="mb-1.5 text-[11px] text-ink-faint">
                 只填需要报价的物料即可，未填单价的物料不会保存。
+                {baseFeeMode
+                  ? " 含税单价 = 基准价 + 综合费，自动计算。"
+                  : ""}
                 {showBrand ? " 品牌标注「必填」的物料，需要填写实际报价品牌。" : ""}
                 {showDelivery ? " 有交货日期要求的物料，需要填写明确日期。" : ""}
               </p>
@@ -984,7 +1075,15 @@ export function QuoteEntryDialog({
                       <th className="min-w-[220px] border-b border-line px-2 py-2 text-left">规格型号</th>
                       <th className="w-16 border-b border-line px-2 py-2 text-left">单位</th>
                       <th className="w-20 border-b border-line px-2 py-2 text-right">数量</th>
-                      <th className="w-28 border-b border-line px-2 py-2 text-right">含税单价（元）</th>
+                      {baseFeeMode ? (
+                        <>
+                          <th className="w-24 border-b border-line px-2 py-2 text-right">基准价（元）</th>
+                          <th className="w-24 border-b border-line px-2 py-2 text-right">综合费（元）</th>
+                        </>
+                      ) : null}
+                      <th className="w-28 border-b border-line px-2 py-2 text-right">
+                        {baseFeeMode ? "含税单价（自动）" : "含税单价（元）"}
+                      </th>
                       <th className="w-20 border-b border-line px-2 py-2 text-right">税率%</th>
                       <th className="w-28 border-b border-line px-2 py-2 text-right">金额（元）</th>
                       {showDelivery ? (
@@ -999,7 +1098,9 @@ export function QuoteEntryDialog({
                   </thead>
                   <tbody>
                     {items.map((item, index) => {
-                      const amount = round2(toNumber(item.qty) * toNumber(item.unitPrice));
+                      const amount = round2(
+                        toNumber(item.qty) * effectiveUnitPrice(item),
+                      );
                       return (
                         <tr key={item.key} className="align-top">
                           <td className="border-b border-line px-2 py-1.5">
@@ -1049,16 +1150,50 @@ export function QuoteEntryDialog({
                               }
                             />
                           </td>
+                          {baseFeeMode ? (
+                            <>
+                              <td className="border-b border-line px-2 py-1.5">
+                                <input
+                                  className="input h-8 w-20 text-right"
+                                  inputMode="decimal"
+                                  value={item.basePrice}
+                                  onChange={(event) =>
+                                    updateItem(item.key, { basePrice: event.target.value })
+                                  }
+                                  placeholder="0.00"
+                                />
+                              </td>
+                              <td className="border-b border-line px-2 py-1.5">
+                                <input
+                                  className="input h-8 w-20 text-right"
+                                  inputMode="decimal"
+                                  value={item.comprehensiveFee}
+                                  onChange={(event) =>
+                                    updateItem(item.key, {
+                                      comprehensiveFee: event.target.value,
+                                    })
+                                  }
+                                  placeholder="0.00"
+                                />
+                              </td>
+                            </>
+                          ) : null}
                           <td className="border-b border-line px-2 py-1.5">
-                            <input
-                              className="input h-8 w-24 text-right"
-                              inputMode="decimal"
-                              value={item.unitPrice}
-                              onChange={(event) =>
-                                updateItem(item.key, { unitPrice: event.target.value })
-                              }
-                              placeholder="0.00"
-                            />
+                            {baseFeeMode ? (
+                              <span className="block h-8 pt-1.5 text-right text-[12px] font-medium tabular-nums text-ink">
+                                {money(effectiveUnitPrice(item))}
+                              </span>
+                            ) : (
+                              <input
+                                className="input h-8 w-24 text-right"
+                                inputMode="decimal"
+                                value={item.unitPrice}
+                                onChange={(event) =>
+                                  updateItem(item.key, { unitPrice: event.target.value })
+                                }
+                                placeholder="0.00"
+                              />
+                            )}
                           </td>
                           <td className="border-b border-line px-2 py-1.5">
                             <input

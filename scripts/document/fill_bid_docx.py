@@ -80,23 +80,35 @@ def text_of(element) -> str:
 
 
 def remove_before_marker(doc, marker: str) -> bool:
-    """删除目标章节之前的内容；优先匹配标题完全一致的段落，避免误删到目录。"""
-    paragraphs = [p for p in doc.paragraphs if marker.strip() in p.text]
-    if not paragraphs:
-        # 标题可能被拆成多个段落（如「供应商报价」+「报 价 表」），
-        # 去掉空白后再匹配一次。
-        compact = re.sub(r"\s+", "", marker)
-        paragraphs = [
-            p for p in doc.paragraphs if compact and compact in re.sub(r"\s+", "", p.text)
-        ]
-    if not paragraphs:
-        return False
-    exact = [p for p in paragraphs if re.sub(r"\s+", "", p.text) == re.sub(r"\s+", "", marker)]
-    target = (exact or paragraphs)[-1]
+    """删除目标章节之前的内容。
 
+    目录、附件标题可能位于表格里（例如「附件1 报价明细表」），因此不能只看
+    doc.paragraphs，必须在 body 的所有子节点（段落 + 表格）里找。
+    """
     body = doc.element.body
-    for child in list(body.iterchildren()):
-        if child is target._p:
+    children = list(body.iterchildren())
+    marker_compact = re.sub(r"\s+", "", marker.strip())
+
+    candidates = []
+    for child in children:
+        if child.tag == qn("w:sectPr"):
+            continue
+        text = re.sub(r"\s+", "", text_of(child))
+        if marker_compact and marker_compact in text:
+            candidates.append(child)
+
+    if not candidates:
+        return False
+
+    exact = [
+        child
+        for child in candidates
+        if re.sub(r"\s+", "", text_of(child)) == marker_compact
+    ]
+    target = (exact or candidates)[-1]
+
+    for child in children:
+        if child is target:
             break
         if child.tag == qn("w:sectPr"):
             continue
@@ -104,12 +116,15 @@ def remove_before_marker(doc, marker: str) -> bool:
     return True
 
 
-def fill_company_fields(doc, company: dict, today: date) -> list[str]:
+def fill_company_fields(
+    doc, company: dict, today: date, project_name: str, amount_chinese: str
+) -> list[str]:
     name = company.get("name") or ""
     legal = company.get("legalPerson") or ""
     contact = company.get("contactName") or ""
     phone = company.get("contactPhone") or ""
     address = company.get("address") or ""
+    credit_code = company.get("creditCode") or ""
     filled: list[str] = []
     date_text = f"{today.year}年{today.month}月{today.day}日"
 
@@ -141,6 +156,29 @@ def fill_company_fields(doc, company: dict, today: date) -> list[str]:
             continue
         if stripped.startswith("联系电话："):
             fill(paragraph, f"联系电话：{phone or '—'}")
+            continue
+
+        # 质量承诺书 / 其他通用落款
+        if stripped.startswith("承诺单位："):
+            fill(paragraph, f"承诺单位：{name}")
+            continue
+        if stripped.startswith("统一社会信用代码："):
+            fill(paragraph, f"统一社会信用代码：{credit_code}")
+            continue
+        if stripped.startswith("联系人：") and "联系电话：" in stripped:
+            fill(
+                paragraph,
+                f"联系人：{contact or '—'}　　联系电话：{phone or '—'}",
+            )
+            continue
+        if "（项目名称）" in stripped:
+            fill(paragraph, stripped.replace("（项目名称）", project_name))
+            continue
+        if stripped.startswith("承诺单位（盖章）"):
+            fill(paragraph, f"承诺单位（盖章）：{name}")
+            continue
+        if stripped.startswith("法定代表人或授权代表（签字）"):
+            fill(paragraph, f"法定代表人或授权代表（签字）：{legal}")
             continue
 
         # 附件1：法定代表人身份证明
@@ -200,15 +238,30 @@ def fill_company_fields(doc, company: dict, today: date) -> list[str]:
             fill(paragraph, f"法定代表人或其授权代理人签字：{legal}")
             continue
 
-    # 表格里的公司字段
+    # 表格里的公司字段 / 报价表落款
     for table in doc.tables:
         for row in table.rows:
+            seen = set()
             for cell in row.cells:
+                tc = cell._tc
+                if tc in seen:
+                    continue
+                seen.add(tc)
                 text = cell.text.strip()
+                if not text:
+                    continue
                 if text.startswith("申请人名称") and len(text) < 20:
                     set_cell_text(cell, name)
                 elif text.startswith("法定代表人") and len(text) < 20 and legal:
                     set_cell_text(cell, legal)
+                elif "含税到站合价总计" in text and amount_chinese:
+                    set_cell_text(cell, f"含税到站合价总计（人民币大写）：{amount_chinese}")
+                elif text.startswith("乙方名称"):
+                    set_cell_text(cell, f"乙方名称（加盖公章）：{name}")
+                elif text.startswith("乙方法定代表人"):
+                    set_cell_text(cell, f"乙方法定代表人或被授权代理人签字：{legal}")
+                elif text.startswith("日期："):
+                    set_cell_text(cell, f"日期：{date_text}")
 
     return filled
 
@@ -260,10 +313,14 @@ def fill_quote_table(doc, columns: list[str], rows: list[dict]) -> int:
     for row in table.rows[1:]:
         first = row.cells[0].text.strip()
         joined = " ".join(cell.text for cell in row.cells)
-        if re.search(r"合计|合价", first):
+        if re.search(r"合计|合价|总计", first):
             summary_row = row
             continue
-        if first in {"序号", "行号"} or re.search(r"\d\s*=\s*\d", joined):
+        if first in {"序号", "行号", "物资序号"} or re.search(
+            r"\d\s*=\s*\d|[=＝]", joined
+        ):
+            continue
+        if re.match(r"^(含税到站合价总计|乙方名称|乙方法定代表人|日期|注明|备注)", first):
             continue
         if not first and not any(cell.text.strip() for cell in row.cells[1:]):
             continue
@@ -291,10 +348,10 @@ def fill_quote_table(doc, columns: list[str], rows: list[dict]) -> int:
         unique_cells = []
         seen = set()
         for cell in row.cells:
-            identity = id(cell._tc)
-            if identity in seen:
+            tc = cell._tc
+            if tc in seen:
                 continue
-            seen.add(identity)
+            seen.add(tc)
             unique_cells.append(cell)
         for index, value in enumerate(cells):
             if index >= len(unique_cells) or not value:
@@ -395,13 +452,29 @@ def insert_picture_after(paragraph: Paragraph, image_path: str, width_cm: float)
     run.add_picture(image_path, width=Cm(width_cm))
 
 
+def all_paragraphs(doc):
+    """正文段落 + 表格单元格段落；合并单元格去重。"""
+    for paragraph in doc.paragraphs:
+        yield paragraph
+    seen_cells = set()
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                tc = cell._tc
+                if tc in seen_cells:
+                    continue
+                seen_cells.add(tc)
+                for paragraph in cell.paragraphs:
+                    yield paragraph
+
+
 def insert_images(doc, images: dict) -> None:
     seal = images.get("seal")
     license_image = images.get("license")
     bank = images.get("bankAccount")
     qualification_inserted = False
 
-    for paragraph in doc.paragraphs:
+    for paragraph in all_paragraphs(doc):
         text = paragraph.text.strip()
         compact = re.sub(r"\s+", "", text)
         if seal and compact.startswith("报价单位名称："):
@@ -413,6 +486,13 @@ def insert_images(doc, images: dict) -> None:
         elif seal and compact.startswith("申请人名称（公章）："):
             add_picture_inline(paragraph, seal, 2.6)
         elif seal and compact.startswith("报价人（盖章）"):
+            insert_picture_after(paragraph, seal, 2.8)
+        elif seal and compact.startswith("承诺单位（盖章）"):
+            insert_picture_after(paragraph, seal, 2.8)
+        elif seal and compact.startswith("乙方名称"):
+            print("SEAL_TABLE", compact[:60])
+            add_picture_inline(paragraph, seal, 2.4)
+        elif seal and compact.startswith("投标人（盖章）"):
             add_picture_inline(paragraph, seal, 2.6)
 
         if qualification_inserted:
@@ -507,7 +587,13 @@ def main() -> int:
 
     company = payload.get("company") or {}
     today = date.fromisoformat(payload.get("date") or date.today().isoformat())
-    filled_fields = fill_company_fields(doc, company, today)
+    filled_fields = fill_company_fields(
+        doc,
+        company,
+        today,
+        payload.get("projectName") or "",
+        payload.get("amountChinese") or "",
+    )
 
     quote = payload.get("quote") or {}
     filled_cells = fill_quote_table(

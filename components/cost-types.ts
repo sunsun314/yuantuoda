@@ -6,7 +6,7 @@
  * - 后端 lib/actions/cost.ts、document.ts 与本轮前端并行开发，直接 import lib/types
  *   会在后端类型尚未落地时阻塞编译；
  * - 这里只做「形状镜像」，不引用 lib/ 下任何模块，后端就绪后本文件可整体删除，
- *   改为 import type { CostSheet, ComplianceItem } from "@/lib/types"。
+ *   改为 import type { CostSheet } from "@/lib/types"。
  */
 
 /** 与契约一致的统一返回结构 */
@@ -67,20 +67,6 @@ export interface SignCostResult {
   signedAt: string | null;
 }
 
-/** runCompliance 元素 */
-export interface ComplianceItem {
-  key: string;
-  label: string;
-  pass: boolean;
-  hint?: string;
-}
-
-/** runCompliance 返回 */
-export interface ComplianceResult {
-  items: ComplianceItem[];
-  passed: boolean;
-}
-
 /** generateDocument 返回 */
 export interface GenerateDocumentResult {
   fileUrl: string;
@@ -91,8 +77,6 @@ export interface GenerateDocumentResult {
 /** getDocuments 返回 */
 export interface DocumentsState {
   files: DemoFile[];
-  compliance: ComplianceItem[];
-  passed: boolean;
   documentCompanyId: string | null;
 }
 

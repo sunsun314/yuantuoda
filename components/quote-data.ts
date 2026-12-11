@@ -90,6 +90,8 @@ function toItems(value: unknown): QuoteItem[] {
       unit: text(row.unit, ""),
       qty: num(row.qty, 0),
       unitPrice: num(row.unitPrice ?? row.unit_price, 0),
+      basePrice: numOrNull(row.basePrice ?? row.base_price),
+      comprehensiveFee: numOrNull(row.comprehensiveFee ?? row.comprehensive_fee),
       taxRate: numOrNull(row.taxRate ?? row.tax_rate),
       amount: num(row.amount, 0),
       remark: text(row.remark, ""),

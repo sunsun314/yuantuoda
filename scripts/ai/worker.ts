@@ -19,6 +19,10 @@ import { chatJson, getDeepSeekConfig, type DeepSeekConfig } from "../../lib/ai/d
 import { systemPromptWithSkillRules } from "../../lib/skill-rules";
 import { screenNotice } from "../../lib/actions/notice-screening";
 import { classifyNotice } from "../../lib/actions/notice-classify";
+import {
+  extractScreeningSignals,
+  mergeScreeningSignals,
+} from "../../lib/screening-signals";
 import { parseExtraction } from "./extract-document";
 import {
   buildUserPrompt,
@@ -209,7 +213,10 @@ async function processJob(
 
   const extracted = parseExtraction(result.json);
   const before = readParsed(opportunity.parsedJson);
-  const mergedFields = mergeFields(before?.fields, extracted.fields);
+  const mergedFields = mergeScreeningSignals(
+    mergeFields(before?.fields, extracted.fields),
+    extractScreeningSignals(documentText),
+  );
   const missingSource =
     extracted.missing && extracted.missing.length > 0
       ? extracted.missing
@@ -237,6 +244,9 @@ async function processJob(
       where: { id: opportunity.id },
       data: {
         ...(bidDeadline ? { bidDeadline } : {}),
+        depositRequired:
+          mergedFields.depositRequired ?? opportunity.depositRequired,
+        caRequired: mergedFields.caRequired ?? opportunity.caRequired,
         parsedJson: stringifyJson(merged),
         aiMissing: stringifyJson(merged.missing ?? []),
         parseConfidence: merged.confidence ?? null,
@@ -299,7 +309,10 @@ async function processJob(
   // 解析后先做独立的 AI 分类（复杂/简单），再执行 AI 筛选，
   // 避免只依赖文档抽取提示词里的 classification 字段。
   try {
-    const classified = await classifyNotice({ noticeId: opportunity.id });
+    const classified = await classifyNotice({
+      noticeId: opportunity.id,
+      documentText,
+    });
     if (classified.ok) {
       console.log(
         `[ai:worker] #${job.id} AI 分类：${classified.data.classification}（${classified.data.source}）`,
@@ -312,7 +325,10 @@ async function processJob(
   }
 
   try {
-    const screened = await screenNotice({ noticeId: opportunity.id });
+    const screened = await screenNotice({
+      noticeId: opportunity.id,
+      documentText,
+    });
     if (screened.ok) {
       console.log(
         `[ai:worker] #${job.id} AI 筛选：${screened.data.status}（${screened.data.source}）`,

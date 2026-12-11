@@ -76,6 +76,16 @@ export interface ParsedFields {
   contactName?: string | null;
   /** 项目联系电话 */
   contactPhone?: string | null;
+  /** 原文是否提及保证金（投标 / 履约 / 响应等） */
+  depositMentioned?: boolean | null;
+  /** 保证金金额（元）；无法确定时为 null */
+  depositAmount?: number | null;
+  /** 是否要求缴纳保证金；明确无需为 false，未提及为 null */
+  depositRequired?: boolean | null;
+  /** 原文是否提及 CA / 数字证书 / 电子签章 */
+  caMentioned?: boolean | null;
+  /** 是否要求 CA；明确无需为 false，未提及为 null */
+  caRequired?: boolean | null;
 }
 
 /** 需求行：存于 parsedJson.requirements，由 updateRequirements 维护 */
@@ -241,7 +251,7 @@ export interface SelectedQuoteBrief {
 }
 
 // ------------------------------------------------------------
-// 成本卡 / 报价文件 / 合规自检 DTO
+// 成本卡 / 报价文件 DTO
 // ------------------------------------------------------------
 
 /** getCost / saveCost 返回：金额均为元，计算在服务端完成。 */
@@ -268,19 +278,9 @@ export interface CostSheet {
   pendingApprovalId: string | null;
 }
 
-/** 合规自检单项 */
-export interface ComplianceItem {
-  key: string;
-  label: string;
-  pass: boolean;
-  hint?: string;
-}
-
-/** getDocuments 返回：文件 + 自检结果 + 当前选用公司 */
+/** getDocuments 返回：文件 + 当前选用公司 */
 export interface DocumentState {
   files: DemoFile[];
-  compliance: ComplianceItem[];
-  passed: boolean;
   documentCompanyId: string | null;
 }
 
@@ -317,6 +317,8 @@ export interface OpportunityDetail {
   selectedQuoteId: string | null;
   selectedQuote: SelectedQuoteBrief | null;
   materialTable: MaterialTable | null;
+  /** 招标文件报价表列名（按招标表头顺序） */
+  quoteColumns: string[];
   bidPrice: number | null;
   /** 报价总数 / 有效报价数（RECEIVED + NORMALIZED） */
   quoteCount: number;
@@ -441,6 +443,10 @@ export interface QuoteItem {
   unit: string;
   qty: number;
   unitPrice: number;
+  /** 招标报价表的基准价 */
+  basePrice: number | null;
+  /** 招标报价表的综合费 */
+  comprehensiveFee: number | null;
   /** 税率百分比，例如 13 表示 13% */
   taxRate: number | null;
   amount: number;
@@ -511,6 +517,10 @@ export interface QuoteItemInput {
   qty?: number;
   unitPrice?: number;
   unit_price?: number;
+  basePrice?: number | null;
+  base_price?: number | null;
+  comprehensiveFee?: number | null;
+  comprehensive_fee?: number | null;
   /** 税率百分比，例如 13 表示 13% */
   taxRate?: number | null;
   tax_rate?: number | null;
@@ -1243,20 +1253,11 @@ export interface GenerateDocumentResult {
   generatedAt: string;
 }
 
-export interface RunComplianceInput {
-  opportunityId: IdInput;
-}
-
-export interface RunComplianceResult {
-  items: ComplianceItem[];
-  passed: boolean;
-}
-
 export interface GetDocumentsInput {
   opportunityId: IdInput;
 }
 
-/** getDocuments 出参：files + compliance + passed */
+/** getDocuments 出参 */
 export type GetDocumentsResult = DocumentState;
 
 export interface CreateInquiryResult {

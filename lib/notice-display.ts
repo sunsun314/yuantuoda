@@ -17,6 +17,7 @@ export const PARSE_FIELD_LABELS: Array<{ key: string; label: string }> = [
   { key: "paymentCycle", label: "付款周期" },
   { key: "contactName", label: "项目联系人" },
   { key: "contactPhone", label: "联系电话" },
+  { key: "depositAmount", label: "保证金金额" },
 ];
 
 export function fieldLabel(key: string): string {

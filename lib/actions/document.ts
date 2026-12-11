@@ -1,12 +1,12 @@
 "use server";
 
 /**
- * 报价文件生成与合规自检。
+ * 报价文件生成。
  *
  * - 生成物为 PDF，写到共享存储 generated/{opportunityId}-{caseNo}.pdf，通过 /files 路由访问；
  * - 使用业务员选择的投标公司信息与公章；
  * - bidFiles 以 JSON 数组存于 opportunity.bid_files，重复生成覆盖同路径条目；
- * - 合规自检覆盖 6 项，全部通过才允许 DOC_READY → SUBMITTED。
+ * - DOC_READY 且已生成报价文件后允许提交投标。
  */
 import type { Opportunity, Supplier, SupplierQuote } from "@prisma/client";
 
@@ -14,13 +14,14 @@ import { prisma } from "../db";
 import { decimalToNumber, pickId } from "../convert";
 import { readCostJson } from "../cost";
 import { stringifyJson } from "../json";
-import { readParsed, readFiles, readQuoteItems, readSupplierQualifications } from "../mappers";
+import { readParsed, readFiles, readQuoteItems } from "../mappers";
 import {
   readBidDocumentSpec,
   type BidDocumentSpec,
   type BidDocumentTable,
 } from "../bid-document-spec";
 import { htmlToPdf } from "../pdf";
+import { quoteColumnRole, usesBaseAndFee } from "../quote-columns";
 import { renderBidFromDocx, type DocxQuoteRow } from "../docx-template";
 import {
   readStorageFile,
@@ -31,15 +32,12 @@ import {
 } from "../storage";
 import type {
   ActionResult,
-  ComplianceItem,
   DemoFile,
   DocumentState,
   GenerateDocumentInput,
   GenerateDocumentResult,
   GetDocumentsInput,
   IdInput,
-  RunComplianceInput,
-  RunComplianceResult,
   ParsedFields,
   RequirementLine,
 } from "../types";
@@ -123,19 +121,22 @@ function round2(value: number): number {
 }
 
 function chineseAmount(value: number): string {
-  const fraction = ["角", "分"];
   const digit = ["零", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖"];
   const unit: string[][] = [
     ["元", "万", "亿", "兆"],
     ["", "拾", "佰", "仟"],
   ];
   let num = Math.round(Math.max(0, value) * 100);
+  const fen = num % 10;
+  const jiao = Math.floor(num / 10) % 10;
+  num = Math.floor(num / 100);
   let str = "";
-  for (let i = 0; i < fraction.length; i += 1) {
-    str += (digit[Math.floor(num % 10)] + fraction[i]).replace(/零./, "");
-    num = Math.floor(num / 10);
+  if (jiao === 0 && fen === 0) {
+    str = "整";
+  } else {
+    if (jiao > 0) str += `${digit[jiao]}角`;
+    if (fen > 0) str += `${digit[fen]}分`;
   }
-  str = str || "整";
   for (let i = 0; i < unit[0].length && num > 0; i += 1) {
     let part = "";
     for (let j = 0; j < unit[1].length && num > 0; j += 1) {
@@ -161,6 +162,9 @@ interface QuoteLine {
   remark: string;
   brand: string;
   deliveryDate: string;
+  basePrice: number | null;
+  comprehensiveFee: number | null;
+  taxRate: number | null;
 }
 
 function buildHtml(params: {
@@ -364,8 +368,24 @@ function templateQuoteRows(
     const row: DocxQuoteRow = {};
     columns.forEach((column, columnIndex) => {
       const key = column.replace(/\s+/g, "");
+      const role = quoteColumnRole(column);
       let value = "";
-      if (/包件号/.test(key)) value = text(fields.batch);
+      const taxRate = line.taxRate ?? 0;
+      const taxFactor = 1 + taxRate / 100;
+      if (role === "unitPriceExclTax" && line.unitPrice !== null && taxFactor > 0) {
+        value = (line.unitPrice / taxFactor).toFixed(2);
+      } else if (role === "amountExclTax" && taxFactor > 0) {
+        value = (line.amount / taxFactor).toFixed(2);
+      } else if (role === "taxAmount" && taxFactor > 0) {
+        value = (line.amount - line.amount / taxFactor).toFixed(2);
+      } else if (role === "basePrice" && line.basePrice !== null) {
+        value = line.basePrice.toFixed(2);
+      } else if (
+        role === "comprehensiveFee" &&
+        line.comprehensiveFee !== null
+      ) {
+        value = line.comprehensiveFee.toFixed(2);
+      } else if (/包件号/.test(key)) value = text(fields.batch);
       else if (/服务名称|物资名称|物料名称|^名称$|品名/.test(key)) {
         value = requirement?.name || line.name;
       } else if (/服务明细|规格型号|规格/.test(key)) {
@@ -626,7 +646,7 @@ export async function generateDocument(
     const fileName = `${opportunity.id}-${safeFileName(caseNo)}.pdf`;
     const storageKey = `generated/${fileName}`;
 
-    const bidPrice =
+    let bidPrice =
       decimalToNumber(opportunity.bidPrice) ?? cost.suggestedPrice;
     const generatedAt = new Date();
 
@@ -638,8 +658,45 @@ export async function generateDocument(
         : quoteItems.map((item) => item.amount);
     const baseTotal = baseAmounts.reduce((sum, value) => sum + value, 0);
 
+    const documentSpec = readBidDocumentSpec(
+      opportunity.bidDocumentSpecJson,
+      opportunity.id.toString(),
+    );
+    const baseFeeSchema = documentSpec?.quoteTable
+      ? usesBaseAndFee(documentSpec.quoteTable.columns)
+      : false;
+    const hasBaseFeeItems = quoteItems.some(
+      (item) => item.basePrice !== null || item.comprehensiveFee !== null,
+    );
+
     let lines: QuoteLine[];
-    if (baseTotal <= 0) {
+    if (baseFeeSchema && hasBaseFeeItems) {
+      // 基准价 + 综合费的报价表：基准价属于招标口径，不能按毛利率整体缩放。
+      lines = quoteItems.map((item, index) => {
+        const requirement = requirements[index];
+        const qty = item.qty || requirement?.qty || 0;
+        const basePrice = item.basePrice ?? 0;
+        const comprehensiveFee = item.comprehensiveFee ?? 0;
+        const unitPrice = round2(basePrice + comprehensiveFee);
+        return {
+          no: index + 1,
+          name: requirement?.name || item.name,
+          spec: requirement?.spec || item.spec,
+          unit: requirement?.unit || item.unit || "",
+          qty: qty || null,
+          unitPrice,
+          amount: round2(qty * unitPrice),
+          remark: requirement?.remark || item.remark || "",
+          brand: item.brand || "",
+          deliveryDate: item.deliveryDate || "",
+          basePrice,
+          comprehensiveFee,
+          taxRate: item.taxRate ?? null,
+        };
+      });
+      const total = round2(lines.reduce((sum, line) => sum + line.amount, 0));
+      if (total > 0) bidPrice = total;
+    } else if (baseTotal <= 0) {
       lines = [
         {
           no: 1,
@@ -652,6 +709,9 @@ export async function generateDocument(
           remark: "",
           brand: "",
           deliveryDate: "",
+          basePrice: null,
+          comprehensiveFee: null,
+          taxRate: null,
         },
       ];
     } else {
@@ -666,6 +726,9 @@ export async function generateDocument(
               remark: item.remark ?? "",
               brand: quoteItems[index]?.brand ?? "",
               deliveryDate: quoteItems[index]?.deliveryDate ?? "",
+              basePrice: quoteItems[index]?.basePrice ?? null,
+              comprehensiveFee: quoteItems[index]?.comprehensiveFee ?? null,
+              taxRate: quoteItems[index]?.taxRate ?? null,
             }))
           : quoteItems.map((item) => ({
               name: item.name,
@@ -675,6 +738,9 @@ export async function generateDocument(
               remark: item.remark || "",
               brand: item.brand || "",
               deliveryDate: item.deliveryDate || "",
+              basePrice: item.basePrice ?? null,
+              comprehensiveFee: item.comprehensiveFee ?? null,
+              taxRate: item.taxRate ?? null,
             }));
 
       lines = sources.map((item, index) => {
@@ -691,6 +757,12 @@ export async function generateDocument(
           remark: item.remark,
           brand: item.brand,
           deliveryDate: item.deliveryDate,
+          basePrice: item.basePrice,
+          comprehensiveFee:
+            item.basePrice !== null && qty
+              ? round2(amount / qty - item.basePrice)
+              : item.comprehensiveFee,
+          taxRate: item.taxRate,
         };
       });
 
@@ -708,10 +780,6 @@ export async function generateDocument(
       storageImageDataUri(company.bankAccountPath, { maxWidth: 1600, quality: 82 }),
     ]);
 
-    const documentSpec = readBidDocumentSpec(
-      opportunity.bidDocumentSpecJson,
-      opportunity.id.toString(),
-    );
     const quoteChapter = documentSpec?.chapters.find((chapter) =>
       chapter.tables.some((table) => table.title === documentSpec.quoteTable?.title),
     );
@@ -787,6 +855,9 @@ export async function generateDocument(
           const result = await renderBidFromDocx({
             sourceFile: sourceFile.path,
             startMarker: bidStartMarker(startChapter.title),
+            projectName: opportunity.title,
+            totalAmount: bidPrice,
+            amountChinese: chineseAmount(bidPrice),
             company: companyInfo,
             quote: {
               columns: documentSpec.quoteTable.columns,
@@ -878,126 +949,7 @@ export async function generateDocument(
   }
 }
 
-/** 合规自检：6 项，全部通过才 passed。 */
-
-function evaluateCompliance(
-  opportunity: Opportunity,
-  quote: SelectedQuote | null,
-): ComplianceItem[] {
-  const cost = readCostJson(opportunity.costJson);
-  const files = readFiles(opportunity.bidFiles);
-  const bidPrice = decimalToNumber(opportunity.bidPrice);
-  const now = Date.now();
-
-  let qualificationPass = false;
-  let qualificationHint: string | undefined;
-  if (!quote) {
-    qualificationHint = "还没有选定供应商";
-  } else {
-    const qualifications = readSupplierQualifications(quote.supplier.qualifications);
-    if (qualifications.length === 0) {
-      qualificationHint = "供应商未登记资质信息";
-    } else {
-      const expired: string[] = [];
-      let invalidDate = false;
-      for (const item of qualifications) {
-        if (!item.expires_at) continue;
-        const time = new Date(item.expires_at).getTime();
-        if (!Number.isFinite(time)) {
-          invalidDate = true;
-          continue;
-        }
-        if (time < now) {
-          expired.push(`${item.type}（${item.expires_at}）`);
-        }
-      }
-      if (expired.length > 0) {
-        qualificationHint = `资质已过期：${expired.join("、")}`;
-      } else if (invalidDate) {
-        qualificationHint = "资质有效期格式异常，请人工核对";
-      } else {
-        qualificationPass = true;
-      }
-    }
-  }
-
-  const deadlinePass = Boolean(
-    opportunity.bidDeadline && opportunity.bidDeadline.getTime() > now,
-  );
-
-  return [
-    {
-      key: "supplier_selected",
-      label: "已选定供应商",
-      pass: Boolean(opportunity.selectedQuoteId),
-      hint: opportunity.selectedQuoteId ? undefined : "请先在询价页完成定商",
-    },
-    {
-      key: "cost_signed",
-      label: "成本卡已签署",
-      pass: Boolean(cost?.signedAt),
-      hint: cost?.signedAt ? undefined : "请先保存成本卡并完成签署",
-    },
-    {
-      key: "bid_price",
-      label: "投标价已生成",
-      pass: bidPrice !== null,
-      hint: bidPrice !== null ? undefined : "定商后请确认投标价",
-    },
-    {
-      key: "document_generated",
-      label: "报价文件已生成",
-      pass: files.some((file) => file.type === "QUOTE"),
-      hint: files.some((file) => file.type === "QUOTE") ? undefined : "请生成报价文件",
-    },
-    {
-      key: "supplier_qualified",
-      label: "供应商资质有效",
-      pass: qualificationPass,
-      hint: qualificationHint,
-    },
-    {
-      key: "deadline",
-      label: "投标截止未过",
-      pass: deadlinePass,
-      hint: deadlinePass
-        ? undefined
-        : opportunity.bidDeadline
-          ? `投标截止时间为 ${formatDate(opportunity.bidDeadline)}`
-          : "未设置投标截止时间",
-    },
-  ];
-}
-
-/** 合规自检：runCompliance({ opportunityId }) */
-export async function runCompliance(
-  input: RunComplianceInput,
-): Promise<ActionResult<RunComplianceResult>> {
-  const opportunityId = pickId(input, "opportunityId");
-  if (opportunityId === null) {
-    return { ok: false, code: "INVALID_ID", error: "商机 ID 不合法" };
-  }
-
-  try {
-    const opportunity = await prisma.opportunity.findUnique({
-      where: { id: opportunityId },
-    });
-    if (!opportunity) {
-      return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
-    }
-    const quote = await loadSelectedQuote(opportunityId, opportunity.selectedQuoteId);
-    const items = evaluateCompliance(opportunity, quote);
-    return {
-      ok: true,
-      data: { items, passed: items.every((item) => item.pass) },
-    };
-  } catch (error) {
-    console.error("[runCompliance] 合规自检失败", error);
-    return { ok: false, error: "合规自检失败，请稍后重试" };
-  }
-}
-
-/** 报价文件与自检汇总：getDocuments({ opportunityId }) */
+/** 报价文件汇总：getDocuments({ opportunityId }) */
 export async function getDocuments(
   input: GetDocumentsInput,
 ): Promise<ActionResult<DocumentState>> {
@@ -1013,15 +965,10 @@ export async function getDocuments(
     if (!opportunity) {
       return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
     }
-    const quote = await loadSelectedQuote(opportunityId, opportunity.selectedQuoteId);
-    const compliance = evaluateCompliance(opportunity, quote);
-
     return {
       ok: true,
       data: {
         files: readFiles(opportunity.bidFiles),
-        compliance,
-        passed: compliance.every((item) => item.pass),
         documentCompanyId:
           opportunity.documentCompanyId === null
             ? null
@@ -1036,7 +983,7 @@ export async function getDocuments(
 
 /**
  * 完成投标：submitBid({ opportunityId })
- * 前置：阶段为 DOC_READY 且 6 项合规自检全部通过。
+ * 前置：阶段为 PRICED（已生成报价文件）或 DOC_READY。
  * 成功后阶段推进为 SUBMITTED，并记录 bidAt 与 bid.submit 日志。
  */
 export async function submitBid(input: {
@@ -1058,26 +1005,33 @@ export async function submitBid(input: {
     if (opportunity.stage === "SUBMITTED") {
       return { ok: true, data: { stage: opportunity.stage } };
     }
-    if (opportunity.stage !== "DOC_READY") {
+    if (opportunity.stage !== "DOC_READY" && opportunity.stage !== "PRICED") {
       return {
         ok: false,
         code: "INVALID_STAGE",
-        error: "请先完成报价文件与合规自检，并标记文件就绪",
+        error: "当前阶段还不能完成投标",
       };
     }
+    if (opportunity.stage === "PRICED") {
+      const hasQuoteFile = readFiles(opportunity.bidFiles).some(
+        (file) => file.type === "QUOTE",
+      );
+      if (!hasQuoteFile) {
+        return {
+          ok: false,
+          code: "GATE_BLOCKED",
+          error: "请先生成报价文件",
+        };
+      }
+    }
 
-    const quote = await loadSelectedQuote(
-      opportunityId,
-      opportunity.selectedQuoteId,
-    );
-    const items = evaluateCompliance(opportunity, quote);
-    const failed = items.filter((item) => !item.pass).length;
-    if (failed > 0) {
-      return {
-        ok: false,
-        code: "GATE_BLOCKED",
-        error: `还有 ${failed} 项合规自检未通过，请先处理`,
-      };
+    if (opportunity.stage === "PRICED") {
+      const docReady = await transition({
+        opportunityId,
+        to: "DOC_READY",
+        actorId: input.actorId,
+      });
+      if (!docReady.ok) return docReady;
     }
 
     const result = await transition({
@@ -1102,7 +1056,7 @@ export async function submitBid(input: {
           bizType: "OPPORTUNITY",
           bizId: opportunity.id,
           summary: `完成投标：${opportunity.title}`,
-          before: { stage: "DOC_READY", bidAt: null },
+          before: { stage: opportunity.stage, bidAt: null },
           after: {
             stage: "SUBMITTED",
             bidAt: now.toISOString(),

@@ -237,7 +237,12 @@ export async function matchSuppliers(
   try {
     const opportunity = await prisma.opportunity.findUnique({
       where: { id: opportunityId },
-      select: { id: true, categoryCode: true, regionCode: true },
+      select: {
+        id: true,
+        categoryCode: true,
+        regionCode: true,
+        parsedJson: true,
+      },
     });
     if (!opportunity) {
       return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
@@ -254,8 +259,23 @@ export async function matchSuppliers(
     const regionLabel =
       regionShortName(targetRegion) ?? targetRegion ?? "目标地区";
 
+    // 与 AI 推荐共用第一阶段：先按供应商选择依据圈定货品来源池，
+    // 避免品类/地区为空时把全部供应商按编号取前 6 家。
+    const parsed = readParsed(opportunity.parsedJson);
+    const basisRows = await prisma.supplierSelectionBasis.findMany({
+      select: { type: true, market: true, location: true, mainProducts: true },
+    });
+    const sourcing = buildSupplierSourcingPlan({
+      requirements: parsed?.requirements ?? [],
+      fallbackProduct: parsed?.fields?.product ?? null,
+      projectLocation:
+        parsed?.fields?.projectLocation ?? regionName(targetRegion) ?? null,
+      basisRows,
+    });
+    const sourcePool = sourceCandidatePool(suppliers, sourcing);
+
     const scored = scoreSuppliers(
-      suppliers,
+      sourcePool.pool,
       targetCategory,
       targetRegion,
       categoryLabel,
@@ -263,7 +283,15 @@ export async function matchSuppliers(
       Date.now(),
     );
 
-    return { ok: true, data: scored.slice(0, MAX_CANDIDATES).map((item) => item.match) };
+    return {
+      ok: true,
+      data: scored.slice(0, MAX_CANDIDATES).map(({ row, match }) => {
+        const sourcingLabel = sourcePool.labels.get(row.id);
+        return sourcingLabel
+          ? { ...match, reasons: [`来源：${sourcingLabel}`, ...match.reasons] }
+          : match;
+      }),
+    };
   } catch (error) {
     console.error("[matchSuppliers] 供应商匹配失败", error);
     return { ok: false, error: "供应商匹配失败，请稍后重试" };
@@ -313,16 +341,25 @@ function sourceCandidatePool(
     return { pool: suppliers, labels, note: null };
   }
 
-  const selected = new Map<number, Supplier>();
-  for (const item of known) {
+  const groups = known.map((item) => {
     const productRows = suppliers.filter((supplier) =>
       supplierMatchesSourcingProduct(supplier, item.product),
     );
-    if (productRows.length === 0) continue;
     const locationRows = productRows.filter((supplier) =>
       supplierMatchesSourcingLocation(supplier, item.location),
     );
-    const chosen = locationRows.length > 0 ? locationRows : productRows;
+    return { item, productRows, locationRows };
+  });
+
+  // 只要有一个商品能按来源地找到供应商，就只使用来源地供应商；
+  // 某个商品在来源地没有候选时，不再用全国 productRows 兜底，
+  // 否则会出现“来源写广东、供应商却是天津/河北”的矛盾。
+  const hasLocationMatch = groups.some((group) => group.locationRows.length > 0);
+  const selected = new Map<number, Supplier>();
+  for (const group of groups) {
+    const { item, productRows, locationRows } = group;
+    const chosen = hasLocationMatch ? locationRows : productRows;
+    if (chosen.length === 0) continue;
     const label = `${item.product} → ${item.typeLabel}：${item.location}${
       item.market ? `（${item.market}）` : ""
     }`;

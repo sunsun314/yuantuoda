@@ -57,6 +57,134 @@ function normalize(value: string | null | undefined): string {
     .replace(/[（）()【】\[\]「」『』《》〈〉<>:：,，.。;；、\-—_/\\|·•]/g, "");
 }
 
+const PROVINCES = [
+  "北京",
+  "天津",
+  "上海",
+  "重庆",
+  "河北",
+  "山西",
+  "辽宁",
+  "吉林",
+  "黑龙江",
+  "江苏",
+  "浙江",
+  "安徽",
+  "福建",
+  "江西",
+  "山东",
+  "河南",
+  "湖北",
+  "湖南",
+  "广东",
+  "广西",
+  "海南",
+  "四川",
+  "贵州",
+  "云南",
+  "西藏",
+  "陕西",
+  "甘肃",
+  "青海",
+  "宁夏",
+  "新疆",
+  "内蒙古",
+  "香港",
+  "澳门",
+  "台湾",
+];
+
+const CITY_PROVINCE: Record<string, string> = {
+  北京: "北京",
+  上海: "上海",
+  天津: "天津",
+  重庆: "重庆",
+  广州: "广东",
+  深圳: "广东",
+  佛山: "广东",
+  东莞: "广东",
+  珠海: "广东",
+  中山: "广东",
+  惠州: "广东",
+  江门: "广东",
+  肇庆: "广东",
+  汕头: "广东",
+  湛江: "广东",
+  茂名: "广东",
+  韶关: "广东",
+  梅州: "广东",
+  汕尾: "广东",
+  河源: "广东",
+  阳江: "广东",
+  清远: "广东",
+  潮州: "广东",
+  揭阳: "广东",
+  云浮: "广东",
+  南宁: "广西",
+  柳州: "广西",
+  桂林: "广西",
+  成都: "四川",
+  绵阳: "四川",
+  武汉: "湖北",
+  长沙: "湖南",
+  杭州: "浙江",
+  宁波: "浙江",
+  温州: "浙江",
+  南京: "江苏",
+  苏州: "江苏",
+  无锡: "江苏",
+  常州: "江苏",
+  南通: "江苏",
+  徐州: "江苏",
+  济南: "山东",
+  青岛: "山东",
+  临沂: "山东",
+  聊城: "山东",
+  泰安: "山东",
+  郑州: "河南",
+  西安: "陕西",
+  沈阳: "辽宁",
+  大连: "辽宁",
+  石家庄: "河北",
+  唐山: "河北",
+  邯郸: "河北",
+  保定: "河北",
+  沧州: "河北",
+  廊坊: "河北",
+  衡水: "河北",
+  合肥: "安徽",
+  福州: "福建",
+  厦门: "福建",
+  泉州: "福建",
+  南昌: "江西",
+  太原: "山西",
+  昆明: "云南",
+  贵阳: "贵州",
+  兰州: "甘肃",
+  乌鲁木齐: "新疆",
+  呼和浩特: "内蒙古",
+  包头: "内蒙古",
+  长春: "吉林",
+  哈尔滨: "黑龙江",
+  海口: "海南",
+  三亚: "海南",
+  银川: "宁夏",
+  西宁: "青海",
+  拉萨: "西藏",
+};
+
+function provinceOf(value: string | null | undefined): string | null {
+  const text = normalize(value);
+  if (!text) return null;
+  for (const province of PROVINCES) {
+    if (text.includes(normalize(province))) return province;
+  }
+  for (const [city, province] of Object.entries(CITY_PROVINCE)) {
+    if (text.includes(normalize(city))) return province;
+  }
+  return null;
+}
+
 function productTokens(value: string | null | undefined): string[] {
   return (value ?? "")
     .split(/[、,，;；/|\n]+/)
@@ -101,6 +229,13 @@ function locationScore(
   ) {
     return 2;
   }
+
+  // 省级就近：广州 → 广东，佛山 → 广东，避免只做字符串包含。
+  const projectProvince = provinceOf(projectLocation);
+  const targetProvince = provinceOf(location);
+  if (projectProvince && targetProvince && projectProvince === targetProvince) {
+    return 1;
+  }
   return 0;
 }
 
@@ -109,7 +244,11 @@ function classify(row: Pick<SupplierSelectionBasis, "type" | "market">): {
   typeLabel: string;
 } {
   const raw = `${row.type ?? ""} ${row.market ?? ""}`;
-  if (/集散|批发|交易市场|市场/.test(raw)) {
+  if (
+    /集散|批发|交易市场|市场|钢铁世界|钢材城|钢铁城|物流园|交易中心|现货市场/.test(
+      raw,
+    )
+  ) {
     return { kind: "DISTRIBUTION", typeLabel: row.type?.trim() || "集散地" };
   }
   if (/产地|生产|厂家|工厂|制造/.test(raw)) {

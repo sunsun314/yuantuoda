@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, buttonClass } from "@/components/button";
-import { ComplianceList } from "@/components/compliance-list";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -13,13 +12,12 @@ import { formatDateTime } from "@/components/format";
 import { Money } from "@/components/money";
 import { StatusTag } from "@/components/status-tag";
 import {
-  checkCompliance,
   fetchCost,
   fetchDocuments,
   generateQuoteDocument,
   submitBid,
 } from "@/components/cost-data";
-import { formatFileSize, type ComplianceItem, type CostSheet, type DemoFile } from "@/components/cost-types";
+import { formatFileSize, type CostSheet, type DemoFile } from "@/components/cost-types";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { listCompanyOptions } from "@/lib/actions/company";
@@ -85,8 +83,6 @@ export default function DocumentsPage() {
   const { show } = useToast();
 
   const [files, setFiles] = useState<DemoFile[] | null>(null);
-  const [compliance, setCompliance] = useState<ComplianceItem[]>([]);
-  const [passed, setPassed] = useState(false);
   const [cost, setCost] = useState<CostSheet | null>(null);
   const [opportunity, setOpportunity] = useState<OpportunityBrief | null>(null);
   const [loading, setLoading] = useState(true);
@@ -94,8 +90,6 @@ export default function DocumentsPage() {
   const [reloadToken, setReloadToken] = useState(0);
   const [generating, setGenerating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [marking, setMarking] = useState(false);
   const [lastGeneratedAt, setLastGeneratedAt] = useState<string | null>(null);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
@@ -116,8 +110,6 @@ export default function DocumentsPage() {
 
         if (documentsResult.ok) {
           setFiles(documentsResult.data.files);
-          setCompliance(documentsResult.data.compliance);
-          setPassed(documentsResult.data.passed);
         } else {
           setFiles(null);
           setError(documentsResult.error);
@@ -210,49 +202,6 @@ export default function DocumentsPage() {
       setGenerating(false);
     }
   }, [id, reload, router, selectedCompanyId, show]);
-
-  const handleCompliance = useCallback(async () => {
-    setChecking(true);
-    try {
-      const result = await checkCompliance({ opportunityId: id });
-      if (result.ok) {
-        setCompliance(result.data.items);
-        setPassed(result.data.passed);
-        if (result.data.passed) {
-          show(`合规自检通过，共 ${result.data.items.length} 项`);
-        } else {
-          const failed = result.data.items.filter((item) => !item.pass).length;
-          show(`合规自检未通过：还有 ${failed} 项需要处理`, "error");
-        }
-      } else {
-        show(result.error, "error");
-      }
-    } catch {
-      show("合规自检失败，请稍后重试", "error");
-    } finally {
-      setChecking(false);
-    }
-  }, [id, show]);
-
-  const handleMarkReady = useCallback(async () => {
-    setMarking(true);
-    try {
-      const result = await transition({ opportunityId: id, to: "DOC_READY" });
-      if (result.ok) {
-        setOpportunity((current) =>
-          current ? { ...current, stage: result.data.stage } : current,
-        );
-        show("报价文件已就绪，阶段推进为「文件就绪」");
-        router.refresh();
-      } else {
-        show(result.error, "error");
-      }
-    } catch {
-      show("标记文件就绪失败，请稍后重试", "error");
-    } finally {
-      setMarking(false);
-    }
-  }, [id, router, show]);
 
   const handleSubmitBid = useCallback(async () => {
     const user = readDemoUser();
@@ -409,13 +358,12 @@ export default function DocumentsPage() {
             </span>
           </div>
           <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
-            报价文件按模板生成，文件名与生成时间会记录在下方列表；全部合规项通过且阶段为「已定价」后，
-            可标记文件就绪并进入投标。报价单号 <span className="tabular-nums text-ink">{quoteNo}</span>。
+            报价文件按模板生成，文件名与生成时间会记录在下方列表；生成后即可进入投标。报价单号 <span className="tabular-nums text-ink">{quoteNo}</span>。
           </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={reload} disabled={generating || marking}>
+          <Button variant="secondary" size="sm" onClick={reload} disabled={generating}>
             刷新
           </Button>
           <Link
@@ -526,7 +474,7 @@ export default function DocumentsPage() {
                 <Button
                   size="sm"
                   onClick={handleGenerate}
-                  disabled={generating || marking || !selectedCompanyId}
+                  disabled={generating || !selectedCompanyId}
                 >
                   {generating ? "生成中…" : hasFiles ? "重新生成报价文件" : "生成报价文件"}
                 </Button>
@@ -534,22 +482,6 @@ export default function DocumentsPage() {
                 <Tooltip content="先完成成本卡并签署，才能生成报价文件">
                   <Button size="sm" disabled>
                     生成报价文件
-                  </Button>
-                </Tooltip>
-              )}
-              {hasFiles ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={handleCompliance}
-                  disabled={checking || generating}
-                >
-                  {checking ? "自检中…" : "运行合规自检"}
-                </Button>
-              ) : (
-                <Tooltip content="先生成报价文件，再运行合规自检">
-                  <Button size="sm" variant="secondary" disabled>
-                    运行合规自检
                   </Button>
                 </Tooltip>
               )}
@@ -590,83 +522,7 @@ export default function DocumentsPage() {
 
         </section>
 
-        {/* 合规自检 */}
         <aside className="space-y-4">
-          <section className="card px-5 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[14px] font-semibold text-ink">合规自检</h2>
-              {compliance.length > 0 ? (
-                <span
-                  className={`inline-flex h-6 items-center gap-1 rounded-md px-2 text-[12px] font-medium leading-none ${
-                    passed ? "bg-status-ok/10 text-status-ok" : "bg-status-danger/10 text-status-danger"
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${passed ? "bg-status-ok" : "bg-status-danger"}`}
-                  />
-                  {passed
-                    ? `${compliance.length} 项全部通过`
-                    : `${compliance.filter((item) => !item.pass).length} 项未通过`}
-                </span>
-              ) : (
-                <span className="inline-flex h-6 items-center gap-1 rounded-md bg-surface px-2 text-[12px] font-medium leading-none text-ink-muted">
-                  尚未自检
-                </span>
-              )}
-            </div>
-
-            <ComplianceList
-              className="mt-3"
-              items={compliance}
-              empty={
-                hasFiles
-                  ? "点击「运行合规自检」，检查签章、报价一致性、资质有效期等 6 项内容。"
-                  : "生成报价文件后可运行合规自检。"
-              }
-            />
-
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-              {hasFiles ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={handleCompliance}
-                  disabled={checking || generating}
-                >
-                  {checking ? "自检中…" : "运行合规自检"}
-                </Button>
-              ) : (
-                <Tooltip content="先生成报价文件，再运行合规自检">
-                  <Button variant="secondary" size="sm" disabled>
-                    运行合规自检
-                  </Button>
-                </Tooltip>
-              )}
-
-              {documentReady ? (
-                <span className="text-[12px] text-status-ok">文件已就绪，可进入投标。</span>
-              ) : stage === "PRICED" ? (
-                passed && hasFiles ? (
-                  <Button size="sm" onClick={handleMarkReady} disabled={marking || checking}>
-                    {marking ? "标记中…" : "标记文件就绪"}
-                  </Button>
-                ) : (
-                  <Tooltip content="需先通过全部合规自检">
-                    <Button size="sm" disabled>
-                      标记文件就绪
-                    </Button>
-                  </Tooltip>
-                )
-              ) : (
-                <Tooltip content="成本卡签署并推进到「已定价」后才可标记文件就绪">
-                  <Button size="sm" disabled>
-                    标记文件就绪
-                  </Button>
-                </Tooltip>
-              )}
-            </div>
-          </section>
-
           <section className="card px-5 py-4">
             <h2 className="text-[14px] font-semibold text-ink">下一步</h2>
             <p className="mt-1.5 text-[12px] leading-5 text-ink-muted">
@@ -686,12 +542,12 @@ export default function DocumentsPage() {
           </section>
         </aside>
       </div>
-      {documentReady ? (
+      {hasFiles && (stage === "PRICED" || documentReady) ? (
         <section className="card mt-4 flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="min-w-0">
             <h2 className="text-[14px] font-semibold text-ink">投标递交</h2>
             <p className="mt-1 text-[12px] leading-5 text-ink-muted">
-              报价文件已就绪、合规自检全部通过后，在这里完成投标。
+              报价文件已生成，在这里完成投标。
               完成后项目进入「AI成交反馈」，AI执行列表不再显示。
             </p>
           </div>
@@ -707,11 +563,9 @@ export default function DocumentsPage() {
                 </Link>
               </>
             ) : (
-              <Tooltip content={passed ? "确认后进入AI成交反馈" : "还有合规项未通过"}>
-                <Button onClick={handleSubmitBid} disabled={!passed || submitting}>
-                  {submitting ? "提交中…" : "完成投标"}
-                </Button>
-              </Tooltip>
+              <Button onClick={handleSubmitBid} disabled={submitting}>
+                {submitting ? "提交中…" : "完成投标"}
+              </Button>
             )}
           </div>
         </section>

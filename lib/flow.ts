@@ -79,7 +79,7 @@ export type OpportunityModule =
 
 export interface OpportunityWorkflowState {
   stage: Stage | string;
-  /** 有效报价数：SOURCING 阶段收到 3 家后即可进入报价推荐 */
+  /** 有效报价数：SOURCING 阶段收到 1 家后即可进入报价推荐 */
   validQuoteCount?: number;
 }
 
@@ -156,14 +156,14 @@ export function moduleLockHint(
     case "cost": {
       const count = state.validQuoteCount ?? 0;
       if (stage === "NEW" || stage === "SHORTLISTED") {
-        return "先完成立项审批并标记已发送询价，收到至少 3 家有效报价后开放。";
+        return `先完成立项审批并标记已发送询价，收到至少 ${MIN_VALID_QUOTES} 家有效报价后开放。`;
       }
       if (stage === "SOURCING") {
-        return count >= 3
+        return count >= MIN_VALID_QUOTES
           ? "有效报价已满足，请在询价页点击「下一步：报价推荐」进入。"
-          : `还差 ${Math.max(3 - count, 0)} 家有效报价，收到 3 家后才能进入报价推荐。`;
+          : `还差 ${Math.max(MIN_VALID_QUOTES - count, 0)} 家有效报价，收到 ${MIN_VALID_QUOTES} 家后才能进入报价推荐。`;
       }
-      return "完成询价并收到至少 3 家有效报价后开放。";
+      return `完成询价并收到至少 ${MIN_VALID_QUOTES} 家有效报价后开放。`;
     }
     case "documents":
       return "最终核价审批通过、阶段推进为「已定价」后开放。";
@@ -269,16 +269,14 @@ export interface GateContext {
   priceApproved?: boolean;
   /** PRICED → DOC_READY：报价文件是否已生成 */
   documentGenerated?: boolean;
-  /** DOC_READY → SUBMITTED：合规自检未通过项数 */
-  complianceFailed?: number;
 }
 
 export type GateResult =
   | { ok: true }
   | { ok: false; code: "GATE_BLOCKED"; error: string };
 
-/** 有效报价门槛（契约：QUOTED → SUPPLIER_SELECTED 需 ≥ 3 条） */
-export const MIN_VALID_QUOTES = 3;
+/** 有效报价门槛（QUOTED → SUPPLIER_SELECTED 需 ≥ 1 条） */
+export const MIN_VALID_QUOTES = 1;
 
 /**
  * 进入 to 阶段前的门禁检查。
@@ -338,17 +336,8 @@ export function assertGate(
       }
       return { ok: true };
     }
-    case "SUBMITTED": {
-      const failed = ctx.complianceFailed ?? 0;
-      if (failed > 0) {
-        return {
-          ok: false,
-          code: "GATE_BLOCKED",
-          error: `还有 ${failed} 项自检未通过`,
-        };
-      }
+    case "SUBMITTED":
       return { ok: true };
-    }
     default:
       return { ok: true };
   }

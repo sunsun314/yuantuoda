@@ -11,7 +11,13 @@ import { prisma } from "../db";
 import { pickId, decimalToNumber } from "../convert";
 import { categoryName, regionName } from "../dictionaries";
 import { stringifyJson } from "../json";
-import { readParsed } from "../mappers";
+import { readFiles, readParsed } from "../mappers";
+import { loadNoticeDocumentText } from "../notice-document-text";
+import {
+  extractScreeningSignals,
+  mergeScreeningSignals,
+  screeningRuleDecision,
+} from "../screening-signals";
 import { chatJson, getDeepSeekConfig } from "../ai/deepseek";
 import {
   NOTICE_SCREENING_SYSTEM_PROMPT,
@@ -75,6 +81,8 @@ function ruleFallback(
 export async function screenNotice(input: {
   noticeId: IdInput;
   actorId?: IdInput;
+  /** 调用方已经提取好的附件文本；不传时从标讯附件重新读取 */
+  documentText?: string;
 }): Promise<ActionResult<NoticeScreeningResult>> {
   const noticeId = pickId(input, "noticeId");
   if (noticeId === null) {
@@ -92,13 +100,28 @@ export async function screenNotice(input: {
     const rules = await loadActiveSkillRules("NOTICE_SCREENING");
     const config = getDeepSeekConfig();
 
+    const documentText =
+      input.documentText?.trim() ||
+      (await loadNoticeDocumentText(readFiles(row.files))) ||
+      row.rawText ||
+      "";
+    const signals = extractScreeningSignals(documentText);
+    const fields = mergeScreeningSignals(parsed?.fields ?? {}, signals);
+    const ruleDecision = screeningRuleDecision(row.source, signals);
+
     let status: "PASSED" | "FAILED";
     let reason: string;
     let confidence: number;
     let source: "AI" | "RULE";
     let model: string;
 
-    if (!rules) {
+    if (ruleDecision) {
+      status = ruleDecision.status;
+      reason = ruleDecision.reason;
+      confidence = 0.95;
+      source = "RULE";
+      model = "rule:screening-v3";
+    } else if (!rules) {
       const fallback = ruleFallback(
         parsed,
         row.bidDeadline,
@@ -128,7 +151,7 @@ export async function screenNotice(input: {
         classification: (parsed?.classification ?? "UNKNOWN") as Classification,
         classificationReason: parsed?.classificationReason ?? null,
         confidence: parsed?.confidence ?? null,
-        fields: (parsed?.fields ?? {}) as Record<string, unknown>,
+        fields: fields as Record<string, unknown>,
         missing: parsed?.missing ?? [],
         requirements: (parsed?.requirements ?? []).map((item) => ({
           name: item.name,
@@ -136,7 +159,7 @@ export async function screenNotice(input: {
           unit: item.unit,
           qty: item.qty,
         })),
-        rawText: row.rawText ?? "",
+        rawText: documentText,
       };
 
       try {
@@ -182,12 +205,15 @@ export async function screenNotice(input: {
       screeningModel: model,
       screenedAt: screenedAt.toISOString(),
       screeningSource: source,
+      fields,
     };
 
     await prisma.opportunity.update({
       where: { id: noticeId },
       data: {
         parsedJson: stringifyJson(nextParsed),
+        depositRequired: fields.depositRequired ?? row.depositRequired,
+        caRequired: fields.caRequired ?? row.caRequired,
         updatedAt: new Date(),
       },
     });

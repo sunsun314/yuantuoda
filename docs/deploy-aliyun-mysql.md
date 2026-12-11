@@ -39,6 +39,54 @@ sudo \
 sudo MYSQL_MODE=existing MYSQL_ROOT_PASSWORD='root密码' bash scripts/deploy-aliyun.sh
 ```
 
+### 0.1 旧版本全量重建（tar 包，当前 Demo 推荐）
+
+服务器上已有旧版 BidOps，且不需要保留历史数据库和附件时，用全量重建脚本。它会安装 / 补齐系统依赖，强制重建数据库，清空共享存储，重新构建并启动。
+
+上传：
+
+```bash
+scp bidops-deploy.tar.gz bidops-deploy.tar.gz.sha256 root@服务器IP:/opt/
+```
+
+服务器上解压出部署脚本并执行：
+
+```bash
+ssh root@服务器IP
+mkdir -p /opt/bidops-deploy
+tar -xzf /opt/bidops-deploy.tar.gz -C /opt/bidops-deploy
+sudo bash /opt/bidops-deploy/scripts/deploy-aliyun-clean.sh /opt/bidops-deploy.tar.gz
+```
+
+默认行为：
+
+- 保留旧 `/opt/bidops/.env`（DeepSeek Key、爬虫账号等）；
+- 保留 `.data` 里的爬虫登录态；
+- 清空并重建数据库；
+- 清空 `/data/bidops-storage` 历史附件；
+- 重建最小账号：`demo / manager / bidlead`，默认密码 `demo123`。
+
+常用变量：
+
+```bash
+sudo BASELINE_PASSWORD='自定义密码' \
+  bash /opt/bidops-deploy/scripts/deploy-aliyun-clean.sh /opt/bidops-deploy.tar.gz
+```
+
+如果连爬虫登录态也不需要：
+
+```bash
+sudo RESET_CRAWLER_STATE=yes \
+  bash /opt/bidops-deploy/scripts/deploy-aliyun-clean.sh /opt/bidops-deploy.tar.gz
+```
+
+如果 MySQL 已经装好：
+
+```bash
+sudo MYSQL_MODE=existing \
+  bash /opt/bidops-deploy/scripts/deploy-aliyun-clean.sh /opt/bidops-deploy.tar.gz
+```
+
 首次部署后还需要：
 
 - 阿里云安全组放行 80/443，不要放行 3306；

@@ -26,8 +26,8 @@ import { getOpportunity } from "@/lib/actions/opportunity";
 import { startQuoteRecommendation } from "@/lib/actions/quote";
 import { isModuleUnlocked, moduleLockHint } from "@/lib/flow";
 
-/** 定商门禁：有效报价 ≥ 3 家 */
-const MIN_EFFECTIVE_QUOTES = 3;
+/** 定商门禁：有效报价 ≥ 1 家 */
+const MIN_EFFECTIVE_QUOTES = 1;
 
 function moneyText(value: number): string {
   return new Intl.NumberFormat("zh-CN", {
@@ -50,6 +50,7 @@ export default function QuotesPage() {
   const [quotes, setQuotes] = useState<QuoteSummary[] | null>(null);
   const [stage, setStage] = useState<string | null>(null);
   const [materialTable, setMaterialTable] = useState<MaterialTable | null>(null);
+  const [quoteColumns, setQuoteColumns] = useState<string[]>([]);
   const [requirements, setRequirements] = useState<
     Array<{
       lineNo: number;
@@ -101,6 +102,7 @@ export default function QuotesPage() {
         if (opportunityResult && opportunityResult.ok) {
           setStage(opportunityResult.data.stage);
           setMaterialTable(opportunityResult.data.materialTable ?? null);
+          setQuoteColumns(opportunityResult.data.quoteColumns ?? []);
           setRequirements(
             opportunityResult.data.requirements.map((item) => ({
               lineNo: item.lineNo,
@@ -434,7 +436,7 @@ export default function QuotesPage() {
         <div className="card">
           <EmptyState
             title="还没有报价，先标记已发送询价"
-            description="在供应商匹配页选中候选供应商并点击「去填写报价」，收到 ≥ 3 家有效报价后即可在比价表中选定供应商。"
+            description="在供应商匹配页选中候选供应商并点击「去填写报价」，收到 ≥ 1 家有效报价后即可在比价表中选定供应商。"
             action={
               <>
                 <Link href={`/opportunities/${id}/match`} className={buttonClass()}>
@@ -483,6 +485,7 @@ export default function QuotesPage() {
           suppliers={dialog.initial ? suppliers : unquotedSuppliers}
           requirements={requirements}
           materialTable={materialTable}
+          quoteColumns={quoteColumns}
           onClose={closeDialog}
           onSaved={handleQuoteSaved}
         />

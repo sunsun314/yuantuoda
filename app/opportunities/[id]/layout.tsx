@@ -158,7 +158,7 @@ export default async function OpportunityLayout({
             询价已发出，
             {validQuoteCount >= 3
               ? `已收到 ${validQuoteCount} 家有效报价，可在「询价与报价」页点击「下一步：报价推荐」进入：`
-              : "收到至少 3 家有效报价后可进入报价推荐："}
+              : "收到至少 1 家有效报价后可进入报价推荐："}
           </span>
           <Link href={`/opportunities/${id}/quotes`} className="link">
             询价与报价
@@ -183,11 +183,11 @@ export default async function OpportunityLayout({
       ) : opportunity.stage === "PRICED" ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-[13px] leading-5 text-ink">
           <span className="text-brand">提示</span>
-          <span className="text-ink-muted">成本卡已签署，下一步生成报价文件并运行合规自检：</span>
+          <span className="text-ink-muted">成本卡已签署，下一步生成报价文件并完成投标：</span>
           <Link href={`/opportunities/${id}/documents`} className="link">
             报价文件
           </Link>
-          <span className="text-ink-faint">。自检全部通过后可标记文件就绪。</span>
+          <span className="text-ink-faint">。生成报价文件后即可完成投标。</span>
         </div>
       ) : opportunity.stage === "DOC_READY" ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-status-ok/30 bg-status-ok/5 px-4 py-2.5 text-[13px] leading-5 text-ink">

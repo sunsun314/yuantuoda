@@ -22,6 +22,18 @@ function numberOf(value: unknown): number | null {
   return null;
 }
 
+function booleanOrNull(value: unknown): boolean | null {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (["true", "1", "是", "需要", "有", "要求"].includes(normalized)) return true;
+    if (["false", "0", "否", "不需要", "无", "不要求"].includes(normalized)) {
+      return false;
+    }
+  }
+  return null;
+}
+
 const CLASSIFICATIONS: Classification[] = ["SIMPLE", "COMPLEX", "UNKNOWN"];
 const FIELD_LABELS = [
   "投标截止时间",
@@ -61,6 +73,11 @@ export function parseExtraction(value: unknown): ParsedNotice {
     paymentCycle: stringOrNull(rawFields.paymentCycle),
     contactName: stringOrNull(rawFields.contactName),
     contactPhone: stringOrNull(rawFields.contactPhone),
+    depositMentioned: booleanOrNull(rawFields.depositMentioned),
+    depositAmount: numberOf(rawFields.depositAmount),
+    depositRequired: booleanOrNull(rawFields.depositRequired),
+    caMentioned: booleanOrNull(rawFields.caMentioned),
+    caRequired: booleanOrNull(rawFields.caRequired),
   };
 
   const missingRaw = Array.isArray(root.missing) ? root.missing : [];

@@ -19,12 +19,19 @@
 #   INSTALL_CRAWLER=yes|no（默认 no）
 #   INSTALL_AI_WORKER=yes|no（默认 yes）
 #   SKIP_REPO=yes|no（默认 no；本地打包上传时设为 yes，跳过 GitHub）
+#   TARBALL=/opt/bidops-deploy.tar.gz（本地压缩包；设置后从压缩包部署，跳过 GitHub）
+#   CLEAN_DEPLOY=yes|no（默认 no；yes 时强制重建数据库并清空历史附件）
+#   RESET_STORAGE=yes|no（CLEAN_DEPLOY=yes 时是否清空附件，默认 yes）
+#   RESET_CRAWLER_STATE=yes|no（是否清空爬虫登录态，默认 no）
+#   BASELINE_PASSWORD=demo123（CLEAN_DEPLOY=yes 时初始化账号密码）
+#   BACKUP_ROOT=/opt/bidops-backups（旧代码 / .env 备份目录）
 #   PORT=3000
 #
 # 说明：
 #   - 脚本只负责安装、构建和托管，不会自动打开阿里云安全组；
 #   - 请在安全组放行 80/443，不要放行 3306；
 #   - .env 由脚本生成，AI Key / 爬虫账号请在部署后补填。
+#   - 旧版本全量重建推荐使用 scripts/deploy-aliyun-clean.sh
 # ============================================================
 set -euo pipefail
 
@@ -45,6 +52,13 @@ MYSQL_MODE="${MYSQL_MODE:-install}"
 INSTALL_CRAWLER="${INSTALL_CRAWLER:-no}"
 INSTALL_AI_WORKER="${INSTALL_AI_WORKER:-yes}"
 SKIP_REPO="${SKIP_REPO:-no}"
+TARBALL="${TARBALL:-}"
+CLEAN_DEPLOY="${CLEAN_DEPLOY:-no}"
+RESET_STORAGE="${RESET_STORAGE:-yes}"
+RESET_CRAWLER_STATE="${RESET_CRAWLER_STATE:-no}"
+BASELINE_PASSWORD="${BASELINE_PASSWORD:-demo123}"
+BACKUP_ROOT="${BACKUP_ROOT:-/opt/bidops-backups}"
+STAMP="${STAMP:-$(date +%Y%m%d-%H%M%S)}"
 PORT="${PORT:-3000}"
 NODE_MAJOR="${NODE_MAJOR:-22}"
 
@@ -54,6 +68,32 @@ die() { printf '\n\033[1;31m[error] %s\033[0m\n' "$*" >&2; exit 1; }
 
 require_root() {
   [ "$(id -u)" -eq 0 ] || die "请使用 sudo 或 root 运行：sudo bash scripts/deploy-aliyun.sh"
+}
+
+stop_services() {
+  systemctl stop "$APP_NAME" 2>/dev/null || true
+  systemctl stop "${APP_NAME}-ai-worker" 2>/dev/null || true
+  systemctl stop "${APP_NAME}-crawler" 2>/dev/null || true
+  systemctl stop "${APP_NAME}-crawler.timer" 2>/dev/null || true
+}
+
+clear_directory_contents() {
+  local dir="$1"
+  [ -d "$dir" ] || return 0
+  case "$dir" in
+    /|/data|/opt|/opt/|/data/|"")
+      die "拒绝清空危险目录：$dir"
+      ;;
+  esac
+  case "$dir" in
+    /data/*|/opt/*) ;;
+    *)
+      warn "跳过非 /data 或 /opt 下的目录：$dir"
+      return 0
+      ;;
+  esac
+  log "清空历史文件：$dir"
+  find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
 }
 
 detect_os() {
@@ -116,18 +156,22 @@ install_packages() {
   if [ "$OS_FAMILY" = "debian" ]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -y
-    apt-get install -y curl ca-certificates git nginx build-essential openssl
+    apt-get install -y curl ca-certificates git nginx build-essential openssl tar gzip
     if [ "$MYSQL_MODE" = "install" ]; then
       apt-get install -y mysql-server
+    else
+      apt-get install -y default-mysql-client || apt-get install -y mysql-client || true
     fi
     if [ "$INSTALL_CRAWLER" = "yes" ]; then
       apt-get install -y xvfb
     fi
   else
-    dnf install -y curl ca-certificates git nginx gcc gcc-c++ make openssl
+    dnf install -y curl ca-certificates git nginx gcc gcc-c++ make openssl tar gzip
     if [ "$MYSQL_MODE" = "install" ]; then
       dnf install -y mysql-server || \
         die "无法安装 mysql-server；请手动安装 MySQL 8.4，然后使用 MYSQL_MODE=existing 重跑"
+    else
+      dnf install -y mysql || true
     fi
     if [ "$INSTALL_CRAWLER" = "yes" ]; then
       dnf install -y xorg-x11-server-Xvfb
@@ -209,11 +253,58 @@ prepare_storage() {
   if ! findmnt -T "$DATA_DIR" >/dev/null 2>&1; then
     warn "$DATA_DIR 可能不在独立数据盘上，请确认数据盘已挂载到 /data"
   fi
+  if [ "$CLEAN_DEPLOY" = "yes" ] && [ "$RESET_STORAGE" = "yes" ]; then
+    clear_directory_contents "$DATA_DIR"
+  fi
   chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
   chmod 750 "$DATA_DIR"
 }
 
 checkout_repo() {
+  if [ -n "$TARBALL" ]; then
+    [ -f "$TARBALL" ] || die "找不到部署包：$TARBALL"
+    log "使用部署包：$TARBALL"
+    stop_services
+    mkdir -p "$BACKUP_ROOT"
+
+    local env_backup=""
+    local data_backup=""
+    local old_dir="${APP_DIR}.old-${STAMP}"
+    [ -e "$old_dir" ] && old_dir="${old_dir}-$$"
+
+    if [ -f "$APP_DIR/.env" ]; then
+      env_backup="${BACKUP_ROOT}/env-${STAMP}"
+      cp -a "$APP_DIR/.env" "$env_backup"
+      chmod 600 "$env_backup"
+      log "已备份旧 .env：$env_backup"
+    fi
+    if [ -d "$APP_DIR/.data" ] && [ "$RESET_CRAWLER_STATE" != "yes" ]; then
+      data_backup="${BACKUP_ROOT}/data-${STAMP}"
+      cp -a "$APP_DIR/.data" "$data_backup"
+      log "已备份爬虫登录态：$data_backup"
+    fi
+
+    if [ -e "$APP_DIR" ]; then
+      log "旧版本移动到：$old_dir"
+      mv "$APP_DIR" "$old_dir"
+    fi
+    mkdir -p "$APP_DIR"
+    log "解压部署包到：$APP_DIR"
+    tar -xzf "$TARBALL" -C "$APP_DIR"
+    [ -f "$APP_DIR/package.json" ] || die "部署包内容不完整：缺少 package.json"
+
+    if [ -n "$env_backup" ]; then
+      cp -a "$env_backup" "$APP_DIR/.env"
+      chmod 600 "$APP_DIR/.env"
+    fi
+    if [ -n "$data_backup" ]; then
+      mkdir -p "$APP_DIR/.data"
+      cp -a "$data_backup/." "$APP_DIR/.data/"
+    fi
+    chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+    return
+  fi
+
   if [ "$SKIP_REPO" = "yes" ]; then
     log "SKIP_REPO=yes：使用 $APP_DIR 现有代码，跳过 GitHub"
     [ -f "$APP_DIR/package.json" ] || die "$APP_DIR 下没有 package.json，请确认代码已上传"
@@ -276,10 +367,22 @@ install_and_build() {
   log "生成 Prisma Client"
   run_as_app "cd '$APP_DIR' && npx prisma generate"
 
-  log "同步数据库表结构"
-  run_as_app "cd '$APP_DIR' && npx prisma db push"
+  if [ "$CLEAN_DEPLOY" = "yes" ]; then
+    log "强制重建数据库（清空所有表和数据）"
+    run_as_app "cd '$APP_DIR' && npx prisma db push --force-reset --accept-data-loss --skip-generate"
+  else
+    log "同步数据库表结构"
+    run_as_app "cd '$APP_DIR' && npx prisma db push"
+  fi
 
-  log "跳过演示数据（业务数据由爬虫采集或页面录入）"
+  if [ "$CLEAN_DEPLOY" = "yes" ]; then
+    [[ "$BASELINE_PASSWORD" =~ ^[A-Za-z0-9_-]+$ ]] || \
+      die "BASELINE_PASSWORD 只能包含字母、数字、下划线、短横线"
+    log "写入最小基础账号（demo / manager / bidlead）"
+    run_as_app "cd '$APP_DIR' && BASELINE_PASSWORD='$BASELINE_PASSWORD' npx tsx --env-file=.env scripts/seed-baseline.ts"
+  else
+    log "跳过演示数据（业务数据由爬虫采集或页面录入）"
+  fi
 
   log "构建 Next.js"
   run_as_app "cd '$APP_DIR' && npm run build"
@@ -312,7 +415,8 @@ WantedBy=multi-user.target
 EOF
 
   systemctl daemon-reload
-  systemctl enable --now "$APP_NAME"
+  systemctl enable "$APP_NAME"
+  systemctl restart "$APP_NAME"
   log "应用服务已启动：$APP_NAME"
 }
 
@@ -369,7 +473,8 @@ WantedBy=multi-user.target
 EOF
 
   systemctl daemon-reload
-  systemctl enable --now "${APP_NAME}-ai-worker"
+  systemctl enable "${APP_NAME}-ai-worker"
+  systemctl restart "${APP_NAME}-ai-worker"
   log "AI worker 已启动"
 }
 

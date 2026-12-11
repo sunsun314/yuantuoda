@@ -22,8 +22,12 @@ export interface DocxQuoteRow {
 export interface DocxBidInput {
   sourceFile: string;
   startMarker: string;
+  projectName: string;
+  totalAmount: number;
+  amountChinese: string;
   company: {
     name: string;
+    creditCode: string | null;
     legalPerson: string | null;
     address: string | null;
     contactName: string | null;
@@ -246,6 +250,9 @@ export async function renderBidFromDocx(input: DocxBidInput): Promise<DocxBidRes
           month: "2-digit",
           day: "2-digit",
         }).format(input.generatedAt),
+        projectName: input.projectName,
+        totalAmount: input.totalAmount,
+        amountChinese: input.amountChinese,
         company: input.company,
         quote: input.quote,
         images: imagePaths,

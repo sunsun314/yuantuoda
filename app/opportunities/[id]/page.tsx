@@ -156,7 +156,7 @@ export default async function OpportunityDetailPage({
         />
       ) : null}
 
-      <div className="mt-4 grid grid-cols-2 gap-4">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="card px-5 py-4">
           <h2 className="text-[14px] font-semibold text-ink">采购要求</h2>
           <dl className="mt-2 divide-y divide-line">

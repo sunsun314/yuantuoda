@@ -605,7 +605,7 @@ export async function updateNotice(
 
       const nextFields = {
         ...baseParsed.fields,
-      } as Record<string, string | number | null | undefined>;
+      } as Record<string, string | number | boolean | null | undefined>;
       if (input.fields) {
         for (const [key, value] of Object.entries(input.fields)) {
           if (value === null || value === undefined) {

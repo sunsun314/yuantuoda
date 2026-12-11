@@ -30,6 +30,7 @@ tar $TAR_EXTRA \
   --exclude='./.DS_Store' \
   --exclude='._*' \
   --exclude='./bidops-full.tar.gz' \
+  --exclude='./bidops-deploy.tar.gz.sha256' \
   --exclude="./${OUT}" \
   -czf "$OUT" .
 
