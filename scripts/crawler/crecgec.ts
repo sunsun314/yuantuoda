@@ -198,32 +198,34 @@ async function applyNoticeFilters(
 }
 
 async function readNoticeRows(page: Page): Promise<ListRow[]> {
-  return page.locator("tr.project").evaluateAll((nodes) =>
-    nodes
-      .map((node, index) => {
-        const cells = Array.from(node.querySelectorAll("td"));
-        return {
-          index,
-          title: (node.querySelector("a")?.textContent ?? "")
-            .replace(/\s+/g, " ")
-            .trim(),
-          purchaser: (cells[1]?.textContent ?? "")
-            .replace(/\s+/g, " ")
-            .trim(),
-          purchaseType: (cells[2]?.textContent ?? "")
-            .replace(/\s+/g, " ")
-            .trim(),
-          publishDate: (cells[3]?.textContent ?? "")
-            .replace(/\s+/g, " ")
-            .trim(),
-        };
-      })
-      .filter(
-        (row) =>
-          row.title.length >= 8 &&
-          row.purchaseType.includes(FILTER_PURCHASE_TYPE) &&
-          !/补遗|中标|结果|终止/.test(row.title),
-      ),
+  return page.locator("tr.project").evaluateAll(
+    (nodes, purchaseType) =>
+      nodes
+        .map((node, index) => {
+          const cells = Array.from(node.querySelectorAll("td"));
+          return {
+            index,
+            title: (node.querySelector("a")?.textContent ?? "")
+              .replace(/\s+/g, " ")
+              .trim(),
+            purchaser: (cells[1]?.textContent ?? "")
+              .replace(/\s+/g, " ")
+              .trim(),
+            purchaseType: (cells[2]?.textContent ?? "")
+              .replace(/\s+/g, " ")
+              .trim(),
+            publishDate: (cells[3]?.textContent ?? "")
+              .replace(/\s+/g, " ")
+              .trim(),
+          };
+        })
+        .filter(
+          (row) =>
+            row.title.length >= 8 &&
+            row.purchaseType.includes(purchaseType) &&
+            !/补遗|中标|结果|终止/.test(row.title),
+        ),
+    FILTER_PURCHASE_TYPE,
   );
 }
 
