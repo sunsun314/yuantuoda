@@ -361,8 +361,8 @@ write_env() {
 }
 
 install_and_build() {
-  log "安装依赖"
-  run_as_app "cd '$APP_DIR' && npm ci"
+  log "安装依赖（包含构建、Prisma、tsx 等开发依赖）"
+  run_as_app "cd '$APP_DIR' && NODE_ENV=development npm ci --include=dev"
 
   log "生成 Prisma Client"
   run_as_app "cd '$APP_DIR' && npx prisma generate"

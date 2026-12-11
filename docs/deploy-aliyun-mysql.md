@@ -49,13 +49,22 @@ sudo MYSQL_MODE=existing MYSQL_ROOT_PASSWORD='root密码' bash scripts/deploy-al
 scp bidops-deploy.tar.gz bidops-deploy.tar.gz.sha256 root@服务器IP:/opt/
 ```
 
-服务器上解压出部署脚本并执行：
+服务器上先校验，再解压出部署脚本并执行：
 
 ```bash
 ssh root@服务器IP
+cd /opt
+sha256sum -c bidops-deploy.tar.gz.sha256
 mkdir -p /opt/bidops-deploy
 tar -xzf /opt/bidops-deploy.tar.gz -C /opt/bidops-deploy
 sudo bash /opt/bidops-deploy/scripts/deploy-aliyun-clean.sh /opt/bidops-deploy.tar.gz
+```
+
+如果旧 systemd 服务名不是 `bidops`：
+
+```bash
+sudo APP_NAME=旧服务名 \
+  bash /opt/bidops-deploy/scripts/deploy-aliyun-clean.sh /opt/bidops-deploy.tar.gz
 ```
 
 默认行为：
