@@ -8,36 +8,31 @@ import {
   remainingLabel,
   remainingToneClass,
 } from "@/components/format";
-import {
-  CLASSIFICATION_LABELS,
-  PARSE_FIELD_LABELS,
-} from "@/lib/notice-display";
+import { CLASSIFICATION_LABELS } from "@/lib/notice-display";
 import type { Classification, NoticeDetail } from "@/components/app-types";
-import { Money } from "@/components/money";
 import { NoticeAiStatusBadges } from "@/components/notice-ai-status";
 import { NoticeCaseAction } from "@/components/notice-case-action";
+import { NoticeVoidAction } from "@/components/notice-void-action";
 import { NoticeEditAction } from "@/components/notice-edit-dialog";
 import { NoticeLogButton } from "@/components/notice-log-timeline";
+import { NoticeParsedFieldsEditor } from "@/components/notice-parsed-fields";
 import { NoticeReclassifyAction } from "@/components/notice-reclassify-action";
 import { NoticeRescreenAction } from "@/components/notice-rescreen-action";
+import { OpportunityMaterialTable } from "@/components/opportunity-material-table";
 import { PageHeader } from "@/components/page-header";
-import { StatusTag } from "@/components/status-tag";
 import { SummaryGrid } from "@/components/summary-grid";
-import { Tooltip } from "@/components/tooltip";
 import { toNoticeDetail } from "@/components/view-adapters";
 import { getNotice } from "@/lib/actions/notice";
+import {
+  ensureOpportunityMaterialTable,
+  getOpportunityMaterialExtraction,
+} from "@/lib/actions/material-table";
 
 const CLASSIFICATION_CLASS: Record<Classification, string> = {
   SIMPLE: "bg-status-ok/10 text-status-ok",
   COMPLEX: "bg-status-warn/10 text-status-warn",
   UNKNOWN: "bg-ink-faint/10 text-ink-muted",
 };
-
-function confidenceBarClass(confidence: number): string {
-  if (confidence >= 0.8) return "bg-status-ok";
-  if (confidence >= 0.6) return "bg-status-warn";
-  return "bg-status-danger";
-}
 
 function fileSizeLabel(size: number): string {
   if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
@@ -61,17 +56,6 @@ function caLabel(notice: NoticeDetail): string {
   return "未识别";
 }
 
-function parsedFieldValue(key: string, value: string | null | undefined): string | null {
-  if (value === null || value === undefined || value === "") return null;
-  if (key === "depositAmount") {
-    const amount = Number(value);
-    return Number.isFinite(amount)
-      ? `${amount.toLocaleString("zh-CN")} 元`
-      : value;
-  }
-  return value;
-}
-
 export default async function NoticeDetailPage({
   params,
 }: {
@@ -80,6 +64,24 @@ export default async function NoticeDetailPage({
   const { id } = await params;
   const result = await getNotice({ id });
   const notice = result.ok ? toNoticeDetail(result.data) : null;
+  const materialResult = result.ok
+    ? await ensureOpportunityMaterialTable({ opportunityId: id })
+    : null;
+  const materialTable = materialResult?.ok ? materialResult.data : null;
+  const extractionResult = result.ok
+    ? await getOpportunityMaterialExtraction({ opportunityId: id })
+    : null;
+  const extractedTables = extractionResult?.ok
+    ? extractionResult.data?.tables ?? []
+    : [];
+  // 选中表可能刚完成预分组，合并进列表，避免 extraction 缓存滞后
+  const materialTables =
+    materialTable &&
+    !extractedTables.some((table) => table.id === materialTable.id)
+      ? [materialTable, ...extractedTables]
+      : extractedTables.map((table) =>
+          materialTable && table.id === materialTable.id ? materialTable : table,
+        );
 
   if (!notice) {
     return (
@@ -108,7 +110,6 @@ export default async function NoticeDetailPage({
       ? `/preview/${tenderFile.path.slice("/files/".length)}`
       : tenderFile.path
     : null;
-  const confidencePct = Math.round(parsed.confidence * 100);
 
   return (
     <>
@@ -134,11 +135,17 @@ export default async function NoticeDetailPage({
             <NoticeReclassifyAction noticeId={notice.id} />
             <NoticeRescreenAction noticeId={notice.id} />
             <NoticeEditAction notice={notice} />
+            {notice.stage !== "ABANDONED" &&
+            notice.stage !== "FAILED" &&
+            !notice.opportunityId ? (
+              <NoticeVoidAction noticeId={notice.id} />
+            ) : null}
             <NoticeCaseAction
               noticeId={notice.id}
               classification={notice.classification}
               opportunityId={notice.opportunityId || undefined}
               noticeStatus={notice.noticeStatus}
+              stage={notice.stage}
             />
           </>
         }
@@ -148,7 +155,6 @@ export default async function NoticeDetailPage({
         <span>AI 状态</span>
         <NoticeAiStatusBadges
           classification={notice.classification}
-          confidence={notice.confidence}
           hasFiles={notice.hasFiles}
           aiScreening={notice.aiScreening}
         />
@@ -157,10 +163,6 @@ export default async function NoticeDetailPage({
       <SummaryGrid
         items={[
           { label: "采购人", value: notice.purchaser },
-          {
-            label: "预算金额",
-            value: <Money value={notice.budgetAmount} className="text-[14px] font-medium" />,
-          },
           {
             label: "投标截止",
             value: (
@@ -190,12 +192,6 @@ export default async function NoticeDetailPage({
             ) : (
               "—"
             ),
-          },
-          { label: "代理机构", value: notice.agency },
-          { label: "品目", value: notice.category },
-          {
-            label: "商机阶段",
-            value: <StatusTag kind="stage" value={notice.stage} />,
           },
         ]}
       />
@@ -257,11 +253,8 @@ export default async function NoticeDetailPage({
         </section>
 
         <section className="card self-start overflow-hidden">
-          <div className="flex h-12 items-center justify-between border-b border-line px-4">
+          <div className="flex h-12 items-center border-b border-line px-4">
             <h2 className="text-[14px] font-semibold text-ink">AI 解析结果</h2>
-            <span className="text-[12px] text-ink-muted">
-              置信度 <span className="font-medium tabular-nums text-ink">{confidencePct}%</span>
-            </span>
           </div>
 
           <div className="space-y-4 p-4">
@@ -322,114 +315,43 @@ export default async function NoticeDetailPage({
               ) : null}
             </div>
 
-            <div>
-              <div className="flex items-center justify-between text-[11px] text-ink-faint">
-                <span>解析置信度</span>
-                <span className="tabular-nums">{confidencePct}%</span>
-              </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface">
-                <div
-                  className={cn("h-full rounded-full", confidenceBarClass(parsed.confidence))}
-                  style={{ width: `${confidencePct}%` }}
-                />
-              </div>
-            </div>
-
-            {parsed.missing.length > 0 ? (
-              <div className="rounded-md border border-status-danger/20 bg-status-danger/5 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-medium text-status-danger">
-                    缺失项 · {parsed.missing.length} 项
-                  </span>
-                  <span className="text-[11px] text-status-danger/80">立项前需补充</span>
-                </div>
-                <ul className="mt-1.5 space-y-1">
-                  {parsed.missing.map((item) => (
-                    <li key={item} className="flex items-center gap-1.5 text-[12px] text-status-danger">
-                      <span className="h-1 w-1 rounded-full bg-status-danger" />
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <div className="rounded-md border border-status-ok/20 bg-status-ok/5 px-3 py-2 text-[12px] text-status-ok">
-                关键字段已识别完整，可直接立项并询价
-              </div>
-            )}
-
-            <div className="overflow-hidden rounded-md border border-line">
-              <div className="flex h-8 items-center justify-between bg-surface/70 px-3 text-[11px] text-ink-muted">
-                <span>字段</span>
-                <span>解析值与原文对照</span>
-              </div>
-              <div className="divide-y divide-line">
-                {PARSE_FIELD_LABELS.map((field) => {
-                  const value = parsed.fields[field.key];
-                  const displayValue = parsedFieldValue(field.key, value);
-                  const missing = parsed.missing.includes(field.label);
-                  const excerpt = parsed.fieldSources?.[field.key];
-
-                  return (
-                    <div key={field.key} className="px-3 py-2">
-                      <div className="flex items-start gap-2">
-                        <span className="w-[68px] shrink-0 text-[12px] leading-5 text-ink-muted">
-                          {field.label}
-                        </span>
-                        <span
-                          className={cn(
-                            "min-w-0 flex-1 text-[13px] leading-5",
-                            missing
-                              ? "text-status-danger"
-                              : displayValue
-                                ? "text-ink"
-                                : "text-ink-faint",
-                          )}
-                        >
-                          {missing ? "缺失，需人工补充" : (displayValue ?? "—")}
-                        </span>
-                      </div>
-                      {excerpt ? (
-                        <p
-                          className="mt-0.5 truncate pl-[76px] text-[11px] leading-4 text-ink-faint"
-                          title={excerpt}
-                        >
-                          {excerpt}
-                        </p>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between border-t border-line pt-3">
-              <span className="text-[11px] leading-4 text-ink-faint">
-                {formatDateTime(notice.parsedAt)} · {notice.parseModel}
-              </span>
-              <Tooltip content="正式版支持">
-                <button
-                  type="button"
-                  disabled
-                  className="h-8 cursor-not-allowed rounded-md border border-line px-3 text-[12px] text-ink-faint"
-                >
-                  确认字段
-                </button>
-              </Tooltip>
-            </div>
+            <NoticeParsedFieldsEditor
+              noticeId={notice.id}
+              fields={parsed.fields}
+              missing={parsed.missing}
+              fieldSources={parsed.fieldSources}
+              parsedAt={notice.parsedAt}
+              parseModel={notice.parseModel}
+            />
           </div>
         </section>
       </div>
 
-      <section className="card mt-4 overflow-hidden">
-        <div className="flex h-12 items-center justify-between border-b border-line px-4">
-          <h2 className="text-[14px] font-semibold text-ink">公告原文（节选）</h2>
-          <span className="text-[11px] text-ink-faint">用于字段抽检 · 不是完整文件</span>
-        </div>
-        <pre className="max-h-[320px] overflow-auto whitespace-pre-wrap px-5 py-4 text-[12px] leading-6 text-ink-muted">
-          {notice.rawText}
-        </pre>
-      </section>
+      {materialTables.length > 0 ? (
+        <OpportunityMaterialTable
+          opportunityId={notice.id}
+          tables={materialTables}
+          selectedId={materialTable?.id ?? materialTables[0]?.id ?? null}
+        />
+      ) : (
+        <section className="card mt-4 overflow-hidden">
+          <div className="flex h-12 items-center justify-between border-b border-line px-4">
+            <div className="flex items-center gap-2">
+              <h2 className="text-[14px] font-semibold text-ink">物料明细</h2>
+              <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-medium text-brand">
+                附件解析
+              </span>
+            </div>
+            <span className="text-[11px] text-ink-faint">只读展示</span>
+          </div>
+          <div className="px-4 py-8">
+            <EmptyState
+              title="暂无物料明细"
+              description="当前标讯附件中尚未解析出可用的物料或报价表。"
+            />
+          </div>
+        </section>
+      )}
     </>
   );
 }

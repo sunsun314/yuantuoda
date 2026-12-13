@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/button";
 import { formatDateTime } from "@/components/format";
+import { LogFieldDiff } from "@/components/log-field-diff";
 import type { OperationLogItem } from "@/components/app-types";
 import { toLogItem } from "@/components/view-adapters";
 import { listLogs } from "@/lib/actions/log";
@@ -135,6 +136,8 @@ export function NoticeLogButton({
                       </div>
                       {log.action === "notice.update_ai_status" ? (
                         <AiStatusDiff log={log} />
+                      ) : log.action === "notice.update" ? (
+                        <LogFieldDiff log={log} />
                       ) : null}
                     </div>
                   ))}

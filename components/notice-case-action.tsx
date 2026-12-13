@@ -14,15 +14,25 @@ export function NoticeCaseAction({
   classification,
   opportunityId,
   noticeStatus,
+  stage,
 }: {
   noticeId: string;
   classification?: string | null;
   opportunityId?: string;
   noticeStatus?: string;
+  stage?: string;
 }) {
   const router = useRouter();
   const { show } = useToast();
   const [pending, startTransition] = useTransition();
+
+  if (stage === "ABANDONED" || stage === "FAILED") {
+    return (
+      <Tooltip content="该标讯已作废，不能立项">
+        <Button disabled>已作废</Button>
+      </Tooltip>
+    );
+  }
 
   if (opportunityId) {
     return (

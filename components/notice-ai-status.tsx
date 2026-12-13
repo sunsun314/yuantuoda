@@ -20,14 +20,12 @@ export type NoticeAiStatusFieldKey =
 
 /**
  * AI 标讯的三个状态：
- * - AI 筛选：分类不是未知且置信度 >= 0.7 视为通过；
+ * - AI 筛选：优先用筛选结论，没有时按分类是否未知；
  * - AI 分类：取解析结果；
- * - 数据完备：有附件且置信度 >= 0.7。
- * 数据来源后续可替换为真实筛选/完备度结果。
+ * - 数据完备：是否附带招标文件。
  */
 export function getNoticeAiStatus(
   classification?: Classification | null,
-  confidence?: number | null,
   hasFiles?: boolean,
   aiScreening?: "PASSED" | "FAILED",
 ) {
@@ -35,8 +33,8 @@ export function getNoticeAiStatus(
   const meta = CLASSIFICATION_META[cls];
   const passed = aiScreening
     ? aiScreening === "PASSED"
-    : cls !== "UNKNOWN" && (confidence ?? 0) >= 0.7;
-  const complete = Boolean(hasFiles) && (confidence ?? 0) >= 0.7;
+    : cls !== "UNKNOWN";
+  const complete = Boolean(hasFiles);
 
   return {
     screening: {
@@ -61,19 +59,16 @@ export function getNoticeAiStatus(
 export function NoticeAiStatusField({
   field,
   classification,
-  confidence,
   hasFiles,
   aiScreening,
 }: {
   field: NoticeAiStatusFieldKey;
   classification?: Classification | null;
-  confidence?: number | null;
   hasFiles?: boolean;
   aiScreening?: "PASSED" | "FAILED";
 }) {
   const status = getNoticeAiStatus(
     classification,
-    confidence,
     hasFiles,
     aiScreening,
   );
@@ -84,18 +79,15 @@ export function NoticeAiStatusField({
 /** 详情页用：三个状态平铺成一行。 */
 export function NoticeAiStatusBadges({
   classification,
-  confidence,
   hasFiles,
   aiScreening,
 }: {
   classification?: Classification | null;
-  confidence?: number | null;
   hasFiles?: boolean;
   aiScreening?: "PASSED" | "FAILED";
 }) {
   const status = getNoticeAiStatus(
     classification,
-    confidence,
     hasFiles,
     aiScreening,
   );

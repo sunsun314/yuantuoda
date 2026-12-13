@@ -2,7 +2,17 @@
  * 招标附件表格：读取与类型归一化（纯函数，服务端/客户端都可引用）。
  */
 import { parseJson } from "./json";
-import type { MaterialExtraction, MaterialTable } from "./types";
+import { normalizeMaterialGroups } from "./material-groups";
+import type {
+  MaterialExtraction,
+  MaterialGroupsSource,
+  MaterialTable,
+} from "./types";
+
+function readGroupsSource(value: unknown): MaterialGroupsSource | null {
+  if (value === "AI" || value === "RULE" || value === "USER") return value;
+  return null;
+}
 
 export function readMaterialTable(
   raw: string | null | undefined,
@@ -16,6 +26,10 @@ export function readMaterialTable(
   ) {
     return null;
   }
+  const rows = value.rows.map((row) =>
+    Array.isArray(row) ? row.map((item) => String(item ?? "")) : [],
+  );
+  const groups = normalizeMaterialGroups(value.groups, rows.length);
   return {
     id:
       typeof value.id === "string"
@@ -28,9 +42,7 @@ export function readMaterialTable(
         : Number(value.page) || null,
     score: Number(value.score ?? 0) || 0,
     columns: value.columns.map((item) => String(item)),
-    rows: value.rows.map((row) =>
-      Array.isArray(row) ? row.map((item) => String(item ?? "")) : [],
-    ),
+    rows,
     summaryRow: Array.isArray(value.summaryRow)
       ? value.summaryRow.map((item) => String(item ?? ""))
       : null,
@@ -40,6 +52,12 @@ export function readMaterialTable(
       typeof value.extractedAt === "string"
         ? value.extractedAt
         : new Date().toISOString(),
+    groups: groups.length > 0 ? groups : undefined,
+    groupsSource: readGroupsSource(value.groupsSource),
+    groupsSavedAt:
+      typeof value.groupsSavedAt === "string" ? value.groupsSavedAt : null,
+    groupsModel:
+      typeof value.groupsModel === "string" ? value.groupsModel : null,
   };
 }
 

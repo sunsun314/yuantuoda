@@ -1,11 +1,10 @@
 import Link from "next/link";
-import { Button, buttonClass } from "@/components/button";
+import { buttonClass } from "@/components/button";
 import { cn } from "@/components/cn";
 import { formatDate, remainingLabel, remainingToneClass } from "@/components/format";
 import { getDashboardData } from "@/lib/dashboard";
 import { PageHeader } from "@/components/page-header";
 import { StatusTag } from "@/components/status-tag";
-import { Tooltip } from "@/components/tooltip";
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 
@@ -36,16 +35,9 @@ export default async function WorkbenchPage() {
           dueToday > 0 ? `，其中 ${dueToday} 项今天到期` : ""
         }`}
         actions={
-          <>
-            <Tooltip content="正式版支持">
-              <Button variant="secondary" disabled>
-                新建标讯
-              </Button>
-            </Tooltip>
-            <Link href="/notices" className={buttonClass()}>
-              查看标讯
-            </Link>
-          </>
+          <Link href="/notices" className={buttonClass()}>
+            查看标讯
+          </Link>
         }
       />
 

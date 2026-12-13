@@ -3,8 +3,9 @@
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "../db";
-import { pickId, shanghaiYmd } from "../convert";
+import { decimalToNumber, pickId, shanghaiYmd } from "../convert";
 import { stringifyJson } from "../json";
+import { CLASSIFICATION_LABELS, PARSE_FIELD_LABELS } from "../notice-display";
 import { nextDueFor } from "../flow";
 import { mapNoticeDetail, mapNoticeListItem, normalizeRequirements, readParsed } from "../mappers";
 import type {
@@ -101,6 +102,11 @@ export async function listNotices(
         parsedJson: { contains: `"aiScreening":"${screening}"` },
       });
     }
+
+    // 立项前作废会把阶段改为 ABANDONED，这些记录改到 AI成交反馈查看。
+    and.push({
+      stage: { notIn: ["ABANDONED", "FAILED"] },
+    });
 
     // AI 标讯只展示尚未立项的标讯；已立项记录继续在 AI执行 / AI成交反馈查看。
     // 注意：MySQL 中 NULL NOT LIKE 结果仍为 NULL，不能直接用 NOT (projectCode LIKE ...)，
@@ -390,6 +396,17 @@ export async function createCaseFromNotice(
 
       const parsed = readParsed(row.parsedJson);
       if (
+        (row.stage === "ABANDONED" || row.stage === "FAILED") &&
+        parsed?.notice?.status !== "PROJECT_CREATED" &&
+        !(row.projectCode && row.projectCode.startsWith("BID-"))
+      ) {
+        return {
+          ok: false,
+          code: "ALREADY_VOIDED",
+          error: "已作废的标讯不能立项",
+        };
+      }
+      if (
         parsed?.notice?.status === "PROJECT_CREATED" ||
         (row.projectCode && row.projectCode.startsWith("BID-"))
       ) {
@@ -525,6 +542,79 @@ export async function createCaseFromNotice(
 // ------------------------------------------------------------
 
 const CLASSIFICATION_VALUES: Classification[] = ["SIMPLE", "COMPLEX", "UNKNOWN"];
+
+const BASIC_FIELD_LABELS: Array<{ key: string; label: string }> = [
+  { key: "title", label: "标讯标题" },
+  { key: "projectCode", label: "项目编号" },
+  { key: "purchaser", label: "采购人" },
+  { key: "agency", label: "代理机构" },
+  { key: "regionCode", label: "项目地区" },
+  { key: "categoryCode", label: "品目" },
+  { key: "budgetAmount", label: "预算金额" },
+  { key: "publishAt", label: "发布时间" },
+  { key: "signupDeadline", label: "报名截止" },
+  { key: "bidDeadline", label: "投标截止" },
+  { key: "openAt", label: "开标时间" },
+  { key: "depositRequired", label: "需要保证金" },
+  { key: "caRequired", label: "需要 CA" },
+];
+
+function canonicalLogValue(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value).trim();
+}
+
+function displayLogValue(key: string, value: unknown): string {
+  if (value === null || value === undefined || canonicalLogValue(value) === "") {
+    return "（空）";
+  }
+  if (key === "classification") {
+    const label = CLASSIFICATION_LABELS[value as Classification];
+    return label ?? String(value);
+  }
+  if (
+    key === "completionAcceptanceMentioned" ||
+    key === "depositRequired" ||
+    key === "caRequired" ||
+    typeof value === "boolean"
+  ) {
+    const text = canonicalLogValue(value);
+    if (text === "true") return "是";
+    if (text === "false") return "否";
+  }
+  if (key === "budgetAmount" || key === "depositAmount") {
+    const amount = Number(value);
+    if (Number.isFinite(amount)) return `${amount.toLocaleString("zh-CN")} 元`;
+  }
+  if (Array.isArray(value)) return value.map((item) => String(item)).join("、") || "（空）";
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+
+function pushChange(
+  changes: Array<{ label: string; before: string; after: string }>,
+  label: string,
+  key: string,
+  before: unknown,
+  after: unknown,
+) {
+  if (canonicalLogValue(before) === canonicalLogValue(after)) return;
+  changes.push({
+    label,
+    before: displayLogValue(key, before),
+    after: displayLogValue(key, after),
+  });
+}
 
 /**
  * updateNotice({ id, ... })
@@ -690,37 +780,142 @@ export async function updateNotice(
 
       await tx.opportunity.update({ where: { id }, data });
 
-      await writeLog(
-        {
-          userId: actor.id,
-          userName: actor.name,
-          action: "notice.update",
-          bizType: "OPPORTUNITY",
-          bizId: row.id,
-          summary: "人工修正标讯信息",
-          before: {
-            title: row.title,
-            budgetAmount: row.budgetAmount,
-            bidDeadline: row.bidDeadline?.toISOString() ?? null,
-            parsed: beforeParsed?.fields ?? null,
-            requirements: beforeParsed?.requirements ?? null,
-          },
-          after: {
-            title: data.title ?? row.title,
-            budgetAmount:
-              input.budgetAmount !== undefined
-                ? input.budgetAmount
-                : row.budgetAmount,
-            bidDeadline:
-              parsedDates.bidDeadline !== undefined
-                ? parsedDates.bidDeadline?.toISOString() ?? null
-                : row.bidDeadline?.toISOString() ?? null,
-            parsed: nextParsed.fields,
-            requirements: nextParsed.requirements ?? null,
-          },
-        },
-        tx,
+      const beforeBasic: Record<string, unknown> = {
+        title: row.title,
+        projectCode: row.projectCode,
+        purchaser: row.purchaser,
+        agency: row.agency,
+        regionCode: row.regionCode,
+        categoryCode: row.categoryCode,
+        budgetAmount: decimalToNumber(row.budgetAmount),
+        publishAt: row.publishAt?.toISOString() ?? null,
+        signupDeadline: row.signupDeadline?.toISOString() ?? null,
+        bidDeadline: row.bidDeadline?.toISOString() ?? null,
+        openAt: row.openAt?.toISOString() ?? null,
+        depositRequired: row.depositRequired,
+        caRequired: row.caRequired,
+      };
+      const afterBasic: Record<string, unknown> = {
+        ...beforeBasic,
+        title: input.title !== undefined ? input.title.trim() : row.title,
+        projectCode:
+          input.projectCode !== undefined
+            ? input.projectCode?.trim() || null
+            : row.projectCode,
+        purchaser:
+          input.purchaser !== undefined
+            ? input.purchaser?.trim() || null
+            : row.purchaser,
+        agency:
+          input.agency !== undefined ? input.agency?.trim() || null : row.agency,
+        regionCode:
+          input.regionCode !== undefined
+            ? input.regionCode?.trim() || null
+            : row.regionCode,
+        categoryCode:
+          input.categoryCode !== undefined
+            ? input.categoryCode?.trim() || null
+            : row.categoryCode,
+        budgetAmount:
+          input.budgetAmount !== undefined
+            ? input.budgetAmount
+            : decimalToNumber(row.budgetAmount),
+        publishAt:
+          parsedDates.publishAt !== undefined
+            ? parsedDates.publishAt?.toISOString() ?? null
+            : row.publishAt?.toISOString() ?? null,
+        signupDeadline:
+          parsedDates.signupDeadline !== undefined
+            ? parsedDates.signupDeadline?.toISOString() ?? null
+            : row.signupDeadline?.toISOString() ?? null,
+        bidDeadline:
+          parsedDates.bidDeadline !== undefined
+            ? parsedDates.bidDeadline?.toISOString() ?? null
+            : row.bidDeadline?.toISOString() ?? null,
+        openAt:
+          parsedDates.openAt !== undefined
+            ? parsedDates.openAt?.toISOString() ?? null
+            : row.openAt?.toISOString() ?? null,
+        depositRequired:
+          input.depositRequired !== undefined
+            ? input.depositRequired
+            : row.depositRequired,
+        caRequired:
+          input.caRequired !== undefined ? input.caRequired : row.caRequired,
+      };
+
+      const changes: Array<{ label: string; before: string; after: string }> = [];
+      for (const field of BASIC_FIELD_LABELS) {
+        pushChange(
+          changes,
+          field.label,
+          field.key,
+          beforeBasic[field.key],
+          afterBasic[field.key],
+        );
+      }
+      pushChange(
+        changes,
+        "分类判定",
+        "classification",
+        baseParsed.classification,
+        nextParsed.classification,
       );
+      pushChange(
+        changes,
+        "分类理由",
+        "classificationReason",
+        baseParsed.classificationReason ?? "",
+        nextParsed.classificationReason ?? "",
+      );
+      for (const field of PARSE_FIELD_LABELS) {
+        const beforeFields = (baseParsed.fields ?? {}) as Record<string, unknown>;
+        const afterFields = nextFields;
+        const beforeValue =
+          field.key === "batch"
+            ? (beforeFields.batch ?? beforeFields.shippingBatch)
+            : beforeFields[field.key];
+        const afterValue =
+          field.key === "batch"
+            ? (afterFields.batch ?? afterFields.shippingBatch)
+            : afterFields[field.key];
+        pushChange(changes, field.label, field.key, beforeValue, afterValue);
+      }
+      pushChange(
+        changes,
+        "缺失项",
+        "missing",
+        [...(baseParsed.missing ?? [])].sort(),
+        [...(nextParsed.missing ?? [])].sort(),
+      );
+      pushChange(
+        changes,
+        "需求行",
+        "requirements",
+        baseParsed.requirements ?? [],
+        nextParsed.requirements ?? [],
+      );
+
+      if (changes.length > 0) {
+        const labels = changes.map((item) => item.label);
+        const summary =
+          labels.length <= 4
+            ? `人工修正标讯：${labels.join("、")}`
+            : `人工修正标讯 ${labels.length} 项：${labels.slice(0, 3).join("、")}等`;
+        await writeLog(
+          {
+            userId: actor.id,
+            userName: actor.name,
+            action: "notice.update",
+            bizType: "OPPORTUNITY",
+            bizId: row.id,
+            summary,
+            before: Object.fromEntries(changes.map((item) => [item.label, item.before])),
+            after: Object.fromEntries(changes.map((item) => [item.label, item.after])),
+          },
+          tx,
+        );
+      }
 
       return { ok: true, data: { id: row.id.toString() } };
     });

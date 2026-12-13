@@ -22,13 +22,13 @@ function buildSkillZip(name: string, version: string): Buffer {
   return zip.toBuffer();
 }
 
-test("技能管理：上传解析 → 设为当前 → 恢复默认", async ({ page }) => {
+test("技能规则管理：上传解析 → 设为当前 → 恢复默认", async ({ page }) => {
   const name = `自动化测试报价技能-${Date.now()}`;
   const version = "9.9.9";
 
   page.on("dialog", (dialog) => dialog.accept());
   await login(page, "manager");
-  await page.getByRole("link", { name: "技能管理" }).click();
+  await page.getByRole("link", { name: "技能规则管理" }).click();
   await expect(page.getByText("招标内容识别划分Skill管理")).toBeVisible();
 
   await page.getByRole("link", { name: /报价推荐Skill管理/ }).click();
@@ -63,9 +63,9 @@ test("技能管理：上传解析 → 设为当前 → 恢复默认", async ({ p
   await expect(page.getByRole("button", { name: "当前已是默认" })).toBeVisible();
 });
 
-test("业务员看不到技能管理", async ({ page }) => {
+test("业务员看不到技能规则管理", async ({ page }) => {
   await login(page, "demo");
-  await expect(page.getByRole("link", { name: "技能管理" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "技能规则管理" })).toHaveCount(0);
 
   await page.goto("/skills");
   await expect(page.getByText("没有访问权限")).toBeVisible();

@@ -63,18 +63,10 @@ function ruleFallback(
       confidence: 0.6,
     };
   }
-  const confidence = parsed.confidence ?? 0;
-  if (confidence < 0.7) {
-    return {
-      status: "FAILED",
-      reason: `解析置信度 ${confidence.toFixed(2)} 低于 0.70${suffix}`,
-      confidence: 0.7,
-    };
-  }
   return {
     status: "PASSED",
-    reason: `分类明确且置信度 ${confidence.toFixed(2)} 达标${suffix}`,
-    confidence,
+    reason: `分类明确${suffix}`,
+    confidence: 0.8,
   };
 }
 

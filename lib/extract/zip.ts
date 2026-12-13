@@ -2,6 +2,7 @@
  * ZIP 链路：安全解压后按内嵌文件类型路由到 DOC/DOCX 或 PDF 链路。
  *
  * 限制：最多 100 个文件、解压后 100MB、只处理一层 ZIP。
+ * 文件名：兼容未标记 UTF-8 的 GBK 条目（见 zip-name.ts）。
  */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -12,6 +13,7 @@ import AdmZip from "adm-zip";
 import { extractDocxPath } from "./docx";
 import { extractPdfPath } from "./pdf";
 import type { RawFile } from "./types";
+import { decodeZipEntryName } from "./zip-name";
 
 const MAX_ENTRIES = 100;
 const MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
@@ -21,6 +23,22 @@ function safeName(value: string): string {
     .basename(value.replace(/\\/g, "/"))
     .replace(/[^\w.\-()\u4e00-\u9fa5]+/g, "_")
     .slice(0, 120);
+}
+
+function entryDisplayName(entry: AdmZip.IZipEntry): string {
+  const raw = Buffer.isBuffer(entry.rawEntryName)
+    ? entry.rawEntryName
+    : Buffer.from(String(entry.rawEntryName ?? entry.entryName));
+  const meta = entry as AdmZip.IZipEntry & {
+    efs?: boolean;
+    header?: { flags_efs?: boolean; flags?: number };
+  };
+  const utf8Flag = Boolean(
+    meta.efs ||
+      meta.header?.flags_efs ||
+      ((meta.header?.flags ?? 0) & 0x800) !== 0,
+  );
+  return decodeZipEntryName(raw, utf8Flag);
 }
 
 export async function extractZipPath(
@@ -50,14 +68,15 @@ export async function extractZipPath(
     const usedNames = new Set<string>();
     for (const entry of entries) {
       if (entry.isDirectory) continue;
-      const extension = path.extname(entry.entryName).toLowerCase();
+      const entryName = entryDisplayName(entry);
+      const extension = path.extname(entryName).toLowerCase();
       if (![".doc", ".docx", ".pdf"].includes(extension)) continue;
 
       const data = entry.getData();
       totalBytes += data.length;
       if (totalBytes > MAX_UNCOMPRESSED_BYTES) {
         results.push({
-          name: `${name}/${entry.entryName}`,
+          name: `${name}/${entryName}`,
           type: "zip",
           pages: 0,
           text: "",
@@ -68,7 +87,7 @@ export async function extractZipPath(
         break;
       }
 
-      const base = safeName(entry.entryName) || `file${results.length + 1}${extension}`;
+      const base = safeName(entryName) || `file${results.length + 1}${extension}`;
       let target = path.join(tempDir, base);
       let counter = 1;
       while (usedNames.has(target)) {
@@ -83,7 +102,7 @@ export async function extractZipPath(
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, data);
 
-      const innerName = `${name}/${entry.entryName}`;
+      const innerName = `${name}/${entryName}`;
       try {
         if (extension === ".pdf") {
           results.push(await extractPdfPath(target, innerName));

@@ -4,8 +4,11 @@ import { BidDocumentSpecPanel } from "@/components/bid-document-spec-panel";
 import { buttonClass } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
 import { formatDateTime } from "@/components/format";
-import { Money } from "@/components/money";
-import { PARSE_FIELD_LABELS } from "@/lib/notice-display";
+import {
+  PARSE_FIELD_LABELS,
+  formatParsedFieldValue,
+  readParsedField,
+} from "@/lib/notice-display";
 import { SummaryGrid } from "@/components/summary-grid";
 import { getNotice } from "@/lib/actions/notice";
 import { toNoticeDetail } from "@/components/view-adapters";
@@ -53,8 +56,8 @@ export default async function OpportunityOriginalPage({
   const parsedFields = notice.parsedJson?.fields ?? {};
   const fieldRows = PARSE_FIELD_LABELS.map((field) => ({
     label: field.label,
-    value: parsedFields[field.key],
-  })).filter((item) => item.value && String(item.value).trim());
+    value: formatParsedFieldValue(field.key, readParsedField(parsedFields, field.key)),
+  })).filter((item) => item.value);
 
   return (
     <>
@@ -86,14 +89,11 @@ export default async function OpportunityOriginalPage({
           { label: "业务编号", value: notice.externalId || "—" },
           { label: "项目编号", value: notice.projectCode || "—" },
           { label: "采购人", value: notice.purchaser || "—" },
-          { label: "代理机构", value: notice.agency || "—" },
-          { label: "预算金额", value: <Money value={notice.budgetAmount} /> },
           { label: "发布时间", value: formatDateTime(notice.publishAt) },
           { label: "报名截止", value: notice.signupDeadline ? formatDateTime(notice.signupDeadline) : "—" },
           { label: "投标截止", value: notice.bidDeadline ? formatDateTime(notice.bidDeadline) : "—" },
           { label: "开标时间", value: notice.openAt ? formatDateTime(notice.openAt) : "—" },
           { label: "项目地区", value: notice.region || "—" },
-          { label: "采购品类", value: notice.category || "—" },
         ]}
       />
 

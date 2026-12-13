@@ -7,7 +7,7 @@ import { formatDateTime } from "@/components/format";
 import type { OperationLogItem } from "@/components/app-types";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
-import { Tooltip } from "@/components/tooltip";
+import { LogFieldDiff, hasScalarFieldDiff } from "@/components/log-field-diff";
 import { toLogItem } from "@/components/view-adapters";
 import { listLogs } from "@/lib/actions/log";
 
@@ -46,24 +46,31 @@ function Diff({ log }: { log: OperationLogItem }) {
       <summary className="cursor-pointer list-none text-[12px] text-brand hover:text-brand-dark">
         查看变更
       </summary>
-      <div className="mt-2 grid max-w-[460px] gap-2">
-        {log.beforeJson ? (
-          <div>
-            <div className="mb-1 text-[11px] text-ink-faint">改前</div>
-            <pre className="max-h-[160px] overflow-auto whitespace-pre-wrap rounded-md bg-surface p-2 text-[11px] leading-5 text-ink-muted">
-              {JSON.stringify(log.beforeJson, null, 2)}
-            </pre>
-          </div>
-        ) : null}
-        {log.afterJson ? (
-          <div>
-            <div className="mb-1 text-[11px] text-ink-faint">改后</div>
-            <pre className="max-h-[160px] overflow-auto whitespace-pre-wrap rounded-md bg-surface p-2 text-[11px] leading-5 text-ink-muted">
-              {JSON.stringify(log.afterJson, null, 2)}
-            </pre>
-          </div>
-        ) : null}
-      </div>
+      {hasScalarFieldDiff(log) ? (
+        <LogFieldDiff
+          log={log}
+          className="mt-2 space-y-1 rounded-md bg-surface px-2 py-2 text-[11px] leading-5 text-ink-muted"
+        />
+      ) : (
+        <div className="mt-2 grid max-w-[460px] gap-2">
+          {log.beforeJson ? (
+            <div>
+              <div className="mb-1 text-[11px] text-ink-faint">改前</div>
+              <pre className="max-h-[160px] overflow-auto whitespace-pre-wrap rounded-md bg-surface p-2 text-[11px] leading-5 text-ink-muted">
+                {JSON.stringify(log.beforeJson, null, 2)}
+              </pre>
+            </div>
+          ) : null}
+          {log.afterJson ? (
+            <div>
+              <div className="mb-1 text-[11px] text-ink-faint">改后</div>
+              <pre className="max-h-[160px] overflow-auto whitespace-pre-wrap rounded-md bg-surface p-2 text-[11px] leading-5 text-ink-muted">
+                {JSON.stringify(log.afterJson, null, 2)}
+              </pre>
+            </div>
+          ) : null}
+        </div>
+      )}
     </details>
   );
 }
@@ -155,13 +162,6 @@ export default async function LogsPage({
       <PageHeader
         title="操作日志"
         subtitle={`共 ${total} 条 · 只追加不修改 · 可按对象与关键词回查`}
-        actions={
-          <Tooltip content="正式版支持">
-            <Button variant="secondary" disabled>
-              导出日志
-            </Button>
-          </Tooltip>
-        }
       />
 
       <form method="get" action="/logs">

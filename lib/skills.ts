@@ -1,5 +1,5 @@
 /**
- * 技能管理：5 类 Skill 的类型配置与页面 DTO。
+ * 技能管理：Skill 类型配置与页面 DTO。
  * 纯前端/服务端共用，不依赖 Node 文件系统。
  */
 
@@ -24,6 +24,17 @@ export const SKILL_TYPES = [
       "按业务规则判断标讯是否通过 AI 筛选（通过 / 不通过），与招标识别分类分开维护。",
     defaultDescription:
       "系统内置规则：默认按分类、置信度与截止时间判断；可上传业务规则覆盖。",
+    defaultVersion: "1.0.0",
+  },
+  {
+    type: "MATERIAL_GROUP",
+    slug: "material-group",
+    label: "物料明细分组Skill管理",
+    shortLabel: "物料分组",
+    description:
+      "立项前对附件物料明细做 AI 预分组：按品类/用途拆组，便于后续按组询价；可上传公司自定义分组规则。",
+    defaultDescription:
+      "系统内置提示词：按名称/规格体现的品类拆组；简单清单可整表一组，复杂清单拆多组，失败时回落规则聚类。",
     defaultVersion: "1.0.0",
   },
   {

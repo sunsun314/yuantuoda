@@ -47,6 +47,8 @@ const ACTION_LABELS: Record<string, string> = {
   "quote.create_inquiry": "已发送询价",
   "quote.advice": "生成报价建议",
   "inquiry.checklist": "生成询价清单",
+  "material.groups_save": "保存物料分组",
+  "material.groups_ai": "AI 物料分组",
   "bid.submit": "完成投标",
   "crawler.config.update": "更新爬虫配置",
   "crawl.crecgec": "采集公告",

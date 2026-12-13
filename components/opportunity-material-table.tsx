@@ -1,9 +1,24 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 
+import { Button } from "@/components/button";
+import { cn } from "@/components/cn";
+import { readDemoUser } from "@/components/demo-user";
 import { formatDateTime } from "@/components/format";
-import type { MaterialTable } from "@/lib/types";
+import { useToast } from "@/components/toast";
+import {
+  regenerateMaterialGroups,
+  saveMaterialGroups,
+} from "@/lib/actions/material-table";
+import { formatMaterialSourceLabel } from "@/lib/material-source";
+import {
+  rowGroupMap,
+  summarizeMaterialGroups,
+  ungroupedRowIndexes,
+} from "@/lib/material-groups";
+import type { MaterialGroup, MaterialTable } from "@/lib/types";
 
 function cleanLabel(value: string): string {
   return value.replace(/\s+/g, "");
@@ -57,28 +72,314 @@ function summaryTextOf(table: MaterialTable): string {
   );
 }
 
+const GROUP_STYLES = [
+  { bar: "bg-sky-600", chip: "border-sky-600/25 bg-sky-600/10 text-sky-800" },
+  {
+    bar: "bg-emerald-600",
+    chip: "border-emerald-600/25 bg-emerald-600/10 text-emerald-800",
+  },
+  {
+    bar: "bg-amber-600",
+    chip: "border-amber-600/25 bg-amber-600/10 text-amber-900",
+  },
+  {
+    bar: "bg-rose-600",
+    chip: "border-rose-600/25 bg-rose-600/10 text-rose-800",
+  },
+  {
+    bar: "bg-cyan-700",
+    chip: "border-cyan-700/25 bg-cyan-700/10 text-cyan-900",
+  },
+  {
+    bar: "bg-orange-600",
+    chip: "border-orange-600/25 bg-orange-600/10 text-orange-900",
+  },
+] as const;
+
+function cloneGroups(groups: MaterialGroup[]): MaterialGroup[] {
+  return groups.map((group) => ({
+    ...group,
+    rowIndexes: [...group.rowIndexes],
+  }));
+}
+
+function groupsEqual(a: MaterialGroup[], b: MaterialGroup[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((group, index) => {
+    const other = b[index];
+    if (!other || group.name !== other.name || group.id !== other.id) {
+      return false;
+    }
+    if (group.rowIndexes.length !== other.rowIndexes.length) return false;
+    return group.rowIndexes.every(
+      (rowIndex, order) => rowIndex === other.rowIndexes[order],
+    );
+  });
+}
+
+function nextGroupId(groups: MaterialGroup[]): string {
+  let n = groups.length + 1;
+  const used = new Set(groups.map((group) => group.id));
+  while (used.has(`g${n}`)) n += 1;
+  return `g${n}`;
+}
+
+function sourceLabel(source: MaterialTable["groupsSource"]): string {
+  if (source === "AI") return "AI 预分组";
+  if (source === "USER") return "已人工调整";
+  if (source === "RULE") return "规则预分组";
+  return "待分组";
+}
+
 /**
- * 商机详情：只读展示附件解析出的物料/报价表。
- * - 多张表可切换；
- * - 大屏使用表格，小屏自动切换为逐条卡片，避免横向挤压。
+ * 标讯详情：附件解析物料表 + AI 预分组展示 / 手动调整保存。
  */
 export function OpportunityMaterialTable({
-  tables,
+  opportunityId,
+  tables: initialTables,
   selectedId,
 }: {
+  opportunityId: string;
   tables: MaterialTable[];
   selectedId?: string | null;
 }) {
+  const router = useRouter();
+  const { show } = useToast();
+  const [tables, setTables] = useState(initialTables);
   const [activeId, setActiveId] = useState(selectedId ?? tables[0]?.id ?? "");
+  const [editing, setEditing] = useState(false);
+  const [draftGroups, setDraftGroups] = useState<MaterialGroup[]>([]);
+  const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
+  const [targetGroupId, setTargetGroupId] = useState("");
+  const [newGroupName, setNewGroupName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+
+  useEffect(() => {
+    setTables(initialTables);
+  }, [initialTables]);
+
   const active = useMemo(
     () => tables.find((table) => table.id === activeId) ?? tables[0] ?? null,
     [tables, activeId],
   );
 
+  useEffect(() => {
+    if (editing || !active) return;
+    const next = active.groups ?? [];
+    setDraftGroups(cloneGroups(next));
+    setSelectedRows(new Set());
+    setTargetGroupId(next[0]?.id ?? "");
+    setNewGroupName("");
+  }, [editing, active]);
+
   if (!active) return null;
+
+  const savedGroups = active.groups ?? [];
+  const groups = editing ? draftGroups : savedGroups;
+  const groupMap = rowGroupMap(groups);
+  const ungrouped = ungroupedRowIndexes(active.rows.length, groups);
   const summaryText = summaryTextOf(active);
   const hasMultiple = tables.length > 1;
   const widths = columnWidths(active.columns);
+  const dirty = editing && !groupsEqual(draftGroups, savedGroups);
+  const confirmed = Boolean(active.groupsSavedAt);
+
+  const toggleRow = (rowIndex: number) => {
+    if (!editing) return;
+    setSelectedRows((current) => {
+      const next = new Set(current);
+      if (next.has(rowIndex)) next.delete(rowIndex);
+      else next.add(rowIndex);
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    if (!editing) return;
+    setSelectedRows((current) => {
+      if (current.size === active.rows.length) return new Set();
+      return new Set(active.rows.map((_, index) => index));
+    });
+  };
+
+  const moveSelectedToGroup = (groupId: string) => {
+    if (!groupId || selectedRows.size === 0) return;
+    const selected = [...selectedRows].sort((a, b) => a - b);
+    setDraftGroups((current) =>
+      current.map((group) => {
+        const without = group.rowIndexes.filter((index) => !selectedRows.has(index));
+        if (group.id !== groupId) return { ...group, rowIndexes: without };
+        return {
+          ...group,
+          rowIndexes: [...new Set([...without, ...selected])].sort(
+            (a, b) => a - b,
+          ),
+        };
+      }),
+    );
+    setSelectedRows(new Set());
+  };
+
+  const createGroupFromSelected = () => {
+    if (selectedRows.size === 0) return;
+    const name = newGroupName.trim() || `第 ${draftGroups.length + 1} 组`;
+    const id = nextGroupId(draftGroups);
+    const selected = [...selectedRows].sort((a, b) => a - b);
+    setDraftGroups((current) => [
+      ...current.map((group) => ({
+        ...group,
+        rowIndexes: group.rowIndexes.filter((index) => !selectedRows.has(index)),
+      })),
+      { id, name, rowIndexes: selected },
+    ]);
+    setSelectedRows(new Set());
+    setNewGroupName("");
+    setTargetGroupId(id);
+  };
+
+  const ungroupSelected = () => {
+    if (selectedRows.size === 0) return;
+    setDraftGroups((current) =>
+      current
+        .map((group) => ({
+          ...group,
+          rowIndexes: group.rowIndexes.filter((index) => !selectedRows.has(index)),
+        }))
+        .filter((group) => group.rowIndexes.length > 0),
+    );
+    setSelectedRows(new Set());
+  };
+
+  const renameGroup = (groupId: string, name: string) => {
+    setDraftGroups((current) =>
+      current.map((group) =>
+        group.id === groupId ? { ...group, name } : group,
+      ),
+    );
+  };
+
+  const removeEmptyGroups = () => {
+    setDraftGroups((current) =>
+      current.filter((group) => group.rowIndexes.length > 0),
+    );
+  };
+
+  const startEdit = () => {
+    setDraftGroups(cloneGroups(savedGroups));
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    setDraftGroups(cloneGroups(savedGroups));
+    setSelectedRows(new Set());
+    setEditing(false);
+  };
+
+  const handleSave = async () => {
+    if (!active) return;
+    const cleaned = draftGroups.filter((group) => group.rowIndexes.length > 0);
+    if (cleaned.length === 0) {
+      show("请至少保留一个分组", "error");
+      return;
+    }
+    if (ungroupedRowIndexes(active.rows.length, cleaned).length > 0) {
+      const ok = window.confirm(
+        `还有 ${ungroupedRowIndexes(active.rows.length, cleaned).length} 行未分组，确认仍保存？`,
+      );
+      if (!ok) return;
+    }
+    setSaving(true);
+    try {
+      const result = await saveMaterialGroups({
+        opportunityId,
+        tableId: active.id,
+        groups: cleaned,
+        actorId: readDemoUser()?.id,
+      });
+      if (!result.ok) {
+        show(result.error, "error");
+        return;
+      }
+      setTables((current) =>
+        current.map((table) =>
+          table.id === result.data.table.id ? result.data.table : table,
+        ),
+      );
+      setEditing(false);
+      show("物料分组已保存");
+      router.refresh();
+    } catch {
+      show("保存失败，请稍后重试", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirm = async () => {
+    if (!active) return;
+    setSaving(true);
+    try {
+      const result = await saveMaterialGroups({
+        opportunityId,
+        tableId: active.id,
+        groups: savedGroups,
+        actorId: readDemoUser()?.id,
+      });
+      if (!result.ok) {
+        show(result.error, "error");
+        return;
+      }
+      setTables((current) =>
+        current.map((table) =>
+          table.id === result.data.table.id ? result.data.table : table,
+        ),
+      );
+      show("已确认物料分组");
+      router.refresh();
+    } catch {
+      show("确认失败，请稍后重试", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRegenerate = async () => {
+    if (!active) return;
+    if (editing && dirty) {
+      const ok = window.confirm("重新 AI 分组会覆盖当前未保存的调整，是否继续？");
+      if (!ok) return;
+    } else if (!editing) {
+      const ok = window.confirm("将用 AI 重新生成分组（覆盖当前结果），是否继续？");
+      if (!ok) return;
+    }
+    setRegenerating(true);
+    try {
+      const result = await regenerateMaterialGroups({
+        opportunityId,
+        tableId: active.id,
+        actorId: readDemoUser()?.id,
+      });
+      if (!result.ok) {
+        show(result.error, "error");
+        return;
+      }
+      setTables((current) =>
+        current.map((table) =>
+          table.id === result.data.table.id ? result.data.table : table,
+        ),
+      );
+      setDraftGroups(cloneGroups(result.data.table.groups ?? []));
+      setSelectedRows(new Set());
+      setEditing(false);
+      show("已重新生成分组");
+      router.refresh();
+    } catch {
+      show("重新分组失败，请稍后重试", "error");
+    } finally {
+      setRegenerating(false);
+    }
+  };
 
   return (
     <section className="card mt-4 overflow-hidden">
@@ -89,11 +390,27 @@ export function OpportunityMaterialTable({
             <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-medium text-brand">
               附件解析
             </span>
+            <span className="rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] text-ink-muted">
+              {sourceLabel(active.groupsSource)}
+            </span>
+            {confirmed ? (
+              <span className="rounded border border-status-ok/20 bg-status-ok/10 px-1.5 py-0.5 text-[10px] text-status-ok">
+                已保存
+              </span>
+            ) : (
+              <span className="rounded border border-status-warn/20 bg-status-warn/10 px-1.5 py-0.5 text-[10px] text-status-warn">
+                待确认
+              </span>
+            )}
           </div>
           <p className="mt-1 break-all text-[11px] leading-5 text-ink-faint">
-            来源：{active.sourceFile}
+            来源：{formatMaterialSourceLabel(active.sourceFile)}
             {active.page ? ` · 第 ${active.page} 页` : ""} ·{" "}
             {formatDateTime(active.extractedAt)}
+            {active.groupsModel ? ` · ${active.groupsModel}` : ""}
+          </p>
+          <p className="mt-0.5 text-[11px] text-ink-muted">
+            AI 已预分组，可手动调整后保存，便于立项后按组询价。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -101,30 +418,173 @@ export function OpportunityMaterialTable({
             <select
               className="select h-8 w-full text-[12px] sm:w-[280px]"
               value={active.id}
+              disabled={editing}
               onChange={(event) => setActiveId(event.target.value)}
             >
               {tables.map((table, index) => (
                 <option key={table.id} value={table.id}>
-                  表 {index + 1} · {table.sourceFile}
+                  表 {index + 1} · {formatMaterialSourceLabel(table.sourceFile)}
                   {table.page ? ` · 第 ${table.page} 页` : ""}
                 </option>
               ))}
             </select>
           ) : null}
-          <span className="shrink-0 text-[11px] text-ink-faint">只读展示</span>
+          {!editing ? (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleRegenerate}
+                disabled={regenerating || saving}
+              >
+                {regenerating ? "分组中…" : "重新 AI 分组"}
+              </Button>
+              <Button variant="secondary" size="sm" onClick={startEdit}>
+                调整分组
+              </Button>
+              {!confirmed && savedGroups.length > 0 ? (
+                <Button size="sm" onClick={handleConfirm} disabled={saving}>
+                  {saving ? "保存中…" : "确认分组"}
+                </Button>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={cancelEdit}
+                disabled={saving}
+              >
+                取消
+              </Button>
+              <Button size="sm" onClick={handleSave} disabled={saving}>
+                {saving ? "保存中…" : "保存分组"}
+              </Button>
+            </>
+          )}
         </div>
       </div>
+
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface/40 px-4 py-2.5">
+        {groups.map((group, order) => {
+          const style = GROUP_STYLES[order % GROUP_STYLES.length];
+          return (
+            <div
+              key={group.id}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px]",
+                style.chip,
+              )}
+            >
+              <span className={cn("h-2 w-2 rounded-full", style.bar)} />
+              {editing ? (
+                <input
+                  className="input h-6 w-[7.5rem] border-0 bg-transparent px-0 text-[11px] shadow-none focus-visible:ring-0"
+                  value={group.name}
+                  onChange={(event) => renameGroup(group.id, event.target.value)}
+                  aria-label={`组名 ${group.id}`}
+                />
+              ) : (
+                <span className="font-medium">{group.name}</span>
+              )}
+              <span className="tabular-nums opacity-80">
+                {group.rowIndexes.length} 行
+              </span>
+            </div>
+          );
+        })}
+        {ungrouped.length > 0 ? (
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-line bg-white px-2 py-1 text-[11px] text-ink-muted">
+            未分组 · {ungrouped.length} 行
+          </span>
+        ) : null}
+        {groups.length === 0 ? (
+          <span className="text-[11px] text-ink-faint">暂无分组</span>
+        ) : null}
+      </div>
+
+      {editing ? (
+        <div className="flex flex-col gap-2 border-b border-line px-4 py-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+          <span className="text-[11px] text-ink-muted">
+            已选 {selectedRows.size} 行
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              className="select h-8 min-w-[140px] text-[12px]"
+              value={targetGroupId}
+              onChange={(event) => setTargetGroupId(event.target.value)}
+            >
+              <option value="">移到已有组…</option>
+              {draftGroups.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!targetGroupId || selectedRows.size === 0}
+              onClick={() => moveSelectedToGroup(targetGroupId)}
+            >
+              移入
+            </Button>
+            <input
+              className="input h-8 w-[140px] text-[12px]"
+              placeholder="新组名称"
+              value={newGroupName}
+              onChange={(event) => setNewGroupName(event.target.value)}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={selectedRows.size === 0}
+              onClick={createGroupFromSelected}
+            >
+              拆成新组
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={selectedRows.size === 0}
+              onClick={ungroupSelected}
+            >
+              移出分组
+            </Button>
+            <Button variant="secondary" size="sm" onClick={removeEmptyGroups}>
+              清理空组
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {/* 大屏：表格 */}
       <div className="hidden lg:block">
         <table className="w-full table-fixed border-collapse text-[12px]">
           <colgroup>
+            {editing ? <col style={{ width: "2.5rem" }} /> : null}
+            <col style={{ width: "5.5rem" }} />
             {active.columns.map((column, index) => (
               <col key={`${column}-${index}`} style={{ width: `${widths[index]}%` }} />
             ))}
           </colgroup>
           <thead>
             <tr className="bg-surface text-[11px] text-ink-muted">
+              {editing ? (
+                <th className="border-b border-line px-2 py-2 text-left">
+                  <input
+                    type="checkbox"
+                    checked={
+                      active.rows.length > 0 &&
+                      selectedRows.size === active.rows.length
+                    }
+                    onChange={toggleAll}
+                    aria-label="全选"
+                  />
+                </th>
+              ) : null}
+              <th className="border-b border-line px-2 py-2 text-left">分组</th>
               {active.columns.map((column, index) => (
                 <th
                   key={`${column}-${index}`}
@@ -138,22 +598,57 @@ export function OpportunityMaterialTable({
             </tr>
           </thead>
           <tbody>
-            {active.rows.map((row, rowIndex) => (
-              <tr key={rowIndex} className="align-top">
-                {active.columns.map((column, columnIndex) => (
-                  <td
-                    key={`${rowIndex}-${columnIndex}`}
-                    className={`break-words border-b border-line px-2 py-2 leading-5 ${
-                      isNumericColumn(column)
-                        ? "text-right tabular-nums text-ink"
-                        : "text-ink-muted"
-                    }`}
-                  >
-                    {cellText(row[columnIndex]) || "—"}
+            {active.rows.map((row, rowIndex) => {
+              const mapped = groupMap.get(rowIndex);
+              const style = mapped
+                ? GROUP_STYLES[mapped.order % GROUP_STYLES.length]
+                : null;
+              return (
+                <tr key={rowIndex} className="align-top">
+                  {editing ? (
+                    <td className="border-b border-line px-2 py-2">
+                      <input
+                        type="checkbox"
+                        checked={selectedRows.has(rowIndex)}
+                        onChange={() => toggleRow(rowIndex)}
+                        aria-label={`选择第 ${rowIndex + 1} 行`}
+                      />
+                    </td>
+                  ) : null}
+                  <td className="border-b border-line px-2 py-2">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={cn(
+                          "h-4 w-1 shrink-0 rounded-full",
+                          style?.bar ?? "bg-line",
+                        )}
+                      />
+                      <span
+                        className={cn(
+                          "truncate text-[11px]",
+                          mapped ? "text-ink" : "text-ink-faint",
+                        )}
+                        title={mapped?.group.name ?? "未分组"}
+                      >
+                        {mapped?.group.name ?? "未分组"}
+                      </span>
+                    </div>
                   </td>
-                ))}
-              </tr>
-            ))}
+                  {active.columns.map((column, columnIndex) => (
+                    <td
+                      key={`${rowIndex}-${columnIndex}`}
+                      className={`break-words border-b border-line px-2 py-2 leading-5 ${
+                        isNumericColumn(column)
+                          ? "text-right tabular-nums text-ink"
+                          : "text-ink-muted"
+                      }`}
+                    >
+                      {cellText(row[columnIndex]) || "—"}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {summaryText ? (
@@ -163,9 +658,13 @@ export function OpportunityMaterialTable({
         ) : null}
       </div>
 
-      {/* 小屏：逐条卡片，避免多列横向挤压 */}
+      {/* 小屏：逐条卡片 */}
       <div className="divide-y divide-line lg:hidden">
         {active.rows.map((row, rowIndex) => {
+          const mapped = groupMap.get(rowIndex);
+          const style = mapped
+            ? GROUP_STYLES[mapped.order % GROUP_STYLES.length]
+            : null;
           const fields = active.columns
             .map((column, columnIndex) => ({
               label: cleanLabel(column),
@@ -174,13 +673,40 @@ export function OpportunityMaterialTable({
             }))
             .filter((item) => item.value);
           const title =
-            fields.find((item) => /名称|物料|物资|产品|品名/.test(item.label))?.value ??
-            `第 ${rowIndex + 1} 条`;
+            fields.find((item) => /名称|物料|物资|产品|品名/.test(item.label))
+              ?.value ?? `第 ${rowIndex + 1} 条`;
           return (
             <div key={rowIndex} className="px-4 py-3">
               <div className="mb-2 flex items-start justify-between gap-3">
-                <div className="min-w-0 break-words text-[13px] font-medium text-ink">
-                  {title}
+                <div className="min-w-0">
+                  <div className="mb-1 flex flex-wrap items-center gap-2">
+                    {editing ? (
+                      <input
+                        type="checkbox"
+                        checked={selectedRows.has(rowIndex)}
+                        onChange={() => toggleRow(rowIndex)}
+                        aria-label={`选择第 ${rowIndex + 1} 行`}
+                      />
+                    ) : null}
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]",
+                        style?.chip ??
+                          "border-line bg-surface text-ink-faint",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "h-1.5 w-1.5 rounded-full",
+                          style?.bar ?? "bg-line",
+                        )}
+                      />
+                      {mapped?.group.name ?? "未分组"}
+                    </span>
+                  </div>
+                  <div className="break-words text-[13px] font-medium text-ink">
+                    {title}
+                  </div>
                 </div>
                 <span className="shrink-0 text-[11px] text-ink-faint">
                   第 {rowIndex + 1} 条
@@ -213,6 +739,11 @@ export function OpportunityMaterialTable({
             合计：<span className="font-medium tabular-nums">{summaryText}</span>
           </div>
         ) : null}
+      </div>
+
+      <div className="border-t border-line px-4 py-2 text-[11px] text-ink-faint">
+        当前分组：{summarizeMaterialGroups(groups)}
+        {ungrouped.length > 0 ? ` · 未分组 ${ungrouped.length}` : ""}
       </div>
     </section>
   );

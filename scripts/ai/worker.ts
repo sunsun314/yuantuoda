@@ -42,19 +42,14 @@ function sleep(ms: number): Promise<void> {
 const FIELD_BY_LABEL: Record<string, keyof ParsedFields> = {
   投标截止时间: "bidDeadline",
   项目地点: "projectLocation",
-  采购品类: "product",
-  规格要求: "specification",
-  计量单位: "unit",
-  数量: "quantity",
-  供货批次: "batch",
-  运输批次: "shippingBatch",
   运输周期: "shippingCycle",
-  交付时间: "delivery",
   验收方式: "acceptance",
   付款方式: "payment",
   付款周期: "paymentCycle",
   项目联系人: "contactName",
   联系电话: "contactPhone",
+  宽限期: "gracePeriod",
+  是否提及竣工验收: "completionAcceptanceMentioned",
 };
 
 function parseDeadline(value: string | null | undefined): Date | null {
@@ -97,6 +92,7 @@ function mergeFields(
 ): ParsedFields {
   const merged: ParsedFields = { ...(base ?? {}) };
   for (const [key, value] of Object.entries(incoming)) {
+    if (key === "batch" || key === "specialNotes") continue;
     if (value !== null && value !== undefined && value !== "") {
       merged[key as keyof ParsedFields] = value as never;
     }

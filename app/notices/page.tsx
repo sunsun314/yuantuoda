@@ -9,11 +9,11 @@ import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { readDemoUser } from "@/components/demo-user";
 import { EmptyState } from "@/components/empty-state";
 import { FilterBar, FilterField } from "@/components/filter-bar";
-import { formatDate, remainingLabel, remainingToneClass } from "@/components/format";
+import { formatDateHour, remainingLabel, remainingToneClass } from "@/components/format";
 import type { Classification, NoticeListItem } from "@/components/app-types";
-import { CRAWLER_SOURCE_OPTIONS, REGION_OPTIONS } from "@/lib/dictionaries";
-import { MoneyCompact } from "@/components/money";
+import { CRAWLER_SOURCE_OPTIONS } from "@/lib/dictionaries";
 import { NoticeAiStatusField } from "@/components/notice-ai-status";
+import { NoticeVoidAction } from "@/components/notice-void-action";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
 import { useToast } from "@/components/toast";
@@ -88,7 +88,6 @@ function NoticesContent() {
   const classification = searchParams.get("classification") ?? "ALL";
   const screening = searchParams.get("screening") ?? "ALL";
   const source = searchParams.get("source") ?? "ALL";
-  const region = searchParams.get("region") ?? "";
   const deadline = (searchParams.get("deadline") ?? "ACTIVE") as DeadlineFilter;
   const parsedPage = Number(searchParams.get("page") ?? "1");
   const page = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
@@ -119,7 +118,6 @@ function NoticesContent() {
       classification: classification === "ALL" ? "ALL" : (classification as Classification),
       screening: screening === "ALL" ? "ALL" : (screening as "PASSED" | "FAILED"),
       source: source === "ALL" ? "ALL" : source,
-      region: region || undefined,
       deadline,
       page,
       pageSize: PAGE_SIZE,
@@ -145,7 +143,7 @@ function NoticesContent() {
     return () => {
       alive = false;
     };
-  }, [keyword, classification, screening, source, region, deadline, page, reloadToken]);
+  }, [keyword, classification, screening, source, deadline, page, reloadToken]);
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -157,15 +155,13 @@ function NoticesContent() {
     classification !== "ALL" ||
     screening !== "ALL" ||
     source !== "ALL" ||
-    Boolean(region) ||
     deadline !== "ACTIVE";
 
   const onlyDeadlineFilter =
     !keyword &&
     classification === "ALL" &&
     screening === "ALL" &&
-    source === "ALL" &&
-    !region;
+    source === "ALL";
   const scopeLabel = hasFilter
     ? onlyDeadlineFilter && deadline === "EXPIRED"
       ? "已截止标讯"
@@ -201,7 +197,6 @@ function NoticesContent() {
     if (classification && classification !== "ALL") params.set("classification", classification);
     if (screening && screening !== "ALL") params.set("screening", screening);
     if (source && source !== "ALL") params.set("source", source);
-    if (region) params.set("region", region);
     if (deadline !== "ACTIVE") params.set("deadline", deadline);
     if (nextPage > 1) params.set("page", String(nextPage));
     const query = params.toString();
@@ -215,7 +210,6 @@ function NoticesContent() {
     const nextClassification = String(data.get("classification") ?? "ALL");
     const nextScreening = String(data.get("screening") ?? "ALL");
     const nextSource = String(data.get("source") ?? "ALL");
-    const nextRegion = String(data.get("region") ?? "");
     const nextDeadline = String(data.get("deadline") ?? "ACTIVE");
 
     const params = new URLSearchParams();
@@ -229,7 +223,6 @@ function NoticesContent() {
     if (nextSource && nextSource !== "ALL") {
       params.set("source", nextSource);
     }
-    if (nextRegion) params.set("region", nextRegion);
     if (nextDeadline && nextDeadline !== "ACTIVE") {
       params.set("deadline", nextDeadline);
     }
@@ -276,7 +269,7 @@ function NoticesContent() {
     {
       key: "title",
       header: "标讯",
-      width: "w-[32%]",
+      width: "w-[33%]",
       render: (notice) => (
         <div className="min-w-0">
           <Link
@@ -366,50 +359,41 @@ function NoticesContent() {
         <NoticeAiStatusField
           field="completeness"
           classification={notice.classification}
-          confidence={notice.confidence}
           hasFiles={notice.hasFiles}
         />
       ),
     },
     {
-      key: "budget",
-      header: "预算",
-      align: "right",
-      width: "w-[10%]",
-      render: (notice) => (
-        <span className="text-[11px] text-ink">
-          <MoneyCompact value={notice.budgetAmount} />
-        </span>
-      ),
-    },
-    {
       key: "deadline",
       header: "截止",
-      width: "w-[12%]",
-      render: (notice) => (
-        <div className="min-w-0">
-          <div
-            className="truncate text-[11px] tabular-nums text-ink"
-            title={formatDate(notice.bidDeadline)}
-          >
-            {formatDate(notice.bidDeadline).slice(5)}
+      width: "w-[18%]",
+      render: (notice) => {
+        const deadlineText = formatDateHour(notice.bidDeadline);
+        return (
+          <div className="min-w-0">
+            <div
+              className="truncate text-[11px] tabular-nums text-ink"
+              title={deadlineText}
+            >
+              {deadlineText}
+            </div>
+            <div
+              className={cn(
+                "truncate text-[10px]",
+                remainingToneClass(notice.bidDeadline),
+              )}
+            >
+              {remainingLabel(notice.bidDeadline)}
+            </div>
           </div>
-          <div
-            className={cn(
-              "truncate text-[10px]",
-              remainingToneClass(notice.bidDeadline),
-            )}
-          >
-            {remainingLabel(notice.bidDeadline)}
-          </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       key: "actions",
       header: "操作",
       align: "right",
-      width: "w-[13%]",
+      width: "w-[16%]",
       render: (notice) => (
         <div className="flex items-center justify-end gap-2 whitespace-nowrap">
           <Link
@@ -418,6 +402,11 @@ function NoticesContent() {
           >
             查看
           </Link>
+          <NoticeVoidAction
+            noticeId={notice.id}
+            appearance="link"
+            onVoided={() => setReloadToken((token) => token + 1)}
+          />
 
           {notice.noticeStatus === "IGNORED" ||
           notice.classification === "UNKNOWN" ? (
@@ -444,13 +433,6 @@ function NoticesContent() {
       <PageHeader
         title="AI 投标标讯"
         subtitle={`${scopeLabel}共 ${total} 条 · 每页 ${PAGE_SIZE} 条 · 按截止时间排序`}
-        actions={
-          <Tooltip content="正式版支持">
-            <Button variant="secondary" disabled>
-              导入标讯
-            </Button>
-          </Tooltip>
-        }
       />
 
       <form onSubmit={applyFilters}>
@@ -477,21 +459,6 @@ function NoticesContent() {
             />
           </FilterField>
 
-          <FilterField label="AI 分类" className="w-[140px]">
-            <select
-              key={`classification-${classification}`}
-              name="classification"
-              defaultValue={classification}
-              className="select w-full"
-            >
-              {CLASSIFICATION_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </FilterField>
-
           <FilterField label="AI 筛选" className="w-[160px]">
             <select
               key={`screening-${screening}`}
@@ -500,6 +467,21 @@ function NoticesContent() {
               className="select w-full"
             >
               {SCREENING_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </FilterField>
+
+          <FilterField label="AI 分类" className="w-[140px]">
+            <select
+              key={`classification-${classification}`}
+              name="classification"
+              defaultValue={classification}
+              className="select w-full"
+            >
+              {CLASSIFICATION_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
@@ -537,17 +519,6 @@ function NoticesContent() {
               ))}
             </select>
           </FilterField>
-
-          <FilterField label="地区" className="w-[180px]">
-            <select key={`region-${region}`} name="region" defaultValue={region} className="select w-full">
-              <option value="">全部地区</option>
-              {REGION_OPTIONS.map((item) => (
-                <option key={item.code} value={item.code}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </FilterField>
         </FilterBar>
       </form>
 
@@ -560,7 +531,7 @@ function NoticesContent() {
         empty={
           <EmptyState
             title="没有符合条件的标讯"
-            description="默认只展示未截止且未立项的标讯。已立项项目请在「AI投标执行」或「AI成交反馈」查看；已截止标讯可在「AI成交反馈」查看。"
+            description="默认只展示未截止、未立项、未作废的标讯。已立项项目请在「AI投标执行」或「AI成交反馈」查看；已作废或已截止的标讯可在「AI成交反馈」查看。"
             action={
               <Button variant="secondary" onClick={resetFilters}>
                 重置筛选

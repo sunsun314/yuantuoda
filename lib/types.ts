@@ -86,6 +86,12 @@ export interface ParsedFields {
   caMentioned?: boolean | null;
   /** 是否要求 CA；明确无需为 false，未提及为 null */
   caRequired?: boolean | null;
+  /** 宽限期，例如“交货宽限 7 天” */
+  gracePeriod?: string | null;
+  /** 原文是否提及竣工验收 */
+  completionAcceptanceMentioned?: boolean | null;
+  /** 特殊情况，仅人工填写 */
+  specialNotes?: string | null;
 }
 
 /** 需求行：存于 parsedJson.requirements，由 updateRequirements 维护 */
@@ -1398,6 +1404,15 @@ export interface ListCompanyOptionsParams {
 // 招标附件表格（物料 / 报价表）
 // ------------------------------------------------------------
 
+/** 物料明细行分组（立项前拆单用） */
+export interface MaterialGroup {
+  id: string;
+  name: string;
+  rowIndexes: number[];
+}
+
+export type MaterialGroupsSource = "AI" | "RULE" | "USER";
+
 export interface MaterialTable {
   id: string;
   columns: string[];
@@ -1408,6 +1423,11 @@ export interface MaterialTable {
   page: number | null;
   score: number;
   extractedAt: string;
+  /** 行分组：AI 预分组 + 人工调整后保存 */
+  groups?: MaterialGroup[];
+  groupsSource?: MaterialGroupsSource | null;
+  groupsSavedAt?: string | null;
+  groupsModel?: string | null;
 }
 
 export type MaterialSourceType = "doc" | "docx" | "pdf" | "zip" | "mixed";

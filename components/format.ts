@@ -16,6 +16,14 @@ export function formatDateTime(iso?: string | null): string {
   return `${formatDate(iso)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** 月-日 + 小时，不含分钟。 */
+export function formatDateHour(iso?: string | null): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}时`;
+}
+
 /** 距离截止还剩几天（按自然日计算，今天到期为 0）。 */
 export function daysUntil(iso?: string | null): number | null {
   if (!iso) return null;

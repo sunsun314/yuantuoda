@@ -50,7 +50,7 @@ export default function SkillsPage() {
   if (user === undefined) {
     return (
       <>
-        <PageHeader title="技能管理" subtitle="正在加载…" />
+        <PageHeader title="技能规则管理" subtitle="正在加载…" />
         <div className="card h-48 animate-pulse bg-white" />
       </>
     );
@@ -59,7 +59,7 @@ export default function SkillsPage() {
   if (!allowed) {
     return (
       <>
-        <PageHeader title="技能管理" subtitle="仅负责人/管理员可访问" />
+        <PageHeader title="技能规则管理" subtitle="仅负责人/管理员可访问" />
         <div className="card">
           <EmptyState
             title="没有访问权限"
@@ -78,7 +78,7 @@ export default function SkillsPage() {
   return (
     <>
       <PageHeader
-        title="技能管理"
+        title="技能规则管理"
         subtitle="按业务环节管理 Skill ZIP、版本、解析记录与当前启用版本"
       />
 

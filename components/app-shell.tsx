@@ -30,6 +30,35 @@ const NAV_ITEMS = [
     ),
   },
   {
+    href: "/approvals",
+    label: "审批中心",
+    roles: ["BID_LEAD", "ADMIN"],
+    match: (pathname: string) => pathname.startsWith("/approvals"),
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M9 4.5h6M8 3h8v3H8z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M6 5.5h12v15H6z" stroke="currentColor" strokeWidth="1.5" />
+        <path d="m9 12 2 2 4-4.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
+    href: "/users",
+    label: "管理智能仓",
+    managerOnly: true,
+    match: (pathname: string) =>
+      pathname.startsWith("/users") ||
+      pathname.startsWith("/crawl-runs") ||
+      pathname.startsWith("/company-qualifications"),
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="9" cy="8.2" r="3.2" stroke="currentColor" strokeWidth="1.5" />
+        <path d="M3.5 19.5c.7-3 2.9-4.6 5.5-4.6s4.8 1.6 5.5 4.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M16 5.2a2.8 2.8 0 0 1 0 5.6M17.4 14.9c1.9.3 3.1 1.8 3.6 4.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
     href: "/notices",
     label: "AI 投标标讯",
     match: (pathname: string) => pathname.startsWith("/notices"),
@@ -68,15 +97,15 @@ const NAV_ITEMS = [
     ),
   },
   {
-    href: "/approvals",
-    label: "审批中心",
-    roles: ["BID_LEAD", "ADMIN"],
-    match: (pathname: string) => pathname.startsWith("/approvals"),
+    href: "/skills",
+    label: "技能规则管理",
+    managerOnly: true,
+    match: (pathname: string) => pathname.startsWith("/skills"),
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M9 4.5h6M8 3h8v3H8z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-        <path d="M6 5.5h12v15H6z" stroke="currentColor" strokeWidth="1.5" />
-        <path d="m9 12 2 2 4-4.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M12 3.5 20 8v8l-8 4.5L4 16V8l8-4.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M12 12.2 20 8M12 12.2 4 8M12 12.2v8.3" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+        <path d="m8 5.8 8 4.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
       </svg>
     ),
   },
@@ -89,35 +118,6 @@ const NAV_ITEMS = [
         <path d="M4 20.2V8.6l7-3.4V20.2" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
         <path d="M11 10.4h9v9.8h-9" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
         <path d="M3 20.4h18M6.7 10.8h1.6M6.7 13.8h1.6M6.7 16.8h1.6M14 13.6h3M14 16.6h3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      </svg>
-    ),
-  },
-  {
-    href: "/skills",
-    label: "技能管理",
-    managerOnly: true,
-    match: (pathname: string) => pathname.startsWith("/skills"),
-    icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M12 3.5 20 8v8l-8 4.5L4 16V8l8-4.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-        <path d="M12 12.2 20 8M12 12.2 4 8M12 12.2v8.3" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-        <path d="m8 5.8 8 4.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-      </svg>
-    ),
-  },
-  {
-    href: "/users",
-    label: "管理智能仓",
-    managerOnly: true,
-    match: (pathname: string) =>
-      pathname.startsWith("/users") ||
-      pathname.startsWith("/crawl-runs") ||
-      pathname.startsWith("/company-qualifications"),
-    icon: (
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="9" cy="8.2" r="3.2" stroke="currentColor" strokeWidth="1.5" />
-        <path d="M3.5 19.5c.7-3 2.9-4.6 5.5-4.6s4.8 1.6 5.5 4.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        <path d="M16 5.2a2.8 2.8 0 0 1 0 5.6M17.4 14.9c1.9.3 3.1 1.8 3.6 4.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
       </svg>
     ),
   },
@@ -139,10 +139,10 @@ function breadcrumb(pathname: string): string {
       "爬虫管理";
     return `管理智能仓 · ${short}`;
   }
-  if (pathname === "/skills") return "技能管理";
+  if (pathname === "/skills") return "技能规则管理";
   if (pathname.startsWith("/skills/")) {
     const slug = pathname.split("/")[2] ?? "";
-    return skillTypeBySlug(slug)?.shortLabel ?? "技能管理";
+    return skillTypeBySlug(slug)?.shortLabel ?? "技能规则管理";
   }
   if (pathname.startsWith("/notices/")) return "AI 投标标讯详情";
   if (pathname === "/suppliers") return "数字化供应商资产";

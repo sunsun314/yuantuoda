@@ -183,14 +183,14 @@ export default function SkillDetailPage() {
   if (!meta) {
     return (
       <>
-        <PageHeader title="技能管理" subtitle="未知的 Skill 类型" />
+        <PageHeader title="技能规则管理" subtitle="未知的 Skill 类型" />
         <div className="card">
           <EmptyState
             title="没有找到这个 Skill"
-            description="链接可能已失效，请从技能管理首页重新进入。"
+            description="链接可能已失效，请从技能规则管理首页重新进入。"
             action={
               <Link href="/skills" className={buttonClass()}>
-                返回技能管理
+                返回技能规则管理
               </Link>
             }
           />

@@ -4,7 +4,12 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/button";
 import { cn } from "@/components/cn";
-import { PARSE_FIELD_LABELS } from "@/lib/notice-display";
+import {
+  PARSE_FIELD_LABELS,
+  missingFromParsedFields,
+  readParsedField,
+  serializeParsedFields,
+} from "@/lib/notice-display";
 import type {
   Classification,
   NoticeDetail,
@@ -222,18 +227,14 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
       }))
       .filter((row) => row.name || row.spec);
 
-    const missing = form.missing
-      .split(/[\n,，、]/)
-      .map((item) => item.trim())
-      .filter(Boolean);
+    const missing = form.missing.trim()
+      ? form.missing
+          .split(/[\n,，、]/)
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : missingFromParsedFields(form.fields);
 
-    const fields: Record<string, string | number> = {};
-    for (const field of PARSE_FIELD_LABELS) {
-      const value = (form.fields[field.key] ?? "").trim();
-      if (value) fields[field.key] = field.key === "quantity" && Number.isFinite(Number(value))
-        ? Number(value)
-        : value;
-    }
+    const fields = serializeParsedFields(form.fields);
 
     setSaving(true);
     setError(null);
@@ -453,7 +454,7 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                         className="input"
                         value={form.missing}
                         onChange={(event) => update("missing", event.target.value)}
-                        placeholder="例如：验收方式、供货批次"
+                        placeholder="例如：验收方式、宽限期"
                       />
                     </Field>
                     <Field label="分类理由" className="col-span-2">
@@ -466,16 +467,53 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                   </div>
 
                   <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-                    {PARSE_FIELD_LABELS.map((field) => (
-                      <Field key={field.key} label={field.label}>
-                        <input
-                          className="input"
-                          value={form.fields[field.key] ?? ""}
-                          onChange={(event) => updateField(field.key, event.target.value)}
-                          placeholder="AI 未识别时手工填写"
-                        />
-                      </Field>
-                    ))}
+                    {PARSE_FIELD_LABELS.map((field) => {
+                      const value = readParsedField(form.fields, field.key);
+                      const kind = field.kind ?? "text";
+                      const placeholder =
+                        field.source === "manual"
+                          ? "需手工填写，AI 不会自动填入"
+                          : "AI 未识别时手工填写";
+                      return (
+                        <Field
+                          key={field.key}
+                          label={
+                            field.source === "manual"
+                              ? `${field.label}（手工）`
+                              : field.label
+                          }
+                          className={kind === "textarea" ? "col-span-2" : undefined}
+                        >
+                          {kind === "select" ? (
+                            <select
+                              className="select w-full"
+                              value={value}
+                              onChange={(event) => updateField(field.key, event.target.value)}
+                            >
+                              {(field.options ?? []).map((option) => (
+                                <option key={option.value || "empty"} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : kind === "textarea" ? (
+                            <textarea
+                              className="input min-h-[80px] py-2"
+                              value={value}
+                              onChange={(event) => updateField(field.key, event.target.value)}
+                              placeholder={placeholder}
+                            />
+                          ) : (
+                            <input
+                              className="input"
+                              value={value}
+                              onChange={(event) => updateField(field.key, event.target.value)}
+                              placeholder={placeholder}
+                            />
+                          )}
+                        </Field>
+                      );
+                    })}
                   </div>
                 </div>
               ) : null}

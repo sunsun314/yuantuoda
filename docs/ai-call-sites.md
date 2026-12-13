@@ -293,6 +293,7 @@ Skill 类型与调用点对应：
 |---|---|
 | `NOTICE_CLASSIFY` | `scripts/ai/worker.ts` 标讯解析、`lib/actions/notice-classify.ts` |
 | `NOTICE_SCREENING` | `lib/actions/notice-screening.ts` |
+| `MATERIAL_GROUP` | `lib/extract/group-material.ts` 物料预分组 / 重新 AI 分组 |
 | `INQUIRY_CHECKLIST` | `lib/actions/inquiry.ts` |
 | `QUOTE_ADVICE` | `lib/actions/quote-advice.ts` |
 | `SUPPLIER_MATCH` | `lib/actions/supplier.ts` |
@@ -371,7 +372,7 @@ lib/ai/prompts/
 
 ## 6. Skill 管理现状
 
-- 定义：`lib/skills.ts`，6 类 `NOTICE_CLASSIFY / NOTICE_SCREENING / SUPPLIER_MATCH / INQUIRY_CHECKLIST / QUOTE_ADVICE / DOCUMENT_GENERATE`；
+- 定义：`lib/skills.ts`，7 类 `NOTICE_CLASSIFY / NOTICE_SCREENING / MATERIAL_GROUP / SUPPLIER_MATCH / INQUIRY_CHECKLIST / QUOTE_ADVICE / DOCUMENT_GENERATE`；
 - 上传与解析：`app/api/skills/upload/route.ts`、`lib/skill-package.ts`；
 - 状态管理：`lib/actions/skill.ts`；
 - **运行时未加载**：worker 与三个 Server Action 都使用内置提示词，不读取启用的 Skill 包。

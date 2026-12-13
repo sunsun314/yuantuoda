@@ -1,17 +1,15 @@
 import Link from "next/link";
-import { Button, buttonClass } from "@/components/button";
-import { DataTable, type DataTableColumn } from "@/components/data-table";
+
+import { buttonClass } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
-import { OpportunityMaterialTable } from "@/components/opportunity-material-table";
 import { formatDateTime } from "@/components/format";
-import type { RequirementLine } from "@/components/app-types";
-import { Tooltip } from "@/components/tooltip";
+import { OpportunityMaterialTable } from "@/components/opportunity-material-table";
 import { toOpportunityDetail } from "@/components/view-adapters";
-import { getOpportunity } from "@/lib/actions/opportunity";
 import {
   ensureOpportunityMaterialTable,
   getOpportunityMaterialExtraction,
 } from "@/lib/actions/material-table";
+import { getOpportunity } from "@/lib/actions/opportunity";
 
 export default async function OpportunityDetailPage({
   params,
@@ -21,64 +19,22 @@ export default async function OpportunityDetailPage({
   const { id } = await params;
   const result = await getOpportunity({ id });
   const opportunity = result.ok ? toOpportunityDetail(result.data) : null;
-  const materialResult = result.ok
-    ? await ensureOpportunityMaterialTable({ opportunityId: id })
-    : null;
-  const materialTable = materialResult?.ok ? materialResult.data : null;
-  const extractionResult = result.ok
-    ? await getOpportunityMaterialExtraction({ opportunityId: id })
-    : null;
-  const materialTables = extractionResult?.ok
-    ? extractionResult.data?.tables ?? []
-    : [];
 
   if (!opportunity) return null;
 
-  const columns: DataTableColumn<RequirementLine>[] = [
-    {
-      key: "lineNo",
-      header: "行号",
-      align: "center",
-      width: "w-16",
-      render: (line) => <span className="tabular-nums text-ink-muted">{line.lineNo}</span>,
-    },
-    {
-      key: "name",
-      header: "品名",
-      width: "min-w-[140px]",
-      render: (line) => <span className="font-medium text-ink">{line.name}</span>,
-    },
-    {
-      key: "spec",
-      header: "规格要求",
-      width: "min-w-[240px]",
-      render: (line) => <span className="text-ink-muted">{line.spec}</span>,
-    },
-    {
-      key: "unit",
-      header: "单位",
-      width: "w-20",
-      render: (line) => <span className="text-ink-muted">{line.unit}</span>,
-    },
-    {
-      key: "quantity",
-      header: "数量",
-      align: "right",
-      width: "w-24",
-      render: (line) => <span className="tabular-nums text-ink">{line.quantity}</span>,
-    },
-    {
-      key: "remark",
-      header: "备注",
-      width: "min-w-[120px]",
-      render: (line) =>
-        line.remark ? (
-          <span className="text-[12px] text-status-warn">{line.remark}</span>
-        ) : (
-          <span className="text-ink-faint">—</span>
-        ),
-    },
-  ];
+  const materialResult = await ensureOpportunityMaterialTable({ opportunityId: id });
+  const materialTable = materialResult?.ok ? materialResult.data : null;
+  const extractionResult = await getOpportunityMaterialExtraction({ opportunityId: id });
+  const extractedTables = extractionResult?.ok
+    ? extractionResult.data?.tables ?? []
+    : [];
+  const materialTables =
+    materialTable &&
+    !extractedTables.some((table) => table.id === materialTable.id)
+      ? [materialTable, ...extractedTables]
+      : extractedTables.map((table) =>
+          materialTable && table.id === materialTable.id ? materialTable : table,
+        );
 
   const requirementFields = [
     { label: "采购品类", value: opportunity.parsedFields.product ?? opportunity.category },
@@ -100,61 +56,38 @@ export default async function OpportunityDetailPage({
 
   return (
     <>
-      <section
-        className={
-          opportunity.requirements.length > 0 && materialTables.length === 0
-            ? undefined
-            : "hidden"
-        }
-      >
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h2 className="text-[14px] font-semibold text-ink">需求明细</h2>
-            <span className="rounded-full bg-surface px-2 text-[11px] leading-5 text-ink-muted">
-              {opportunity.requirements.length} 行
-            </span>
+      {materialTables.length > 0 ? (
+        <OpportunityMaterialTable
+          opportunityId={id}
+          tables={materialTables}
+          selectedId={materialTable?.id ?? materialTables[0]?.id ?? null}
+        />
+      ) : (
+        <section className="card mt-4 overflow-hidden">
+          <div className="flex h-12 items-center justify-between border-b border-line px-4">
+            <div className="flex items-center gap-2">
+              <h2 className="text-[14px] font-semibold text-ink">物料明细</h2>
+              <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-medium text-brand">
+                附件解析
+              </span>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Tooltip content="正式版支持">
-              <Button variant="secondary" size="sm" disabled>
-                编辑需求
-              </Button>
-            </Tooltip>
-            <Tooltip content="正式版支持">
-              <Button variant="secondary" size="sm" disabled>
-                导出清单
-              </Button>
-            </Tooltip>
-          </div>
-        </div>
-
-        <DataTable
-          columns={columns}
-          rows={opportunity.requirements}
-          rowKey={(line) => String(line.lineNo)}
-          empty={
+          <div className="px-4 py-8">
             <EmptyState
-              title="还没有需求行"
-              description="解析结果中未识别到采购清单，可等待人工补充或返回标讯详情查看原文。"
+              title="暂无物料明细"
+              description="附件中尚未解析出可用的物料或报价表，可在标讯详情核对附件与解析结果。"
               action={
                 <Link
                   href={`/notices/${opportunity.id}`}
                   className={buttonClass({ variant: "secondary" })}
                 >
-                  查看标讯原文
+                  查看标讯详情
                 </Link>
               }
             />
-          }
-        />
-      </section>
-
-      {materialTables.length > 0 ? (
-        <OpportunityMaterialTable
-          tables={materialTables}
-          selectedId={materialTable?.id ?? materialTables[0]?.id ?? null}
-        />
-      ) : null}
+          </div>
+        </section>
+      )}
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="card px-5 py-4">
@@ -183,7 +116,6 @@ export default async function OpportunityDetailPage({
           </dl>
         </section>
       </div>
-
     </>
   );
 }

@@ -38,6 +38,8 @@ lib/ai/prompts/
 | `skill-rules-extract` | `SKILL_RULES_SYSTEM_PROMPT` | `buildSkillRulesPrompt(md)` | `lib/skill-rules.ts` |
 | `notice-classify` | `NOTICE_CLASSIFY_SYSTEM_PROMPT` | `buildNoticeClassifyPrompt(ctx)` | `lib/actions/notice-classify.ts` |
 | `notice-screening` | `NOTICE_SCREENING_SYSTEM_PROMPT` | `buildNoticeScreeningPrompt(ctx)` | `lib/actions/notice-screening.ts` |
+| `material-group` | `MATERIAL_GROUP_SYSTEM_PROMPT` | `buildMaterialGroupPrompt(payload)` | `lib/extract/group-material.ts`（追加 Skill `MATERIAL_GROUP`） |
+| `material-reconcile` | `MATERIAL_RECONCILE_SYSTEM_PROMPT` | `buildMaterialReconcilePrompt(payload)` | `lib/extract/reconcile.ts` |
 
 ## 新增接入点的步骤
 
