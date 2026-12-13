@@ -326,6 +326,7 @@ elif command -v dnf >/dev/null 2>&1; then
   dnf install -y libreoffice-writer python3-pip >/dev/null 2>&1 || \
     dnf install -y libreoffice >/dev/null 2>&1 || \
     warn "LibreOffice 安装失败，原版式生成会回退 HTML"
+  dnf install -y python3.11 python3.11-pip >/dev/null 2>&1 || true
   dnf install -y google-noto-sans-cjk-fonts >/dev/null 2>&1 || true
   dnf install -y google-noto-serif-cjk-fonts >/dev/null 2>&1 || true
 fi
@@ -335,6 +336,22 @@ if ! run_as_app "cd '$APP_DIR' && python3 -m venv '$DATA_DIR/.venv-docx' && '$DA
   warn "python-docx 安装失败，原版式生成会回退 HTML"
 fi
 chown -R "$APP_USER:$APP_USER" "$DATA_DIR/.venv-docx" 2>/dev/null || true
+
+# 中铁鲁班验证码 ddddocr（独立 venv，避免系统 Python 的 PEP 668 限制）
+log "安装中铁鲁班验证码运行时（ddddocr）"
+if run_as_app "cd '$APP_DIR' && bash scripts/setup-crawler-runtime.sh '$DATA_DIR/.venv-crawler'"; then
+  if grep -q '^CRECGEC_PYTHON=' "$APP_DIR/.env"; then
+    sed -i "s|^CRECGEC_PYTHON=.*|CRECGEC_PYTHON=\"$DATA_DIR/.venv-crawler/bin/python\"|" "$APP_DIR/.env"
+  else
+    printf 'CRECGEC_PYTHON="%s"\n' "$DATA_DIR/.venv-crawler/bin/python" >> "$APP_DIR/.env"
+  fi
+  chown "$APP_USER:$APP_USER" "$APP_DIR/.env"
+  chmod 600 "$APP_DIR/.env"
+  chown -R "$APP_USER:$APP_USER" "$DATA_DIR/.venv-crawler" 2>/dev/null || true
+else
+  warn "ddddocr 安装失败，中铁鲁班自动验证码不可用"
+  warn "可稍后执行：cd $APP_DIR && bash scripts/setup-crawler-runtime.sh '$DATA_DIR/.venv-crawler'"
+fi
 
 log "启动服务"
 systemctl daemon-reload

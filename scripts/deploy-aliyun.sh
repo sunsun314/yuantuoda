@@ -156,7 +156,8 @@ install_packages() {
   if [ "$OS_FAMILY" = "debian" ]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -y
-    apt-get install -y curl ca-certificates git nginx build-essential openssl tar gzip
+    apt-get install -y curl ca-certificates git nginx build-essential openssl tar gzip \
+      python3 python3-venv python3-pip libgomp1
     if [ "$MYSQL_MODE" = "install" ]; then
       apt-get install -y mysql-server
     else
@@ -166,7 +167,9 @@ install_packages() {
       apt-get install -y xvfb
     fi
   else
-    dnf install -y curl ca-certificates git nginx gcc gcc-c++ make openssl tar gzip
+    dnf install -y curl ca-certificates git nginx gcc gcc-c++ make openssl tar gzip \
+      python3 python3-pip libgomp
+    dnf install -y python3.11 python3.11-pip >/dev/null 2>&1 || true
     if [ "$MYSQL_MODE" = "install" ]; then
       dnf install -y mysql-server || \
         die "无法安装 mysql-server；请手动安装 MySQL 8.4，然后使用 MYSQL_MODE=existing 重跑"
@@ -558,12 +561,29 @@ install_docx_runtime() {
   chown -R "$APP_USER:$APP_USER" "$DATA_DIR/.venv-docx" 2>/dev/null || true
 }
 
+install_crawler_runtime() {
+  log "安装中铁鲁班验证码运行时（ddddocr）"
+  mkdir -p "$DATA_DIR"
+  chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
+  if run_as_app "cd '$APP_DIR' && bash scripts/setup-crawler-runtime.sh '$DATA_DIR/.venv-crawler'"; then
+    set_env_value "CRECGEC_PYTHON" "$DATA_DIR/.venv-crawler/bin/python"
+    chown "$APP_USER:$APP_USER" "$APP_DIR/.env"
+    chmod 600 "$APP_DIR/.env"
+    chown -R "$APP_USER:$APP_USER" "$DATA_DIR/.venv-crawler" 2>/dev/null || true
+  else
+    warn "ddddocr 安装失败，中铁鲁班自动验证码不可用；可稍后执行："
+    warn "  cd $APP_DIR && bash scripts/setup-crawler-runtime.sh '$DATA_DIR/.venv-crawler'"
+    warn "然后手动补充 .env：CRECGEC_PYTHON=$DATA_DIR/.venv-crawler/bin/python"
+  fi
+}
+
 install_crawler_deps() {
-  [ "$INSTALL_CRAWLER" = "yes" ] || return
-  warn "中铁鲁班爬虫首次仍需人工登录："
-  warn "  cd $APP_DIR && xvfb-run -a npm run crawler:login"
-  warn "登录后可用 cron 调度："
-  warn "  */30 * * * * cd $APP_DIR && xvfb-run -a npm run crawler:crecgec >> /var/log/bidops-crawler.log 2>&1"
+  if [ "$INSTALL_CRAWLER" = "yes" ]; then
+    warn "中铁鲁班爬虫首次仍需人工登录："
+    warn "  cd $APP_DIR && xvfb-run -a npm run crawler:login"
+    warn "登录后可用 cron 调度："
+    warn "  */30 * * * * cd $APP_DIR && xvfb-run -a npm run crawler:crecgec >> /var/log/bidops-crawler.log 2>&1"
+  fi
 }
 
 print_summary() {
@@ -618,6 +638,7 @@ main() {
   install_and_build
   install_browser_deps
   install_docx_runtime
+  install_crawler_runtime
   install_service
   install_nginx
   install_ai_worker

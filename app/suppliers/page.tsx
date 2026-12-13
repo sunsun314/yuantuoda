@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 供应商管理：列表 + 筛选 + 新增/编辑弹窗 + 拉黑 + 删除。
+ * 数字化供应商资产：列表 + 筛选 + 新增/编辑弹窗 + 拉黑 + 删除。
  *
  * 数据只走 `components/supplier-data.ts` 的接线层，页面不 import lib/actions/*。
  * 筛选条件放 URL query，刷新后保留；分页 20 条/页。
@@ -60,7 +60,7 @@ const ACTION_CLASS =
 function SuppliersFallback() {
   return (
     <>
-      <PageHeader title="供应商管理" subtitle="正在加载供应商档案…" />
+      <PageHeader title="数字化供应商资产" subtitle="正在加载供应商档案…" />
       <div className="card mb-4 flex gap-3 px-4 py-3">
         <span className="h-9 w-[260px] animate-pulse rounded-md bg-line" />
         <span className="h-9 w-[150px] animate-pulse rounded-md bg-line" />
@@ -657,7 +657,7 @@ function SuppliersContent() {
   return (
     <>
       <PageHeader
-        title="供应商管理"
+        title="数字化供应商资产"
         subtitle={subtitle}
         actions={
           <>

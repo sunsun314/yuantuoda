@@ -269,10 +269,36 @@ dnf install -y google-noto-sans-cjk-fonts || dnf install -y wqy-microhei-fonts
 
 ### 爬虫
 
-`crecgec` 使用 Playwright + 真实 Chrome：
+`crecgec` 使用 Playwright + 真实 Chrome。自动识别登录图片验证码还需要 Python 3.9–3.14 的 `ddddocr`，部署脚本会自动安装到独立虚拟环境：
 
 ```bash
-npx playwright install --with-deps chromium
+bash scripts/setup-crawler-runtime.sh /data/bidops-storage/.venv-crawler
+```
+
+脚本会写入：
+
+```env
+CRECGEC_PYTHON=/data/bidops-storage/.venv-crawler/bin/python
+```
+
+检查：
+
+```bash
+/data/bidops-storage/.venv-crawler/bin/python -c "import ddddocr; print('ddddocr ok')"
+```
+
+如果自动安装失败，手动执行：
+
+```bash
+sudo apt-get install -y python3 python3-venv python3-pip
+sudo -u bidops bash -lc \
+  'cd /opt/bidops && bash scripts/setup-crawler-runtime.sh /data/bidops-storage/.venv-crawler'
+```
+
+然后把 `CRECGEC_PYTHON` 写入 `/opt/bidops/.env`，重启服务：
+
+```bash
+sudo systemctl restart bidops bidops-ai-worker
 ```
 
 Linux 无桌面环境：

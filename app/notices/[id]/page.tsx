@@ -84,14 +84,14 @@ export default async function NoticeDetailPage({
   if (!notice) {
     return (
       <>
-        <PageHeader title="AI 标讯详情" subtitle="标讯不存在或已被移除" />
+        <PageHeader title="AI 投标标讯详情" subtitle="标讯不存在或已被移除" />
         <div className="card">
           <EmptyState
             title={`未找到标讯 ${id}`}
             description="该标讯可能已被移除，或者链接中的编号不正确。"
             action={
               <Link href="/notices" className={buttonClass()}>
-                返回 AI 标讯列表
+                返回 AI 投标标讯列表
               </Link>
             }
           />
@@ -248,7 +248,7 @@ export default async function NoticeDetailPage({
                 description="该条未附带 PDF / Word / Excel 文件；解析结果仍可查看。"
                 action={
                   <Link href="/notices" className={buttonClass({ variant: "secondary" })}>
-                    返回 AI 标讯列表
+                    返回 AI 投标标讯列表
                   </Link>
                 }
               />

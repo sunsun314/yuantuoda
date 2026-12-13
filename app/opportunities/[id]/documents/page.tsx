@@ -420,7 +420,7 @@ export default function DocumentsPage() {
 
         {companies.length === 0 ? (
           <p className="mt-3 rounded-md border border-status-warn/30 bg-status-warn/5 px-3 py-2 text-[12px] text-status-warn">
-            还没有可用的公司信息，请联系管理员在「管理智能仓 → 公司资质」中维护公司并上传公章。
+            还没有可用的公司信息，请联系管理员在「管理智能仓 → 公司资质管理」中维护公司并上传公章。
           </p>
         ) : selectedCompany ? (
           <div className="mt-3 flex flex-wrap items-center gap-4 rounded-md border border-line bg-surface/50 px-3 py-2.5">
@@ -548,7 +548,7 @@ export default function DocumentsPage() {
             <h2 className="text-[14px] font-semibold text-ink">投标递交</h2>
             <p className="mt-1 text-[12px] leading-5 text-ink-muted">
               报价文件已生成，在这里完成投标。
-              完成后项目进入「AI成交反馈」，AI执行列表不再显示。
+              完成后项目进入「AI成交反馈」，AI投标执行列表不再显示。
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">

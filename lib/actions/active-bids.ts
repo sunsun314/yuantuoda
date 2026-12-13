@@ -124,6 +124,6 @@ export async function listActiveBids(
     return { ok: true, data: { items, total } };
   } catch (error) {
     console.error("[listActiveBids] 查询AI执行失败", error);
-    return { ok: false, error: "AI执行查询失败，请稍后重试" };
+    return { ok: false, error: "AI投标执行查询失败，请稍后重试" };
   }
 }

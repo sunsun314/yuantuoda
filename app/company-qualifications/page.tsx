@@ -191,7 +191,7 @@ export default function CompanyQualificationsPage() {
     <>
       <PageHeader
         title="管理智能仓"
-        subtitle={`公司资质信息管理 · 共 ${total} 家公司 · 仅负责人/管理员可维护`}
+        subtitle={`公司资质管理 · 共 ${total} 家公司 · 仅负责人/管理员可维护`}
         actions={
           <Button
             onClick={() => {

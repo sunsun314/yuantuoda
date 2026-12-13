@@ -168,7 +168,7 @@ export default function QuotesPage() {
     if (unquotedSuppliers.length === 0) {
       show(
         suppliers.length === 0
-          ? "没有可用供应商，请先在供应商管理中添加"
+          ? "没有可用供应商，请先在数字化供应商资产中添加"
           : "所有候选供应商都已发送询价，请直接在记录上录入",
         "error",
       );

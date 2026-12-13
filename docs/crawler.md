@@ -16,7 +16,7 @@
 - 账号密码从「爬虫管理 → 中国中铁采购电子商务平台」读取
 - 会话失效时自动登录，并识别图片验证码；识别失败、滑块或短信验证转为 `NEED_MANUAL_LOGIN`，人工执行一次 `npm run crawler:login` 后继续复用会话
 - 采集频率不得低于 30 分钟一轮，避免对平台造成压力
-- 图片验证码依赖 `ddddocr`（Python 3.9–3.14）：`python3 -m pip install ddddocr`。当前解释器过新时可改用 `python3.14 -m pip install ddddocr`，或设置 `CRECGEC_PYTHON`
+- 图片验证码依赖 `ddddocr`（Python 3.9–3.14）。推荐用独立虚拟环境安装：`bash scripts/setup-crawler-runtime.sh`，脚本会自动选择 Python 3.9–3.14 并输出 `CRECGEC_PYTHON`
 
 ## 1. 配置账号
 

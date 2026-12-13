@@ -227,7 +227,7 @@ export default async function BidHistoryPage({
         subtitle={`共 ${total} 个 · ${statusLabel}；正常进行中的项目不会出现`}
         actions={
           <Link href="/opportunities" className={buttonClass({ variant: "secondary" })}>
-            AI执行
+            AI投标执行
           </Link>
         }
       />
@@ -272,10 +272,10 @@ export default async function BidHistoryPage({
         empty={
           <EmptyState
             title={hasFilter ? "没有符合条件的成交记录" : "还没有已投标记录"}
-            description="已投标、已过期、已作废或流标的项目会归档到这里；正常进行中的项目请到「AI执行」查看。"
+            description="已投标、已过期、已作废或流标的项目会归档到这里；正常进行中的项目请到「AI投标执行」查看。"
             action={
               <Link href="/opportunities" className={buttonClass()}>
-                查看 AI执行
+                查看 AI投标执行
               </Link>
             }
           />

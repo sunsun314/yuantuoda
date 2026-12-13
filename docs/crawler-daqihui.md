@@ -73,7 +73,55 @@ GET https://www.daqihui.com/bcpcrm/rest/api/quotation/inquiry/queryDetail?opport
 | `buyoffer.gmtCreate` / `gmtQuotationExpire` | 发布时间 / 截止时间 |
 | `buyoffer.purchaseItemWriteParamStr` | 采购清单数组 |
 | `buyoffer.tradeMode` / `payType` / `quotationRequirement` | 交易与报价要求 |
+| `buyoffer.addedDesc` / `addedAttach` | 补充说明描述 / 补充说明附件 |
+| `buyoffer.needSignAgreement` | 是否需要先签署保密协议 |
+| `visitor.signedContract` | 当前账号是否已签署 |
+| `config.privacyId` / `privacyName` | 协议标识与名称 |
 | `material.attachments[].fileUrl` | 附件下载地址（OSS 签名链接） |
+
+### 采购要求门禁与签署
+
+部分商机在未签署保密协议时，详情接口会返回：
+
+```text
+needSignAgreement = true
+visitor.signedContract = false
+quotationRequirement = undefined
+addedDesc = undefined
+addedAttach = undefined
+```
+
+此时页面只展示“请阅读并同意《保密协议》”。签署接口：
+
+```text
+POST https://www.daqihui.com/bcpcrm/rest/api/quotation/inquiry/signPrivacy
+```
+
+请求体：
+
+```json
+{
+  "opportunityId": "商机ID",
+  "type": "sign",
+  "privacyId": "可选，通常在 config.privacyId"
+}
+```
+
+签署成功后重新请求 `queryDetail`，采购要求、补充说明和附件才会返回。
+
+爬虫实现上不直接 POST `signPrivacy`，而是：
+
+```text
+打开详情页
+  → 点击“请阅读并同意…”
+  → 等待页面倒计时结束（至少 10 秒）
+  → 勾选协议
+  → 点击“确定”
+  → 页面自身发起签署请求
+  → 重新请求 queryDetail
+```
+
+这样请求由页面自身发出，节奏与人工操作一致。
 
 ## 3. 采集流程
 
@@ -84,7 +132,10 @@ GET https://www.daqihui.com/bcpcrm/rest/api/quotation/inquiry/queryDetail?opport
   → 候选公告按发布时间从新到旧处理
   → 入库前 findCrawlDuplicate 判重（重复直接跳过）
   → 请求详情接口，解析标题、采购人、清单、要求、时间
-  → 下载物料附件到 storage/daqihui/{id}/
+  → 采购要求被保密协议门禁拦截时，打开详情页点击签署，等待倒计时后确定
+  → 重新请求详情接口，获取 quotationRequirement / addedDesc / addedAttach
+  → 下载物料附件和补充说明附件到 storage/daqihui/{id}/
+  → 没有任何附件时，生成「采购要求及商机详情.docx」作为附件
   → 写入 opportunity
   → 有附件时幂等投递 ai_parse_job
   → 写 crawl_run（扫描数 / 新增数 / 跳过数 / 失败数）
@@ -108,6 +159,9 @@ DQH_LIMIT=2                 # 只处理 2 条（调试用，默认不限制）
 DQH_DELAY_MS=1000           # 无附件间隔（毫秒）
 DQH_DELAY_MIN_MS=1000       # 带附件最小间隔
 DQH_DELAY_MAX_MS=2000       # 带附件最大间隔
+DQH_AUTO_SIGN_PRIVACY=0     # 关闭自动签署保密协议（默认开启）
+DQH_SIGN_WAIT_MS=10000      # 签署前等待时间（毫秒，最低 10 秒）
+DQH_SIGN_WAIT_JITTER_MS=1500 # 额外随机等待，避免固定节奏
 ```
 
 爬虫管理页面的「每轮最多入库」对其它爬虫有效，大企汇不使用该字段。
@@ -124,10 +178,14 @@ DQH_DELAY_MAX_MS=2000       # 带附件最大间隔
 
 ## 5. 附件
 
-- 附件来自 `material.attachments`，字段兼容 `fileUrl / url / filePath` 等；
+- 附件来自 `material.attachments` 和 `buyoffer.addedAttach`，字段兼容 `fileUrl / url / filePath` 等；
 - 通过登录会话下载 OSS 签名链接；
 - 保存到 `storage/daqihui/{商机ID}/`，每个商机最多 10 个；
 - 文件记录写入 `opportunity.files`，类型为 `TENDER`；
+- 如果物料附件和补充说明附件都为空，自动生成：
+  `{商机ID}-采购要求及商机详情.docx`
+  内容包括基本信息、采购清单、采购要求、补充说明描述；
+- 生成 DOCX 依赖 python-docx，部署脚本会安装到 `.venv-docx`；
 - 有附件时才投递 AI 解析任务，避免空任务。
 
 ## 6. 账号与运行

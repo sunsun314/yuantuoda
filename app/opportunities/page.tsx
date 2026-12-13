@@ -49,10 +49,10 @@ export default async function ActiveBidsPage({
   if (!result.ok) {
     return (
       <>
-        <PageHeader title="AI执行" subtitle="加载失败" />
+        <PageHeader title="AI投标执行" subtitle="加载失败" />
         <div className="card">
           <EmptyState
-            title="AI执行加载失败"
+            title="AI投标执行加载失败"
             description={result.error}
             action={
               <Link href="/opportunities" className={buttonClass()}>
@@ -184,7 +184,7 @@ export default async function ActiveBidsPage({
   return (
     <>
       <PageHeader
-        title="AI执行"
+        title="AI投标执行"
         subtitle={`共 ${total} 个 · 仅显示「入围 → 文件就绪」且投标截止未过的项目`}
         actions={
           <Link href="/notices" className={buttonClass({ variant: "secondary" })}>

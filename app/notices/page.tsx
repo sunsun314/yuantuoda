@@ -64,7 +64,7 @@ function classificationTone(value: Classification | null | undefined): string {
 function NoticesFallback() {
   return (
     <>
-      <PageHeader title="AI 标讯" subtitle="正在加载标讯…" />
+      <PageHeader title="AI 投标标讯" subtitle="正在加载标讯…" />
       <div className="card mb-4 h-[74px]" />
       <div className="card space-y-3 p-5">
         {Array.from({ length: 4 }).map((_, index) => (
@@ -179,7 +179,7 @@ function NoticesContent() {
   if (error) {
     return (
       <>
-        <PageHeader title="AI 标讯" subtitle="加载失败" />
+        <PageHeader title="AI 投标标讯" subtitle="加载失败" />
         <div className="card">
           <EmptyState
             title="标讯加载失败"
@@ -442,7 +442,7 @@ function NoticesContent() {
   return (
     <>
       <PageHeader
-        title="AI 标讯"
+        title="AI 投标标讯"
         subtitle={`${scopeLabel}共 ${total} 条 · 每页 ${PAGE_SIZE} 条 · 按截止时间排序`}
         actions={
           <Tooltip content="正式版支持">
@@ -560,7 +560,7 @@ function NoticesContent() {
         empty={
           <EmptyState
             title="没有符合条件的标讯"
-            description="默认只展示未截止且未立项的标讯。已立项项目请在「AI执行」或「AI成交反馈」查看；已截止标讯可在「AI成交反馈」查看。"
+            description="默认只展示未截止且未立项的标讯。已立项项目请在「AI投标执行」或「AI成交反馈」查看；已截止标讯可在「AI成交反馈」查看。"
             action={
               <Button variant="secondary" onClick={resetFilters}>
                 重置筛选

@@ -31,7 +31,7 @@ const NAV_ITEMS = [
   },
   {
     href: "/notices",
-    label: "AI 标讯",
+    label: "AI 投标标讯",
     match: (pathname: string) => pathname.startsWith("/notices"),
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -46,7 +46,7 @@ const NAV_ITEMS = [
   },
   {
     href: "/opportunities",
-    label: "AI执行",
+    label: "AI投标执行",
     match: (pathname: string) => pathname.startsWith("/opportunities"),
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -82,7 +82,7 @@ const NAV_ITEMS = [
   },
   {
     href: "/suppliers",
-    label: "供应商",
+    label: "数字化供应商资产",
     match: (pathname: string) => pathname.startsWith("/suppliers"),
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -125,13 +125,13 @@ const NAV_ITEMS = [
 
 function breadcrumb(pathname: string): string {
   if (pathname === "/") return "主看板";
-  if (pathname === "/notices") return "AI 标讯列表";
-  if (pathname === "/opportunities") return "AI执行";
+  if (pathname === "/notices") return "AI 投标标讯列表";
+  if (pathname === "/opportunities") return "AI投标执行";
   if (pathname === "/history") return "AI成交反馈";
   if (pathname === "/approvals") return "审批中心";
   if (pathname === "/users") return "管理智能仓";
   if (pathname === "/crawl-runs") return "管理智能仓 · 爬虫管理";
-  if (pathname === "/company-qualifications") return "管理智能仓 · 公司资质";
+  if (pathname === "/company-qualifications") return "管理智能仓 · 公司资质管理";
   if (pathname.startsWith("/crawl-runs/")) {
     const source = pathname.split("/")[2] ?? "";
     const short =
@@ -144,9 +144,9 @@ function breadcrumb(pathname: string): string {
     const slug = pathname.split("/")[2] ?? "";
     return skillTypeBySlug(slug)?.shortLabel ?? "技能管理";
   }
-  if (pathname.startsWith("/notices/")) return "AI 标讯详情";
-  if (pathname === "/suppliers") return "供应商管理";
-  if (pathname.startsWith("/suppliers/")) return "供应商管理";
+  if (pathname.startsWith("/notices/")) return "AI 投标标讯详情";
+  if (pathname === "/suppliers") return "数字化供应商资产";
+  if (pathname.startsWith("/suppliers/")) return "数字化供应商资产";
   if (pathname === "/logs") return "操作日志";
   if (pathname.startsWith("/opportunities/")) {
     if (pathname.endsWith("/match")) return "供应商匹配";

@@ -115,6 +115,9 @@ export async function resolvePython(): Promise<string | null> {
         process.env.DATA_DIR
           ? path.join(process.env.DATA_DIR, ".venv-docx", "bin", "python")
           : null,
+        process.env.BIDOPS_STORAGE_DIR
+          ? path.join(process.env.BIDOPS_STORAGE_DIR, ".venv-docx", "bin", "python")
+          : null,
         "/data/bidops-storage/.venv-docx/bin/python",
         "python3",
         "python",

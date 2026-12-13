@@ -7,6 +7,8 @@
  *   - 采购方：按 companyId 精确匹配目标公司。
  *
  * 数据来源：登录后的商机搜索接口，使用 crawler_config 中的账号密码自动登录。
+ * 采购要求：需要签署保密协议时，打开详情页等待倒计时后点击签署，并重新拉取详情。
+ * 附件：没有原始附件时，生成“采购要求及商机详情.docx”作为附件。
  * 去重：复用 lib/crawler-dedup.ts，重复公告不请求详情、不下载附件、不入库。
  *
  * 运行：npm run crawler:daqihui
@@ -30,6 +32,7 @@ import { classifyNotice } from "../../lib/actions/notice-classify";
 import { screenNotice } from "../../lib/actions/notice-screening";
 import { stringifyJson } from "../../lib/json";
 import { isSupportedDocument } from "../ai/document-text";
+import { generateDaqihuiDetailDocx } from "./daqihui-detail-docx";
 import type {
   Classification,
   DemoFile,
@@ -47,6 +50,17 @@ const SOURCE = "daqihui";
 const LIST_API = "https://go.daqihui.com/bcpcrm/rest/api/opportunity/v2/mainSearchV2";
 const DETAIL_API = "https://www.daqihui.com/bcpcrm/rest/api/quotation/inquiry/queryDetail";
 const DETAIL_PAGE = "https://www.daqihui.com/go/detail";
+
+/** 采购要求需要签署保密协议时，模拟人工阅读后再签署。默认开启。 */
+const AUTO_SIGN_PRIVACY = process.env.DQH_AUTO_SIGN_PRIVACY !== "0";
+const SIGN_WAIT_MS = Math.max(
+  10_000,
+  Number(process.env.DQH_SIGN_WAIT_MS ?? "10000") || 10_000,
+);
+const SIGN_WAIT_JITTER_MS = Math.max(
+  0,
+  Number(process.env.DQH_SIGN_WAIT_JITTER_MS ?? "1500") || 0,
+);
 
 /** 调试上限：默认不限制每轮总条数。 */
 const DEBUG_LIMIT = (() => {
@@ -338,8 +352,11 @@ function absoluteUrl(value: string): string | null {
   return null;
 }
 
-/** 从物料 attachments 中提取文件地址；兼容不同字段命名。 */
-function collectAttachments(materials: MaterialItem[]): AttachmentRef[] {
+/** 从物料 attachments / 补充说明附件的文件地址；兼容不同字段命名。 */
+function collectAttachments(
+  materials: MaterialItem[],
+  extraAttachments?: unknown,
+): AttachmentRef[] {
   const result: AttachmentRef[] = [];
   const seen = new Set<string>();
 
@@ -378,6 +395,7 @@ function collectAttachments(materials: MaterialItem[]): AttachmentRef[] {
   };
 
   for (const material of materials) walk(material.attachments, 0);
+  walk(extraAttachments, 0);
   return result.slice(0, 10);
 }
 
@@ -385,8 +403,9 @@ async function downloadAttachments(
   context: BrowserContext,
   candidate: DaqihuiCandidate,
   materials: MaterialItem[],
+  extraAttachments?: unknown,
 ): Promise<DemoFile[]> {
-  const refs = collectAttachments(materials);
+  const refs = collectAttachments(materials, extraAttachments);
   if (refs.length === 0) return [];
 
   const { safeFileName, writeStorageFile } = await import("../../lib/storage");
@@ -427,31 +446,210 @@ async function downloadAttachments(
   return files;
 }
 
+interface DaqihuiDetailResponse {
+  success?: boolean;
+  data?: {
+    buyoffer?: Record<string, unknown>;
+    visitor?: Record<string, unknown>;
+    config?: Record<string, unknown>;
+    buyerProfileCompanyName?: string;
+  } | null;
+  errorMsg?: string | null;
+}
+
+async function fetchInquiryDetail(
+  context: BrowserContext,
+  candidate: DaqihuiCandidate,
+): Promise<DaqihuiDetailResponse> {
+  const response = await context.request.get(
+    `${DETAIL_API}?opportunityId=${candidate.externalId}`,
+    {
+      timeout: 60_000,
+      headers: { "cache-control": "no-cache" },
+    },
+  );
+  if (!response.ok()) {
+    throw new Error(`详情接口 HTTP ${response.status()}`);
+  }
+  return (await response.json()) as DaqihuiDetailResponse;
+}
+
+/**
+ * 未签署保密协议时，打开详情页，点击“请阅读并同意《保密协议》”，
+ * 等待倒计时结束后再点击确定。
+ *
+ * 注意：这里刻意走页面交互，不直接调用 signPrivacy 接口。
+ */
+async function signPrivacyIfNeeded(
+  context: BrowserContext,
+  candidate: DaqihuiCandidate,
+  buyoffer: Record<string, unknown>,
+  signedContract: boolean,
+): Promise<boolean> {
+  const needSign = Boolean(buyoffer.needSignAgreement);
+  if (!needSign || signedContract) return false;
+  if (!AUTO_SIGN_PRIVACY) {
+    console.log(
+      `[crawler:${SOURCE}] 商机需要签署保密协议，但 DQH_AUTO_SIGN_PRIVACY=0，跳过：${candidate.externalId}`,
+    );
+    return false;
+  }
+
+  const waitMs = SIGN_WAIT_MS + Math.floor(Math.random() * SIGN_WAIT_JITTER_MS);
+  console.log(
+    `[crawler:${SOURCE}] 采购要求需要签署保密协议，打开详情页等待 ${Math.round(
+      waitMs / 1000,
+    )} 秒后点击确定：${candidate.externalId}`,
+  );
+
+  const page = await context.newPage();
+  try {
+    await page.goto(candidate.detailUrl, {
+      waitUntil: "domcontentloaded",
+      timeout: 60_000,
+    });
+    await page.waitForTimeout(2_500);
+
+    const scopedGate = page
+      .locator("#purchasingRequirements")
+      .getByText(/请阅读并同意/)
+      .first();
+    try {
+      // 这个入口有时被外层容器判定为不可见，但实际可点击；使用 force 避免误判。
+      await scopedGate.click({ force: true, timeout: 15_000 });
+    } catch {
+      const fallbackGate = page.getByText(/请阅读并同意/).first();
+      try {
+        await fallbackGate.click({ force: true, timeout: 10_000 });
+      } catch {
+        console.warn(
+          `[crawler:${SOURCE}] 未找到保密协议入口，可能已签署或页面结构变化：${candidate.externalId}`,
+        );
+        return false;
+      }
+    }
+    const confirm = page.getByRole("button", { name: /确定/ }).last();
+    await confirm.waitFor({ state: "visible", timeout: 15_000 });
+
+    // 页面本身有倒计时；这里再等待 10 秒，确保点击时倒计时已结束。
+    await page.waitForTimeout(waitMs);
+
+    const checkboxText = page.getByText(/您已同意以上协议/).first();
+    if (await checkboxText.isVisible().catch(() => false)) {
+      await checkboxText.click().catch(() => undefined);
+    }
+    const checkbox = page.locator('.ant-modal input[type="checkbox"]').last();
+    if (await checkbox.count().catch(() => 0)) {
+      await checkbox.check({ force: true }).catch(() => undefined);
+    }
+
+    await confirm.click({ timeout: 10_000 });
+    await page.waitForTimeout(1_500);
+
+    // 如果勾选未生效，弹窗不会关闭；再补一次勾选和确定。
+    const modal = page.locator(".ant-modal-wrap").last();
+    if (await modal.isVisible().catch(() => false)) {
+      if (await checkbox.count().catch(() => 0)) {
+        await checkbox.check({ force: true }).catch(() => undefined);
+      }
+      await confirm.click({ timeout: 10_000 }).catch(() => undefined);
+      await page.waitForTimeout(1_500);
+    }
+
+    const stillOpen = await modal.isVisible().catch(() => false);
+    if (stillOpen) {
+      console.warn(
+        `[crawler:${SOURCE}] 保密协议弹窗未关闭，签署可能未完成：${candidate.externalId}`,
+      );
+      return false;
+    }
+
+    console.log(
+      `[crawler:${SOURCE}] 保密协议已通过页面点击签署：${candidate.externalId}`,
+    );
+    // 给服务端一点时间把签署状态同步到详情接口。
+    await page.waitForTimeout(1_000 + Math.floor(Math.random() * 1_000));
+    return true;
+  } catch (error) {
+    console.warn(
+      `[crawler:${SOURCE}] 页面签署保密协议失败：`,
+      error instanceof Error ? error.message : error,
+    );
+    return false;
+  } finally {
+    await page.close().catch(() => undefined);
+  }
+}
+
+function formatShanghaiDateTime(value: Date | null): string | null {
+  if (!value) return null;
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(value);
+}
+
+function htmlToText(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) return "";
+  return value
+    .replace(/<\s*br\s*\/?>/gi, "\n")
+    .replace(/<\/\s*td\s*>/gi, " | ")
+    .replace(/<\/\s*(p|div|li|tr|h[1-6])\s*>/gi, "\n")
+    .replace(/<\s*li[^>]*>/gi, "• ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\r/g, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** 调用详情接口，组装 opportunity 字段与采购清单。 */
 async function parseDetail(
   context: BrowserContext,
   candidate: DaqihuiCandidate,
 ): Promise<DaqihuiDetail> {
-  const response = await context.request.get(
-    `${DETAIL_API}?opportunityId=${candidate.externalId}`,
-    { timeout: 60_000 },
-  );
-  if (!response.ok()) {
-    throw new Error(`详情接口 HTTP ${response.status()}`);
-  }
-  const json = (await response.json()) as {
-    success?: boolean;
-    data?: {
-      buyoffer?: Record<string, unknown>;
-      buyerProfileCompanyName?: string;
-    } | null;
-    errorMsg?: string | null;
-  };
+  let json = await fetchInquiryDetail(context, candidate);
   if (!json.success || !json.data?.buyoffer) {
     throw new Error(json.errorMsg || "详情接口返回为空");
   }
 
-  const buyoffer = json.data.buyoffer;
+  let buyoffer = json.data.buyoffer;
+  let signedContract = Boolean(json.data.visitor?.signedContract);
+
+  const signed = await signPrivacyIfNeeded(
+    context,
+    candidate,
+    buyoffer,
+    signedContract,
+  );
+  if (signed) {
+    json = await fetchInquiryDetail(context, candidate);
+    if (!json.success || !json.data?.buyoffer) {
+      throw new Error(json.errorMsg || "签署后详情接口返回为空");
+    }
+    buyoffer = json.data.buyoffer;
+    signedContract = Boolean(json.data.visitor?.signedContract);
+    if (signedContract) {
+      console.log(
+        `[crawler:${SOURCE}] 已获取签署后的采购要求：${candidate.externalId}`,
+      );
+    }
+  }
+
+  if (AUTO_SIGN_PRIVACY && Boolean(buyoffer.needSignAgreement) && !signedContract) {
+    throw new Error("采购要求需签署保密协议，自动签署后仍未解锁，稍后重试");
+  }
+
   const materials = parseMaterials(buyoffer.purchaseItemWriteParamStr);
 
   const requirements: RequirementLine[] = materials.map((material, index) => ({
@@ -511,6 +709,10 @@ async function parseDetail(
     })
     .map(([, label]) => label);
 
+  if (Boolean(buyoffer.needSignAgreement) && !signedContract) {
+    missing.push("采购要求");
+  }
+
   const complete = Boolean(
     fields.product && fields.unit && fields.quantity !== null && fields.delivery,
   );
@@ -532,20 +734,63 @@ async function parseDetail(
       : candidate.deadline;
   const budgetAmount = null;
 
-  const files = await downloadAttachments(context, candidate, materials);
+  const files = await downloadAttachments(
+    context,
+    candidate,
+    materials,
+    buyoffer.addedAttach,
+  );
+
+  const quotationRequirement = text(buyoffer.quotationRequirement);
+  const addedDescHtml = text(buyoffer.addedDesc);
+  const addedDescText = htmlToText(addedDescHtml);
+  const gatedRequirement =
+    Boolean(buyoffer.needSignAgreement) && !signedContract;
+  const requirementFallback = gatedRequirement
+    ? "需签署保密协议后可见"
+    : "—";
+
+  if (files.length === 0 && (quotationRequirement || addedDescText || requirements.length > 0)) {
+    try {
+      const generated = await generateDaqihuiDetailDocx({
+        title,
+        externalId: candidate.externalId,
+        projectCode,
+        purchaser,
+        publishAt: formatShanghaiDateTime(publishAt),
+        bidDeadline: formatShanghaiDateTime(bidDeadline),
+        projectLocation,
+        sourceUrl: candidate.detailUrl,
+        quotationRequirement,
+        addedDesc: addedDescHtml,
+        materials: requirements,
+      });
+      files.push(generated);
+      console.log(
+        `[crawler:${SOURCE}] 未找到原始附件，已生成采购要求 DOCX：${generated.name}`,
+      );
+    } catch (error) {
+      console.warn(
+        `[crawler:${SOURCE}] 生成采购要求 DOCX 失败：`,
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
 
   const rawText = [
     `采购人：${purchaser ?? "—"}`,
     `商机编号：${projectCode ?? "—"}`,
-    `发布时间：${publishAt ? publishAt.toISOString() : "—"}`,
-    `截止时间：${bidDeadline ? bidDeadline.toISOString() : "—"}`,
+    `发布时间：${formatShanghaiDateTime(publishAt) ?? "—"}`,
+    `截止时间：${formatShanghaiDateTime(bidDeadline) ?? "—"}`,
     `收货地址：${projectLocation || "—"}`,
     `采购清单：`,
     ...requirements.map(
       (item) =>
         `${item.lineNo}. ${item.name}｜${item.spec || "—"}｜${item.qty}${item.unit || ""}`,
     ),
-    `报价要求：${text(buyoffer.quotationRequirement) || "—"}`,
+    `采购要求：${quotationRequirement || requirementFallback}`,
+    `补充说明描述：`,
+    addedDescText || requirementFallback,
     `交易方式：${text(buyoffer.tradeMode) || "—"}`,
     `支付方式：${text(buyoffer.payType) || "—"}`,
     `交货期：${text(buyoffer.deliveryPeriod) || "—"}`,
