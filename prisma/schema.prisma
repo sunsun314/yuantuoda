@@ -93,6 +93,9 @@ model Opportunity {
   quoteAdviceJson       String?   @map("quote_advice_json") @db.LongText
   quoteAdviceAt         DateTime? @map("quote_advice_at")
   quoteAdviceModel      String?   @map("quote_advice_model")
+  /// JSON：目标毛利率推荐 {marginPercent,reason,source,model,generatedAt}
+  marginAdviceJson      String?   @map("margin_advice_json") @db.LongText
+  marginAdviceAt        DateTime? @map("margin_advice_at")
 
   /// AI 供应商推荐结果（JSON）
   supplierRecommendationJson  String?   @map("supplier_recommendation_json") @db.LongText
@@ -104,6 +107,10 @@ model Opportunity {
   bidDocumentSpecModel        String?   @map("bid_document_spec_model")
   /// JSON 字符串：附件中的物料/报价表（最终选中的表）
   materialTableJson           String?   @map("material_table_json") @db.LongText
+  /// JSON：询价快照 [{groupId,groupName,rowIndexes,supplierIds}]
+  inquiryGroupsJson           String?   @map("inquiry_groups_json") @db.LongText
+  /// JSON：按组定商 [{groupId,groupName,quoteId,supplierId,supplierName,amount}]
+  groupSelectionsJson         String?   @map("group_selections_json") @db.LongText
   /// JSON 字符串：完整抽取结果（多文件、多表格、警告、AI 校对）
   materialExtractionJson      String?   @map("material_extraction_json") @db.LongText
   materialTableAt             DateTime? @map("material_table_at")

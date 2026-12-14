@@ -260,7 +260,7 @@ export async function generateQuoteDocument(input: {
       ok: true,
       data: {
         fileUrl,
-        fileName: text(row.fileName ?? row.name, fileUrl.split("/").pop() ?? "报价文件.pdf"),
+        fileName: text(row.fileName ?? row.name, fileUrl.split("/").pop() ?? "报价文件.docx"),
         generatedAt: text(row.generatedAt, new Date().toISOString()),
       },
     };

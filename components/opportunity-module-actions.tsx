@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { buttonClass } from "@/components/button";
+import { canViewCostModule } from "@/components/demo-user";
 import { useOpportunityWorkflow } from "@/components/opportunity-stage";
+import { useDemoUser } from "@/components/use-demo-user";
 import {
   OPPORTUNITY_MODULES,
   currentWorkflowStep,
@@ -12,6 +14,7 @@ import {
 /** 顶部模块入口：只展示已开放的步骤，当前步骤用主按钮突出。 */
 export function OpportunityModuleActions({ id }: { id: string }) {
   const workflow = useOpportunityWorkflow();
+  const user = useDemoUser();
   if (workflow.checking) return null;
 
   const current = currentWorkflowStep(id, workflow);
@@ -19,7 +22,8 @@ export function OpportunityModuleActions({ id }: { id: string }) {
     (item) =>
       item.module !== "overview" &&
       item.module !== "original" &&
-      isModuleUnlocked(item.module, workflow),
+      isModuleUnlocked(item.module, workflow) &&
+      (item.module !== "cost" || canViewCostModule(user?.role)),
   );
 
   return (

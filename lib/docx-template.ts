@@ -2,10 +2,9 @@
  * 基于招标文件原 DOCX 生成报价文件。
  *
  * 目标：保留招标文件原有章节、表格、字体和版式，只替换动态字段，
- * 由 LibreOffice 转成 PDF。Linux 服务器需要：
- *   - libreoffice / soffice
- *   - fonts-noto-cjk（宋体、黑体、仿宋统一映射到 Noto CJK）
+ * 交付填好的 DOCX。旧版 DOC 才用 LibreOffice 转成 DOCX。需要：
  *   - python3 + python-docx（scripts/setup-docx-runtime.sh）
+ *   - 源文件为 .doc 时还需要 libreoffice / soffice
  */
 import { spawn } from "node:child_process";
 import { access, copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -13,6 +12,9 @@ import { constants as fsConstants, existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import AdmZip from "adm-zip";
+
+import { decodeZipEntryName } from "./extract/zip-name";
 import { readStorageFile, resolveStoragePath, toStorageKey } from "./storage";
 
 export interface DocxQuoteRow {
@@ -46,7 +48,7 @@ export interface DocxBidInput {
 }
 
 export interface DocxBidResult {
-  pdf: Buffer;
+  docx: Buffer;
   filledFields: number;
   filledCells: number;
 }
@@ -205,32 +207,156 @@ async function convert(
   return path.join(tempDir, `${base}.${target}`);
 }
 
-export async function renderBidFromDocx(input: DocxBidInput): Promise<DocxBidResult> {
-  const [soffice, python] = await Promise.all([resolveSoffice(), resolvePython()]);
-  if (!soffice) {
-    throw new Error("未找到 LibreOffice（soffice），无法按原版式生成 PDF");
+export interface OpenedBidDocx {
+  docxPath: string;
+  close: () => Promise<void>;
+}
+
+function zipEntryName(entry: AdmZip.IZipEntry): string {
+  const raw = Buffer.isBuffer(entry.rawEntryName)
+    ? entry.rawEntryName
+    : Buffer.from(String(entry.rawEntryName ?? entry.entryName));
+  const meta = entry as AdmZip.IZipEntry & {
+    efs?: boolean;
+    header?: { flags_efs?: boolean; flags?: number };
+  };
+  const utf8Flag = Boolean(
+    meta.efs ||
+      meta.header?.flags_efs ||
+      ((meta.header?.flags ?? 0) & 0x800) !== 0,
+  );
+  return decodeZipEntryName(raw, utf8Flag);
+}
+
+function wordScore(name: string, size: number): number {
+  const base = /询价|采购|报价|投标/.test(name) ? 1_000_000 : 0;
+  return base + size;
+}
+
+async function writeWordBytes(
+  bytes: Buffer,
+  extension: ".doc" | ".docx",
+  tempDir: string,
+): Promise<string> {
+  if (extension === ".docx") {
+    const docxPath = path.join(tempDir, "source.docx");
+    await writeFile(docxPath, bytes);
+    return docxPath;
   }
+  const docPath = path.join(tempDir, "source.doc");
+  await writeFile(docPath, bytes);
+  const soffice = await resolveSoffice();
+  if (!soffice) {
+    throw new Error("未找到 LibreOffice（soffice），无法把旧版 DOC 转成 DOCX");
+  }
+  return convert(soffice, docPath, "docx", tempDir);
+}
+
+async function docxFromZip(bytes: Buffer, tempDir: string): Promise<string> {
+  const zip = new AdmZip(bytes);
+  const candidates: Array<{ name: string; extension: ".doc" | ".docx"; data: Buffer }> = [];
+  for (const entry of zip.getEntries()) {
+    if (entry.isDirectory) continue;
+    const name = zipEntryName(entry).replace(/\\/g, "/");
+    if (name.includes("__MACOSX") || path.basename(name).startsWith("~$")) continue;
+    const extension = path.extname(name).toLowerCase();
+    if (extension !== ".doc" && extension !== ".docx") continue;
+    candidates.push({
+      name,
+      extension,
+      data: entry.getData(),
+    });
+  }
+  if (candidates.length === 0) {
+    throw new Error("招标压缩包里没有 DOC 或 DOCX");
+  }
+  candidates.sort(
+    (left, right) => wordScore(right.name, right.data.length) - wordScore(left.name, left.data.length),
+  );
+  const chosen = candidates[0];
+  return writeWordBytes(chosen.data, chosen.extension, tempDir);
+}
+
+/** 把招标 DOC、DOCX 或 ZIP 中的 Word 准备成可填充的 DOCX。 */
+export async function openBidDocx(sourceFile: string): Promise<OpenedBidDocx> {
+  const key = toStorageKey(sourceFile);
+  if (!key) throw new Error(`无法识别招标文件路径：${sourceFile}`);
+  const extension = path.extname(key).toLowerCase();
+  if (extension !== ".doc" && extension !== ".docx" && extension !== ".zip") {
+    throw new Error(`报价文件只从 DOC、DOCX 或包含 Word 的 ZIP 生成，当前为 ${extension}`);
+  }
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), "bidops-docx-src-"));
+  const close = () => rm(tempDir, { recursive: true, force: true }).then(() => undefined);
+  try {
+    const bytes = await readStorageFile(key);
+    const docxPath =
+      extension === ".zip"
+        ? await docxFromZip(bytes, tempDir)
+        : await writeWordBytes(bytes, extension, tempDir);
+    return { docxPath, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+/** 读取第一张报价表的表头，供没有版式解析结果时填充。 */
+export async function readQuoteTableColumns(docxPath: string): Promise<string[]> {
+  const python = await resolvePython();
+  if (!python) {
+    throw new Error("未找到带有 python-docx 的 Python，无法读取报价表");
+  }
+  const script = [
+    "import json, sys",
+    "from docx import Document",
+    "doc = Document(sys.argv[1])",
+    "found = []",
+    "for table in doc.tables:",
+    "    if not table.rows: continue",
+    "    header, seen = [], set()",
+    "    for cell in table.rows[0].cells:",
+    "        text = cell.text.strip().replace('\\n', '')",
+    "        if not text or text in seen: continue",
+    "        seen.add(text)",
+    "        header.append(text)",
+    "    blob = ''.join(header)",
+    "    if any(key in blob for key in ('单价', '合价', '总价', '金额')):",
+    "        found = header",
+    "        break",
+    "print(json.dumps(found, ensure_ascii=False))",
+  ].join("\n");
+  const result = await runCommand(python, ["-c", script, docxPath], PYTHON_TIMEOUT_MS);
+  const parsed = JSON.parse(result.stdout.trim().split("\n").pop() || "[]") as unknown;
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter((column): column is string => typeof column === "string" && column.trim().length > 0);
+}
+
+export async function renderBidFromDocx(input: DocxBidInput): Promise<DocxBidResult> {
+  const python = await resolvePython();
   if (!python) {
     throw new Error("未找到带有 python-docx 的 Python，无法填充 Word 模板");
   }
 
-  const key = toStorageKey(input.sourceFile);
-  if (!key) throw new Error(`无法识别招标文件路径：${input.sourceFile}`);
-  const extension = path.extname(key).toLowerCase();
-  if (extension !== ".doc" && extension !== ".docx") {
-    throw new Error(`原版式生成只支持 DOC/DOCX，当前为 ${extension}`);
-  }
+  const localDocx =
+    path.isAbsolute(input.sourceFile) &&
+    path.extname(input.sourceFile).toLowerCase() === ".docx" &&
+    existsSync(input.sourceFile);
 
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "bidops-docx-"));
   try {
-    const sourceCopy = path.join(tempDir, `source${extension}`);
-    await writeFile(sourceCopy, await readStorageFile(key));
-
-    let sourceDocx: string;
-    if (extension === ".docx") {
-      sourceDocx = sourceCopy;
-    } else {
-      sourceDocx = await convert(soffice, sourceCopy, "docx", tempDir);
+    let sourceDocx = input.sourceFile;
+    if (!localDocx) {
+      const key = toStorageKey(input.sourceFile);
+      if (!key) throw new Error(`无法识别招标文件路径：${input.sourceFile}`);
+      const extension = path.extname(key).toLowerCase();
+      if (extension !== ".doc" && extension !== ".docx" && extension !== ".zip") {
+        throw new Error(`原版式生成只支持 DOC/DOCX/ZIP，当前为 ${extension}`);
+      }
+      const bytes = await readStorageFile(key);
+      sourceDocx =
+        extension === ".zip"
+          ? await docxFromZip(bytes, tempDir)
+          : await writeWordBytes(bytes, extension, tempDir);
     }
 
     const imagePaths = {
@@ -280,10 +406,9 @@ export async function renderBidFromDocx(input: DocxBidInput): Promise<DocxBidRes
       throw new Error(parsed.error || "填充 Word 模板失败");
     }
 
-    const pdfPath = await convert(soffice, filledDocx, "pdf", tempDir);
-    const pdf = await readFile(pdfPath);
+    const docx = await readFile(filledDocx);
     return {
-      pdf,
+      docx,
       filledFields: parsed.filledFields ?? 0,
       filledCells: parsed.filledCells ?? 0,
     };

@@ -41,6 +41,11 @@ export function roleLabel(role: string): string {
   return ROLE_LABELS[role] ?? role;
 }
 
+/** 推荐与成本只给投标负责人和管理角色，业务员不进入这一页。 */
+export function canViewCostModule(role: string | null | undefined): boolean {
+  return role === "BID_LEAD" || role === "MANAGER" || role === "ADMIN";
+}
+
 export function readDemoUser(): DemoUser | null {
   if (typeof window === "undefined") return null;
   try {

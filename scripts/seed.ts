@@ -883,6 +883,7 @@ async function seedSkills(): Promise<void> {
           type: meta.type,
           ...base,
           fileName: "内置默认",
+          rulesText: "defaultRules" in meta ? meta.defaultRules : null,
           isActive: activeCount === 0,
           activatedAt: activeCount === 0 ? now : null,
         },

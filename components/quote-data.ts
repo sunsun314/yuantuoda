@@ -21,6 +21,7 @@ import {
   createInquiry as actionCreateInquiry,
   listQuotes as actionListQuotes,
   recommendQuotes as actionRecommendQuotes,
+  selectGroupQuote as actionSelectGroupQuote,
   selectQuote as actionSelectQuote,
   upsertQuote as actionUpsertQuote,
 } from "@/lib/actions/quote";
@@ -97,6 +98,9 @@ function toItems(value: unknown): QuoteItem[] {
       remark: text(row.remark, ""),
       brand: text(row.brand, ""),
       deliveryDate: text(row.deliveryDate ?? row.delivery_date, ""),
+      groupId: textOrNull(row.groupId ?? row.group_id),
+      groupName: textOrNull(row.groupName ?? row.group_name),
+      rowIndex: numOrNull(row.rowIndex ?? row.row_index),
     };
   });
 }
@@ -171,10 +175,12 @@ export async function matchSuppliers(input: {
 export async function createInquiry(input: {
   opportunityId: string;
   supplierIds: string[];
+  groups?: Array<{ groupId: string; supplierIds: string[] }>;
 }): Promise<ActionResult<CreateInquiryResult>> {
   const result = await actionCreateInquiry({
     opportunityId: input.opportunityId,
     supplierIds: input.supplierIds,
+    groups: input.groups,
   });
   if (!result.ok) return result;
   return {
@@ -195,6 +201,15 @@ export async function listQuotes(input: {
       .map(toQuoteSummary)
       .sort((a, b) => a.finalCost - b.finalCost),
   };
+}
+
+export async function selectGroupQuote(input: {
+  opportunityId: string;
+  groupId: string;
+  quoteId: string;
+  actorId?: string;
+}) {
+  return actionSelectGroupQuote(input);
 }
 
 export async function selectQuote(input: {

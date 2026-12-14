@@ -145,8 +145,11 @@ export function readQuoteAdvice(
   raw: string | null | undefined,
   opportunityId: string,
 ): QuoteAdvice | null {
-  const value = parseJson<Partial<QuoteAdvice> | null>(raw, null);
-  if (!value || typeof value !== "object" || !Array.isArray(value.items)) {
+  const value = parseJson<(Partial<QuoteAdvice> & { kind?: string }) | null>(raw, null);
+  if (!value || typeof value !== "object" || value.kind === "GROUP_PLANS") {
+    return null;
+  }
+  if (!Array.isArray(value.items)) {
     return null;
   }
   const items = value.items.filter(

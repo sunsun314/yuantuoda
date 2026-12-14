@@ -414,6 +414,21 @@ export function readQuoteItems(raw: string | null | undefined): QuoteItem[] {
             : typeof item.deliveryDate === "string"
               ? item.deliveryDate
               : "",
+        groupId:
+          typeof item.group_id === "string"
+            ? item.group_id
+            : typeof item.groupId === "string"
+              ? item.groupId
+              : null,
+        groupName:
+          typeof item.group_name === "string"
+            ? item.group_name
+            : typeof item.groupName === "string"
+              ? item.groupName
+              : null,
+        rowIndex: Number.isFinite(Number(item.row_index ?? item.rowIndex))
+          ? Number(item.row_index ?? item.rowIndex)
+          : null,
       };
     })
     .filter((item): item is QuoteItem => item !== null);

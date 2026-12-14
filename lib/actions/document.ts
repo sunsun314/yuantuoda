@@ -3,7 +3,7 @@
 /**
  * 报价文件生成。
  *
- * - 生成物为 PDF，写到共享存储 generated/{opportunityId}-{caseNo}.pdf，通过 /files 路由访问；
+ * - 生成物为 DOCX，写到共享存储 generated/{opportunityId}-{caseNo}.docx，通过 /files 路由访问；
  * - 使用业务员选择的投标公司信息与公章；
  * - bidFiles 以 JSON 数组存于 opportunity.bid_files，重复生成覆盖同路径条目；
  * - DOC_READY 且已生成报价文件后允许提交投标。
@@ -14,15 +14,25 @@ import { prisma } from "../db";
 import { decimalToNumber, pickId } from "../convert";
 import { readCostJson } from "../cost";
 import { stringifyJson } from "../json";
+import {
+  readGroupSelections,
+  readInquiryGroups,
+  selectionsComplete,
+  stitchSelectedItems,
+} from "../group-quote";
 import { readParsed, readFiles, readQuoteItems } from "../mappers";
 import {
   readBidDocumentSpec,
   type BidDocumentSpec,
   type BidDocumentTable,
 } from "../bid-document-spec";
-import { htmlToPdf } from "../pdf";
 import { quoteColumnRole, usesBaseAndFee } from "../quote-columns";
-import { renderBidFromDocx, type DocxQuoteRow } from "../docx-template";
+import {
+  openBidDocx,
+  readQuoteTableColumns,
+  renderBidFromDocx,
+  type DocxQuoteRow,
+} from "../docx-template";
 import {
   readStorageFile,
   removeStorageFile,
@@ -582,7 +592,7 @@ function buildSpecHtml(params: {
 /**
  * 生成报价文件：generateDocument({ opportunityId, companyId })
  * 前置：已定商 + 成本卡已签署 + 选择投标公司；
- * 输出 PDF，重复生成覆盖同一路径并清理旧的报价文件。
+ * 输出 DOCX，重复生成覆盖同一路径并清理旧的报价文件。需要 PDF 时由人工另行转换。
  */
 export async function generateDocument(
   input: GenerateDocumentInput,
@@ -643,15 +653,40 @@ export async function generateDocument(
       parsed?.notice?.caseNo ??
       opportunity.projectCode ??
       opportunity.id.toString();
-    const fileName = `${opportunity.id}-${safeFileName(caseNo)}.pdf`;
+    const fileName = `${opportunity.id}-${safeFileName(caseNo)}.docx`;
     const storageKey = `generated/${fileName}`;
 
     let bidPrice =
       decimalToNumber(opportunity.bidPrice) ?? cost.suggestedPrice;
     const generatedAt = new Date();
 
-    const requirements = parsed?.requirements ?? [];
-    const quoteItems = readQuoteItems(quote.items);
+    const inquiryGroups = readInquiryGroups(opportunity.inquiryGroupsJson);
+    const groupSelections = readGroupSelections(opportunity.groupSelectionsJson);
+    const grouped =
+      selectionsComplete(inquiryGroups, groupSelections);
+    const groupedQuotes = grouped
+      ? await prisma.supplierQuote.findMany({
+          where: { opportunityId },
+          include: { supplier: { select: { name: true } } },
+        })
+      : [];
+    const quoteItems = grouped
+      ? stitchSelectedItems(
+          inquiryGroups,
+          groupSelections,
+          groupedQuotes.map((item) => ({
+            id: item.id.toString(),
+            supplierId: item.supplierId.toString(),
+            supplierName: item.supplier.name,
+            goodsCost: decimalToNumber(item.goodsCost) ?? 0,
+            freightCost: decimalToNumber(item.freightCost) ?? 0,
+            taxCost: decimalToNumber(item.taxCost) ?? 0,
+            otherCost: decimalToNumber(item.otherCost) ?? 0,
+            items: readQuoteItems(item.items),
+          })),
+        )
+      : readQuoteItems(quote.items);
+    const requirements = grouped ? [] : (parsed?.requirements ?? []);
     const baseAmounts =
       requirements.length > 0
         ? requirements.map((_item, index) => quoteItems[index]?.amount ?? 0)
@@ -774,18 +809,6 @@ export async function generateDocument(
       }
     }
 
-    const [sealDataUri, licenseDataUri, bankAccountDataUri] = await Promise.all([
-      storageImageDataUri(company.sealPath, { maxWidth: 600, format: "png" }),
-      storageImageDataUri(company.businessLicensePath, { maxWidth: 1600, quality: 82 }),
-      storageImageDataUri(company.bankAccountPath, { maxWidth: 1600, quality: 82 }),
-    ]);
-
-    const quoteChapter = documentSpec?.chapters.find((chapter) =>
-      chapter.tables.some((table) => table.title === documentSpec.quoteTable?.title),
-    );
-    const quoteHeaderText =
-      documentSpec?.quoteTable?.headerText ?? quoteChapter?.templateText ?? null;
-    const quoteFooterText = documentSpec?.quoteTable?.footerText ?? null;
     const companyInfo = {
       name: company.name,
       creditCode: company.creditCode,
@@ -794,40 +817,6 @@ export async function generateDocument(
       contactName: company.contactName,
       contactPhone: company.contactPhone,
     };
-
-    const html = documentSpec
-      ? buildSpecHtml({
-          projectName: opportunity.title,
-          projectCode: caseNo,
-          purchaser: opportunity.purchaser ?? "—",
-          bidDeadline: opportunity.bidDeadline
-            ? formatDate(opportunity.bidDeadline)
-            : "未设置",
-          company: companyInfo,
-          sealDataUri,
-          licenseDataUri,
-          bankAccountDataUri,
-          lines,
-          bidPrice,
-          generatedAt,
-          spec: documentSpec,
-          fields: parsed?.fields ?? {},
-        })
-      : buildHtml({
-          projectName: opportunity.title,
-          projectCode: caseNo,
-          purchaser: opportunity.purchaser ?? "—",
-          bidDeadline: opportunity.bidDeadline
-            ? formatDate(opportunity.bidDeadline)
-            : "未设置",
-          company: companyInfo,
-          sealDataUri,
-          quoteHeaderText,
-          quoteFooterText,
-          lines,
-          bidPrice,
-          generatedAt,
-        });
 
     const previousFiles = readFiles(opportunity.bidFiles);
     for (const oldFile of previousFiles) {
@@ -838,55 +827,63 @@ export async function generateDocument(
       }
     }
 
-    let pdf: Buffer | null = null;
-    let renderer = "html";
-    if (documentSpec && documentSpec.quoteTable) {
-      const sourceFile = readFiles(opportunity.files).find(
-        (file) =>
-          file.type === "TENDER" && /\.docx?$/i.test(file.path),
-      );
-      const startChapter =
-        documentSpec.chapters.find(
-          (chapter) =>
-            chapter.partOfBid !== false && /报价|投标|响应/.test(chapter.title),
-        ) ?? documentSpec.chapters.find((chapter) => chapter.partOfBid !== false);
-      if (sourceFile && startChapter) {
-        try {
-          const result = await renderBidFromDocx({
-            sourceFile: sourceFile.path,
-            startMarker: bidStartMarker(startChapter.title),
-            projectName: opportunity.title,
-            totalAmount: bidPrice,
-            amountChinese: chineseAmount(bidPrice),
-            company: companyInfo,
-            quote: {
-              columns: documentSpec.quoteTable.columns,
-              rows: templateQuoteRows(
-                documentSpec.quoteTable.columns,
-                lines,
-                requirements,
-                parsed?.fields ?? {},
-              ),
-            },
-            images: {
-              seal: company.sealPath,
-              license: company.businessLicensePath,
-              bankAccount: company.bankAccountPath,
-            },
-            generatedAt,
-          });
-          pdf = result.pdf;
-          renderer = "docx";
-        } catch (error) {
-          console.warn("[generateDocument] 原版式生成失败，回退 HTML 模板", error);
-        }
+    const tenderFiles = readFiles(opportunity.files).filter((file) => file.type === "TENDER");
+    const sourceFile =
+      tenderFiles.find((file) => /\.docx?$/i.test(file.path)) ??
+      tenderFiles.find((file) => /\.zip$/i.test(file.path));
+    if (!sourceFile) {
+      return {
+        ok: false,
+        code: "GATE_BLOCKED",
+        error: "报价文件按招标 Word 原件填充。请先上传 DOC、DOCX，或包含 Word 的 ZIP。",
+      };
+    }
+    const startChapter = documentSpec?.chapters.find(
+      (chapter) =>
+        chapter.partOfBid !== false && /报价|投标|响应/.test(chapter.title),
+    ) ?? documentSpec?.chapters.find((chapter) => chapter.partOfBid !== false);
+    const opened = await openBidDocx(sourceFile.path);
+    let filled;
+    try {
+      const columns = documentSpec?.quoteTable?.columns?.length
+        ? documentSpec.quoteTable.columns
+        : await readQuoteTableColumns(opened.docxPath);
+      if (columns.length === 0) {
+        return {
+          ok: false,
+          code: "GATE_BLOCKED",
+          error: "招标 Word 中没有找到报价表，无法生成报价文件。",
+        };
       }
+      filled = await renderBidFromDocx({
+        sourceFile: opened.docxPath,
+        startMarker: startChapter ? bidStartMarker(startChapter.title) : "",
+        projectName: opportunity.title,
+        totalAmount: bidPrice,
+        amountChinese: chineseAmount(bidPrice),
+        company: companyInfo,
+        quote: {
+          columns,
+          rows: templateQuoteRows(
+            columns,
+            lines,
+            requirements,
+            parsed?.fields ?? {},
+          ),
+        },
+        images: {
+          seal: company.sealPath,
+          license: company.businessLicensePath,
+          bankAccount: company.bankAccountPath,
+        },
+        generatedAt,
+      });
+    } finally {
+      await opened.close();
     }
-    if (!pdf) {
-      pdf = await htmlToPdf(html);
-    }
-    const stored = await writeStorageFile(storageKey, pdf, {
-      contentType: "application/pdf",
+    const stored = await writeStorageFile(storageKey, filled.docx, {
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       upsert: true,
     });
     const fileUrl = stored.url;
@@ -920,7 +917,7 @@ export async function generateDocument(
           action: "document.generate",
           bizType: "OPPORTUNITY",
           bizId: opportunity.id,
-          summary: `生成报价文件 ${fileName}（${stored.size} 字节，投标公司：${company.name}，渲染：${renderer}）`,
+          summary: `生成报价文件 ${fileName}（${stored.size} 字节，投标公司：${company.name}，格式：docx）`,
           before: { bidFiles: previousFiles },
           after: {
             bidFiles: nextFiles,
@@ -928,7 +925,7 @@ export async function generateDocument(
             bidPrice,
             companyId: company.id,
             companyName: company.name,
-            renderer,
+            format: "docx",
             generatedAt: generatedAt.toISOString(),
           },
         },
@@ -944,7 +941,10 @@ export async function generateDocument(
     console.error("[generateDocument] 生成报价文件失败", error);
     return {
       ok: false,
-      error: "报价文件生成失败，请稍后重试（如持续失败请联系管理员检查 Chromium）",
+      error:
+        error instanceof Error && error.message
+          ? error.message
+          : "报价文件生成失败，请稍后重试",
     };
   }
 }

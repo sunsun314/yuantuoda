@@ -3,17 +3,22 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/components/cn";
+import { canViewCostModule } from "@/components/demo-user";
 import { useOpportunityWorkflow } from "@/components/opportunity-stage";
+import { useDemoUser } from "@/components/use-demo-user";
 import { OPPORTUNITY_MODULES, isModuleUnlocked } from "@/lib/flow";
 
 export function OpportunityTabs({ id }: { id: string }) {
   const pathname = usePathname();
   const workflow = useOpportunityWorkflow();
+  const user = useDemoUser();
   const base = `/opportunities/${id}`;
 
-  const tabs = OPPORTUNITY_MODULES.filter((tab) =>
-    isModuleUnlocked(tab.module, workflow),
-  );
+  const tabs = OPPORTUNITY_MODULES.filter((tab) => {
+    if (!isModuleUnlocked(tab.module, workflow)) return false;
+    if (tab.module === "cost" && !canViewCostModule(user?.role)) return false;
+    return true;
+  });
   const hasActiveTab = tabs.some(
     (tab) => pathname === `${base}${tab.segment}`,
   );

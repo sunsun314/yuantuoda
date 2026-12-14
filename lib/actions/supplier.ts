@@ -28,8 +28,10 @@ import {
   type SupplierRecommendContext,
 } from "../ai/prompts/supplier-recommend";
 import {
+  assignSuppliersToGroups,
   buildFallbackSupplierRecommendation,
   normalizeAiSupplierRecommendation,
+  type SupplierGroupAssignment,
   type SupplierRecommendation,
 } from "../supplier-recommend";
 import { systemPromptWithSkillRules } from "../skill-rules";
@@ -41,6 +43,9 @@ import {
   type SupplierSourcingItem,
 } from "../supplier-sourcing";
 import { resolveActor, writeLog } from "./log";
+import { readMaterialTable } from "../material-table";
+import { materialNameColumnIndex } from "../material-groups";
+import type { SupplierRecommendGroup } from "../ai/prompts/supplier-recommend";
 
 /** 匹配页最多展示的候选数量（契约要求 5~6 个）。 */
 const MAX_CANDIDATES = 6;
@@ -301,6 +306,7 @@ export async function matchSuppliers(
 function toCandidate(
   scored: ScoredSupplier,
   sourcingLabel?: string | null,
+  matchedGroupIds: string[] = [],
 ): SupplierRecommendCandidate {
   const { row, match } = scored;
   return {
@@ -321,7 +327,58 @@ function toCandidate(
         )
       : match.missing,
     sourcing: sourcingLabel ?? null,
+    matchedProduct: sourcingLabel ?? null,
+    matchedGroupIds,
   };
+}
+
+const MAX_RECOMMEND_GROUPS = 15;
+
+function isPlaceholderGroupName(name: string): boolean {
+  return /^第\s*\d+\s*组$/.test(name.trim());
+}
+
+/** 只使用物料明细里已保存的分组，不再把需求行或总推荐拆成组。 */
+function groupsFromMaterialTable(
+  materialTableJson: string | null,
+): SupplierRecommendGroup[] {
+  const table = readMaterialTable(materialTableJson);
+  if (!table) return [];
+  const nameIndex = materialNameColumnIndex(table.columns);
+  return (table.groups ?? [])
+    .filter((group) => group.rowIndexes.length > 0 && group.name.trim())
+    .slice(0, MAX_RECOMMEND_GROUPS)
+    .map((group) => {
+      const materialNames = group.rowIndexes
+        .map((index) => (nameIndex >= 0 ? table.rows[index]?.[nameIndex] ?? "" : ""))
+        .map((value) => value.replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+      const matchNames = [
+        ...new Set(
+          [...materialNames, group.name.trim()].filter(
+            (name) => name && !isPlaceholderGroupName(name),
+          ),
+        ),
+      ];
+      return {
+        groupId: group.id,
+        name: group.name.trim(),
+        rowCount: group.rowIndexes.length,
+        matchNames,
+      };
+    });
+}
+
+function supplierMatchesGroup(
+  supplier: {
+    primaryCategory?: string | null;
+    mainProducts?: string | null;
+    supplyCategorySummary?: string | null;
+  },
+  group: SupplierRecommendGroup,
+): boolean {
+  const names = group.matchNames?.length ? group.matchNames : [group.name];
+  return names.some((name) => supplierMatchesSourcingProduct(supplier, name));
 }
 
 /** 按第一阶段来源筛选第二阶段候选供应商。 */
@@ -380,11 +437,84 @@ function sourceCandidatePool(
   return { pool: [...selected.values()], labels, note: null };
 }
 
+async function prepareRecommendContext(opportunityId: number): Promise<
+  ActionResult<{ ctx: SupplierRecommendContext; title: string }>
+> {
+  const opportunity = await prisma.opportunity.findUnique({
+    where: { id: opportunityId },
+    select: {
+      id: true,
+      title: true,
+      categoryCode: true,
+      regionCode: true,
+      parsedJson: true,
+      materialTableJson: true,
+    },
+  });
+  if (!opportunity) {
+    return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
+  }
+
+  const recommendGroups = groupsFromMaterialTable(opportunity.materialTableJson);
+  if (recommendGroups.length === 0) {
+    return { ok: false, code: "NO_GROUPS", error: "请先在物料明细中保存分组" };
+  }
+
+  const suppliers = await prisma.supplier.findMany({
+    orderBy: [{ supplierCode: "asc" }, { id: "asc" }],
+  });
+  const targetCategory = opportunity.categoryCode;
+  const targetRegion = opportunity.regionCode;
+  const categoryLabel = categoryName(targetCategory) ?? targetCategory ?? "目标品类";
+  const regionLabel = regionShortName(targetRegion) ?? targetRegion ?? "目标地区";
+  const parsed = readParsed(opportunity.parsedJson);
+  const basisRows = await prisma.supplierSelectionBasis.findMany({
+    select: { type: true, market: true, location: true, mainProducts: true },
+  });
+  const sourcing = buildSupplierSourcingPlan({
+    requirements: recommendGroups.flatMap((group) =>
+      (group.matchNames?.length ? group.matchNames : [group.name]).map((name) => ({
+        name,
+      })),
+    ),
+    projectLocation:
+      parsed?.fields?.projectLocation ?? regionName(targetRegion) ?? null,
+    basisRows,
+  });
+  const sourcePool = sourceCandidatePool(suppliers, sourcing);
+  const scored = scoreSuppliers(
+    sourcePool.pool,
+    targetCategory,
+    targetRegion,
+    categoryLabel,
+    regionLabel,
+    Date.now(),
+    { ignoreBusinessLicenseExpiry: true },
+  );
+  if (scored.length === 0) {
+    return { ok: false, code: "NO_CANDIDATES", error: "当前没有可推荐的供应商" };
+  }
+
+  const ctx: SupplierRecommendContext = {
+    projectTitle: opportunity.title,
+    categoryName: categoryLabel,
+    regionName: regionLabel,
+    sourcing,
+    groups: recommendGroups,
+    candidates: scored.slice(0, AI_CANDIDATE_LIMIT).map((item) => {
+      const matchedGroupIds = recommendGroups
+        .filter((group) => supplierMatchesGroup(item.row, group))
+        .map((group) => group.groupId);
+      return toCandidate(item, sourcePool.labels.get(item.row.id), matchedGroupIds);
+    }),
+  };
+  return { ok: true, data: { ctx, title: opportunity.title } };
+}
+
 /**
  * AI 供应商推荐：recommendSuppliersWithAi({ opportunityId })
  *
- * 规则打分取前 30 家 → 压缩为结构化信号 → 模型重排 → 校验 → 规则兜底。
- * 不读取资质文件内容，不处理图片，photoCount 仅数量。
+ * 按已保存的物料组，每组从候选中指定一家，并保留该组的多家备选。
  */
 export async function recommendSuppliersWithAi(
   input: RecommendSuppliersWithAiInput,
@@ -395,68 +525,10 @@ export async function recommendSuppliersWithAi(
   }
 
   try {
-    const opportunity = await prisma.opportunity.findUnique({
-      where: { id: opportunityId },
-      select: {
-        id: true,
-        title: true,
-        categoryCode: true,
-        regionCode: true,
-        parsedJson: true,
-      },
-    });
-    if (!opportunity) {
-      return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
-    }
-
-    const suppliers = await prisma.supplier.findMany({
-      orderBy: [{ supplierCode: "asc" }, { id: "asc" }],
-    });
-
-    const targetCategory = opportunity.categoryCode;
-    const targetRegion = opportunity.regionCode;
-    const categoryLabel =
-      categoryName(targetCategory) ?? targetCategory ?? "目标品类";
-    const regionLabel =
-      regionShortName(targetRegion) ?? targetRegion ?? "目标地区";
-
-    // 第一阶段：固定规则选择货品来源，不读取 Skill 文档。
-    const parsed = readParsed(opportunity.parsedJson);
-    const basisRows = await prisma.supplierSelectionBasis.findMany({
-      select: { type: true, market: true, location: true, mainProducts: true },
-    });
-    const sourcing = buildSupplierSourcingPlan({
-      requirements: parsed?.requirements ?? [],
-      fallbackProduct: parsed?.fields?.product ?? null,
-      projectLocation:
-        parsed?.fields?.projectLocation ?? regionName(targetRegion) ?? null,
-      basisRows,
-    });
-    const sourcePool = sourceCandidatePool(suppliers, sourcing);
-
-    const scored = scoreSuppliers(
-      sourcePool.pool,
-      targetCategory,
-      targetRegion,
-      categoryLabel,
-      regionLabel,
-      Date.now(),
-      { ignoreBusinessLicenseExpiry: true },
-    );
-
-    if (scored.length === 0) {
-      return { ok: false, code: "NO_CANDIDATES", error: "当前没有可推荐的供应商" };
-    }
-
-    const ctx: SupplierRecommendContext = {
-      projectTitle: opportunity.title,
-      categoryName: categoryLabel,
-      regionName: regionLabel,
-      sourcing,
-      candidates: scored
-        .slice(0, AI_CANDIDATE_LIMIT)
-        .map((item) => toCandidate(item, sourcePool.labels.get(item.row.id))),
-    };
+    const prepared = await prepareRecommendContext(opportunityId);
+    if (!prepared.ok) return prepared;
+    const { ctx } = prepared.data;
+    const opportunity = { id: opportunityId, title: prepared.data.title };
 
     const generatedAt = new Date();
     const config = getDeepSeekConfig();
@@ -502,12 +574,6 @@ export async function recommendSuppliersWithAi(
       );
     }
 
-    if (sourcePool.note) {
-      recommendation.note = [recommendation.note, sourcePool.note]
-        .filter(Boolean)
-        .join("；");
-    }
-
     try {
       await prisma.opportunity.update({
         where: { id: opportunity.id },
@@ -551,6 +617,77 @@ export async function recommendSuppliersWithAi(
   }
 }
 
+
+export interface GroupSupplierBoard {
+  groups: SupplierGroupAssignment[];
+  source: "AI" | "RULE" | null;
+  summary: string | null;
+  generatedAt: string | null;
+}
+
+/**
+ * 按当前物料分组组织推荐名单。
+ * 分组以物料明细里已保存的组为准；每组返回多家供应商，第一家为当前推荐。
+ */
+export async function getGroupSupplierBoard(input: {
+  opportunityId: IdInput;
+}): Promise<ActionResult<GroupSupplierBoard>> {
+  const opportunityId = pickId(input, "opportunityId");
+  if (opportunityId === null) {
+    return { ok: false, code: "INVALID_ID", error: "商机 ID 不合法" };
+  }
+
+  try {
+    const prepared = await prepareRecommendContext(opportunityId);
+    if (!prepared.ok) {
+      if (prepared.code === "NO_GROUPS") {
+        return {
+          ok: true,
+          data: { groups: [], source: null, summary: prepared.error, generatedAt: null },
+        };
+      }
+      return prepared;
+    }
+
+    const saved = await getSupplierRecommendation({ opportunityId });
+    const savedGroups = saved.ok ? saved.data?.groupAssignments ?? [] : [];
+    const savedById = new Map(savedGroups.map((group) => [group.groupId, group]));
+    const ruleGroups = assignSuppliersToGroups(
+      prepared.data.ctx.groups,
+      prepared.data.ctx.candidates,
+    );
+    const groups = ruleGroups.map((group) => {
+      const savedGroup = savedById.get(group.groupId);
+      if (!savedGroup || savedGroup.options.length < 2) return group;
+      const options =
+        savedGroup.options.length >= group.options.length ? savedGroup.options : group.options;
+      const stillThere = options.some((option) => option.supplierId === savedGroup.supplierId);
+      if (!stillThere) return group;
+      return {
+        ...group,
+        supplierId: savedGroup.supplierId,
+        name: savedGroup.name,
+        reason: savedGroup.reason,
+        risk: savedGroup.risk,
+        options,
+      };
+    });
+    const usedSaved = groups.some((group, index) => group !== ruleGroups[index]);
+
+    return {
+      ok: true,
+      data: {
+        groups,
+        source: usedSaved && saved.ok ? saved.data?.source ?? "RULE" : "RULE",
+        summary: `已按 ${groups.length} 个物料组分别列出推荐供应商。`,
+        generatedAt: usedSaved && saved.ok ? saved.data?.generatedAt ?? null : null,
+      },
+    };
+  } catch (error) {
+    console.error("[getGroupSupplierBoard] 读取失败", error);
+    return { ok: false, error: "物料组推荐加载失败，请稍后重试" };
+  }
+}
 
 /** 读取已保存的供应商推荐结果（立项后自动生成）。 */
 export async function getSupplierRecommendation(input: {

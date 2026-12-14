@@ -4,7 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { buttonClass } from "@/components/button";
+import { canViewCostModule } from "@/components/demo-user";
 import { useOpportunityWorkflow } from "@/components/opportunity-stage";
+import { useDemoUser } from "@/components/use-demo-user";
 import {
   currentWorkflowStep,
   isModuleUnlocked,
@@ -27,11 +29,12 @@ export function OpportunityModuleGuard({
 }) {
   const pathname = usePathname();
   const workflow = useOpportunityWorkflow();
+  const user = useDemoUser();
   const module = moduleFromPath(id, pathname);
 
   if (!module || module === "overview") return <>{children}</>;
 
-  if (workflow.checking) {
+  if (workflow.checking || (module === "cost" && !user)) {
     return (
       <section className="card px-5 py-6">
         <div className="h-4 w-40 animate-pulse rounded bg-line" />
@@ -41,9 +44,33 @@ export function OpportunityModuleGuard({
     );
   }
 
+  if (
+    module === "cost" &&
+    user &&
+    !canViewCostModule(user.role)
+  ) {
+    return (
+      <section className="card px-6 py-12 text-center">
+        <h2 className="text-[16px] font-semibold text-ink">推荐与成本仅投标负责人可见</h2>
+        <p className="mx-auto mt-2 max-w-lg text-[13px] leading-6 text-ink-muted">
+          业务员在询价页采用供应商组合后，会直接提交审批。请到询价与报价继续操作。
+        </p>
+        <div className="mt-5">
+          <Link href={`/opportunities/${id}/quotes`} className={buttonClass()}>
+            去询价与报价
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
   if (isModuleUnlocked(module, workflow)) return <>{children}</>;
 
-  const step = currentWorkflowStep(id, workflow);
+  const current = currentWorkflowStep(id, workflow);
+  const step =
+    current.module === "cost" && user && !canViewCostModule(user.role)
+      ? { module: "quotes" as const, label: "询价与报价", href: `/opportunities/${id}/quotes` }
+      : current;
   const hint = moduleLockHint(module, workflow);
 
   return (

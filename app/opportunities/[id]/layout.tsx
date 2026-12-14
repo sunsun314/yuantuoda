@@ -5,6 +5,7 @@ import { roleLabel } from "@/components/demo-user";
 import { EmptyState } from "@/components/empty-state";
 import { formatDateTime, remainingLabel, remainingToneClass } from "@/components/format";
 import { Money } from "@/components/money";
+import { OpportunityCostHint } from "@/components/opportunity-cost-hint";
 import { OpportunityModuleActions } from "@/components/opportunity-module-actions";
 import { OpportunityModuleGuard } from "@/components/opportunity-module-guard";
 import { OpportunityStageProvider } from "@/components/opportunity-stage";
@@ -168,18 +169,7 @@ export default async function OpportunityLayout({
           </span>
         </div>
       ) : ["SUPPLIER_SELECTED", "VERIFIED"].includes(opportunity.stage) ? (
-        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-[13px] leading-5 text-ink">
-          <span className="text-brand">提示</span>
-          <span className="text-ink-muted">
-            {opportunity.stage === "VERIFIED"
-              ? "成本卡已提交，等待投标负责人核价："
-              : "已选定供应商，下一步填写成本卡并提交投标负责人核价："}
-          </span>
-          <Link href={`/opportunities/${id}/cost`} className="link">
-            推荐与成本
-          </Link>
-          <span className="text-ink-faint">。核价通过后阶段推进为「已定价」，可生成报价文件。</span>
-        </div>
+        <OpportunityCostHint id={id} stage={opportunity.stage} />
       ) : opportunity.stage === "PRICED" ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-[13px] leading-5 text-ink">
           <span className="text-brand">提示</span>

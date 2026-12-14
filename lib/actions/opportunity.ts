@@ -5,6 +5,12 @@ import { daysLeft, decimalToNumber, idToString, pickId } from "../convert";
 import { isEffectiveQuote, isTerminal, stageLabel } from "../flow";
 import { categoryName, regionName } from "../dictionaries";
 import {
+  costFromSelections,
+  readGroupSelections,
+  readInquiryGroups,
+  stitchSelectedItems,
+} from "../group-quote";
+import {
   deriveRequirements,
   normalizeRequirements,
   readFiles,
@@ -79,21 +85,46 @@ export async function getOpportunity(
         (quote) => row.selectedQuoteId !== null && quote.id === row.selectedQuoteId,
       ) ?? row.quotes.find((quote) => quote.isSelected);
 
-    const selectedQuote: SelectedQuoteBrief | null = selectedRow
+    const inquiryGroups = readInquiryGroups(row.inquiryGroupsJson);
+    const groupSelections = readGroupSelections(row.groupSelectionsJson);
+    const selectionQuotes = row.quotes.map((quote) => ({
+      id: quote.id.toString(),
+      supplierId: quote.supplierId.toString(),
+      supplierName: quote.supplier.name,
+      goodsCost: decimalToNumber(quote.goodsCost) ?? 0,
+      freightCost: decimalToNumber(quote.freightCost) ?? 0,
+      taxCost: decimalToNumber(quote.taxCost) ?? 0,
+      otherCost: decimalToNumber(quote.otherCost) ?? 0,
+      items: readQuoteItems(quote.items),
+    }));
+    const groupedCost = costFromSelections(inquiryGroups, groupSelections, selectionQuotes);
+
+    const selectedQuote: SelectedQuoteBrief | null = groupedCost
       ? {
-          id: selectedRow.id.toString(),
-          quoteNo: selectedRow.quoteNo,
-          supplierId: selectedRow.supplierId.toString(),
-          supplierName: selectedRow.supplier.name,
-          finalCost: decimalToNumber(selectedRow.finalCost) ?? 0,
-          quotedTotal:
-            decimalToNumber(selectedRow.quotedTotal) ??
-            decimalToNumber(selectedRow.finalCost) ??
-            0,
-          leadDays: selectedRow.leadDays,
-          items: readQuoteItems(selectedRow.items),
+          id: groupedCost.quoteId,
+          quoteNo: selectedRow?.quoteNo ?? null,
+          supplierId: groupedCost.supplierId,
+          supplierName: groupedCost.supplierName,
+          finalCost: groupedCost.landedCost,
+          quotedTotal: groupedCost.goodsCost,
+          leadDays: selectedRow?.leadDays ?? null,
+          items: stitchSelectedItems(inquiryGroups, groupSelections, selectionQuotes),
         }
-      : null;
+      : selectedRow
+        ? {
+            id: selectedRow.id.toString(),
+            quoteNo: selectedRow.quoteNo,
+            supplierId: selectedRow.supplierId.toString(),
+            supplierName: selectedRow.supplier.name,
+            finalCost: decimalToNumber(selectedRow.finalCost) ?? 0,
+            quotedTotal:
+              decimalToNumber(selectedRow.quotedTotal) ??
+              decimalToNumber(selectedRow.finalCost) ??
+              0,
+            leadDays: selectedRow.leadDays,
+            items: readQuoteItems(selectedRow.items),
+          }
+        : null;
 
     const caseNo =
       parsed?.notice?.caseNo ??
@@ -129,8 +160,16 @@ export async function getOpportunity(
       ownerId: idToString(row.ownerId),
       ownerName: row.owner?.displayName ?? null,
       nextDueAt: row.nextDueAt ? row.nextDueAt.toISOString() : null,
-      selectedQuoteId: idToString(row.selectedQuoteId),
+      selectedQuoteId: groupedCost
+        ? groupedCost.quoteId
+        : idToString(row.selectedQuoteId),
       selectedQuote,
+      inquiryGroups: inquiryGroups.map((group) => ({
+        groupId: group.groupId,
+        groupName: group.groupName,
+        supplierIds: group.supplierIds,
+      })),
+      groupSelections,
       materialTable: readMaterialTable(row.materialTableJson),
       quoteColumns:
         readBidDocumentSpec(row.bidDocumentSpecJson, row.id.toString())

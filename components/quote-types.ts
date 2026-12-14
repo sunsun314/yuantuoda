@@ -53,6 +53,9 @@ export interface QuoteItem {
   remark: string;
   brand: string;
   deliveryDate: string;
+  groupId?: string | null;
+  groupName?: string | null;
+  rowIndex?: number | null;
 }
 
 export interface QuoteItemInput {
@@ -69,6 +72,9 @@ export interface QuoteItemInput {
   remark: string;
   brand: string;
   deliveryDate: string;
+  groupId?: string | null;
+  groupName?: string | null;
+  rowIndex?: number | null;
 }
 
 /** listQuotes 返回元素 */

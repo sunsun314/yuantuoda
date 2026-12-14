@@ -20,7 +20,15 @@ import {
   round2,
 } from "../cost";
 import type { CostJson } from "../cost";
+import {
+  costFromSelections,
+  readGroupSelections,
+  readInquiryGroups,
+  selectionsComplete,
+  type SelectionQuoteInput,
+} from "../group-quote";
 import { stringifyJson } from "../json";
+import { readQuoteItems } from "../mappers";
 import type {
   ActionResult,
   CostSheet,
@@ -113,16 +121,49 @@ export async function getCost(
       return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
     }
 
-    const [quote, pending] = await Promise.all([
+    const [quote, pending, quotes] = await Promise.all([
       loadSelectedQuote(prisma, opportunityId, opportunity.selectedQuoteId),
       prisma.approval.findFirst({
         where: { opportunityId, type: "FINAL_PRICE", status: "PENDING" },
         orderBy: { id: "desc" },
         select: { id: true },
       }),
+      prisma.supplierQuote.findMany({
+        where: { opportunityId },
+        include: { supplier: { select: { name: true } } },
+      }),
     ]);
+    const grouped = costFromSelections(
+      readInquiryGroups(opportunity.inquiryGroupsJson),
+      readGroupSelections(opportunity.groupSelectionsJson),
+      quotes.map((item) => ({
+        id: item.id.toString(),
+        supplierId: item.supplierId.toString(),
+        supplierName: item.supplier.name,
+        goodsCost: decimalToNumber(item.goodsCost) ?? 0,
+        freightCost: decimalToNumber(item.freightCost) ?? 0,
+        taxCost: decimalToNumber(item.taxCost) ?? 0,
+        otherCost: decimalToNumber(item.otherCost) ?? 0,
+        items: readQuoteItems(item.items),
+      })),
+    );
     const cost = readCostJson(opportunity.costJson);
     const sheet = buildCostSheet(opportunityId, quote, cost);
+    if (grouped && !cost) {
+      sheet.goodsCost = grouped.goodsCost;
+      sheet.freightCost = grouped.freightCost;
+      sheet.taxCost = grouped.taxCost;
+      sheet.otherCost = grouped.otherCost;
+      sheet.landedCost = grouped.landedCost;
+      sheet.supplierId = grouped.supplierId;
+      sheet.supplierName = grouped.supplierName;
+      sheet.quoteId = grouped.quoteId;
+      sheet.suggestedPrice = computeSuggestedPrice(grouped.landedCost, sheet.targetMargin);
+    } else if (grouped) {
+      sheet.supplierId = grouped.supplierId;
+      sheet.supplierName = grouped.supplierName;
+      sheet.quoteId = grouped.quoteId;
+    }
     sheet.pendingApprovalId = pending ? pending.id.toString() : null;
 
     return {
@@ -293,10 +334,28 @@ export async function signCost(
       }
 
       const stored = readCostJson(opportunity.costJson);
+      const groupedQuotes = await tx.supplierQuote.findMany({
+        where: { opportunityId },
+        include: { supplier: { select: { name: true } } },
+      });
+      const grouped = costFromSelections(
+        readInquiryGroups(opportunity.inquiryGroupsJson),
+        readGroupSelections(opportunity.groupSelectionsJson),
+        groupedQuotes.map((item) => ({
+          id: item.id.toString(),
+          supplierId: item.supplierId.toString(),
+          supplierName: item.supplier.name,
+          goodsCost: decimalToNumber(item.goodsCost) ?? 0,
+          freightCost: decimalToNumber(item.freightCost) ?? 0,
+          taxCost: decimalToNumber(item.taxCost) ?? 0,
+          otherCost: decimalToNumber(item.otherCost) ?? 0,
+          items: readQuoteItems(item.items),
+        })),
+      );
       const initialized =
         stored ??
         buildCostJson(
-          {
+          grouped ?? {
             goodsCost: decimalToNumber(quote.goodsCost) ?? 0,
             freightCost: decimalToNumber(quote.freightCost) ?? 0,
             taxCost: decimalToNumber(quote.taxCost) ?? 0,
@@ -402,7 +461,43 @@ export async function submitCostForApproval(input: {
         return { ok: false, code: "GATE_BLOCKED", error: "还没有选定供应商报价" };
       }
 
-      const cost = readCostJson(opportunity.costJson);
+      let cost = readCostJson(opportunity.costJson);
+      let groupedSupplierName: string | null = null;
+      const groups = readInquiryGroups(opportunity.inquiryGroupsJson);
+      const selections = readGroupSelections(opportunity.groupSelectionsJson);
+      if ((!cost || cost.landedCost <= 0) && selectionsComplete(groups, selections)) {
+        const quoteRows = await tx.supplierQuote.findMany({
+          where: { opportunityId },
+          include: { supplier: { select: { name: true } } },
+        });
+        const quoteInputs: SelectionQuoteInput[] = quoteRows.map((quote) => ({
+          id: quote.id.toString(),
+          supplierId: quote.supplierId.toString(),
+          supplierName: quote.supplier.name,
+          goodsCost: decimalToNumber(quote.goodsCost) ?? 0,
+          freightCost: decimalToNumber(quote.freightCost) ?? 0,
+          taxCost: decimalToNumber(quote.taxCost) ?? 0,
+          otherCost: decimalToNumber(quote.otherCost) ?? 0,
+          items: readQuoteItems(quote.items),
+        }));
+        const priced = costFromSelections(groups, selections, quoteInputs);
+        if (priced && priced.landedCost > 0) {
+          cost = buildCostJson(
+            {
+              goodsCost: priced.goodsCost,
+              freightCost: priced.freightCost,
+              taxCost: priced.taxCost,
+              otherCost: priced.otherCost,
+            },
+            DEFAULT_TARGET_MARGIN,
+          );
+          groupedSupplierName = priced.supplierName;
+          await tx.opportunity.update({
+            where: { id: opportunityId },
+            data: { costJson: stringifyJson(cost), updatedAt: new Date() },
+          });
+        }
+      }
       if (!cost || cost.landedCost <= 0) {
         return { ok: false, code: "NO_COST", error: "请先保存成本卡再提交核价" };
       }
@@ -472,7 +567,7 @@ export async function submitCostForApproval(input: {
           requestedByName: actor.name,
           payloadJson: stringifyJson({
             cost,
-            supplierName: quote?.supplier.name ?? null,
+            supplierName: groupedSupplierName ?? quote?.supplier.name ?? null,
             quoteNo: quote?.quoteNo ?? null,
           }),
         },

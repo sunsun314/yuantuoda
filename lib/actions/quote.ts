@@ -4,9 +4,21 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "../db";
 import { decimalToNumber, pickId, toIntId } from "../convert";
+import { buildCostJson, DEFAULT_TARGET_MARGIN, readCostJson } from "../cost";
 import { canTransition, isTerminal, MIN_VALID_QUOTES, nextDueFor } from "../flow";
 import { stringifyJson } from "../json";
-import { isCredentialExpired, mapQuoteSummary } from "../mappers";
+import {
+  buildGroupQuoteItems,
+  costFromSelections,
+  readGroupSelections,
+  readInquiryGroups,
+  selectionsComplete,
+  type GroupQuoteSelection,
+  type InquiryGroupSnapshot,
+  type SelectionQuoteInput,
+} from "../group-quote";
+import { readMaterialTable } from "../material-table";
+import { isCredentialExpired, mapQuoteSummary, readQuoteItems } from "../mappers";
 import type {
   ActionResult,
   CreateInquiryInput,
@@ -137,9 +149,89 @@ function normalizeQuoteItems(
           : typeof raw.package_no === "string"
             ? raw.package_no
             : "",
+      group_id:
+        typeof raw.groupId === "string" && raw.groupId
+          ? raw.groupId
+          : "",
+      group_name: typeof raw.groupName === "string" ? raw.groupName : "",
+      row_index:
+        raw.rowIndex === null || raw.rowIndex === undefined
+          ? null
+          : Number.isFinite(Number(raw.rowIndex))
+            ? Math.trunc(Number(raw.rowIndex))
+            : null,
     });
   }
   return { ok: true, items };
+}
+
+/** 分组已全部定商时，按组重算投标价，并标出中选报价。 */
+async function syncGroupPricing(
+  tx: Prisma.TransactionClient,
+  opportunityId: number,
+): Promise<void> {
+  const opportunity = await tx.opportunity.findUnique({ where: { id: opportunityId } });
+  if (!opportunity) return;
+  const groups = readInquiryGroups(opportunity.inquiryGroupsJson);
+  const selections = readGroupSelections(opportunity.groupSelectionsJson);
+  if (!selectionsComplete(groups, selections)) return;
+
+  const quotes = await tx.supplierQuote.findMany({
+    where: { opportunityId },
+    include: { supplier: { select: { name: true } } },
+  });
+  const priced = quotes.map((quote) => ({
+    id: quote.id.toString(),
+    supplierId: quote.supplierId.toString(),
+    supplierName: quote.supplier.name,
+    goodsCost: decimalToNumber(quote.goodsCost) ?? 0,
+    freightCost: decimalToNumber(quote.freightCost) ?? 0,
+    taxCost: decimalToNumber(quote.taxCost) ?? 0,
+    otherCost: decimalToNumber(quote.otherCost) ?? 0,
+    items: readQuoteItems(quote.items),
+  }));
+  const cost = costFromSelections(groups, selections, priced);
+  if (!cost) return;
+
+  const refreshed: GroupQuoteSelection[] = groups.map((group) => {
+    const selection = selections.find((item) => item.groupId === group.groupId);
+    const quote = priced.find((item) => item.id === selection?.quoteId);
+    const amount = quote
+      ? quote.items
+          .filter((item) => item.groupId === group.groupId)
+          .reduce((sum, item) => sum + item.amount, 0)
+      : 0;
+    return {
+      groupId: group.groupId,
+      groupName: group.groupName,
+      quoteId: selection?.quoteId ?? "",
+      supplierId: quote?.supplierId ?? selection?.supplierId ?? "",
+      supplierName: quote?.supplierName ?? selection?.supplierName ?? "",
+      amount: Math.round(amount * 100) / 100,
+    };
+  });
+  const winnerIds = refreshed
+    .map((item) => Number(item.quoteId))
+    .filter((id) => Number.isInteger(id));
+  const now = new Date();
+  await tx.supplierQuote.updateMany({
+    where: { opportunityId, isSelected: true, id: { notIn: winnerIds } },
+    data: { isSelected: false, selectedAt: null },
+  });
+  if (winnerIds.length > 0) {
+    await tx.supplierQuote.updateMany({
+      where: { id: { in: winnerIds } },
+      data: { isSelected: true, selectedAt: now },
+    });
+  }
+  await tx.opportunity.update({
+    where: { id: opportunityId },
+    data: {
+      bidPrice: cost.landedCost,
+      selectedQuoteId: Number(cost.quoteId),
+      groupSelectionsJson: stringifyJson(refreshed),
+    },
+  });
 }
 
 /** 生成 QUOTE-004 这类业务编号，事务内读取最大值顺延。 */
@@ -361,6 +453,7 @@ export async function upsertQuote(
           quoteAdviceModel: null,
         },
       });
+      await syncGroupPricing(tx, opportunityId);
 
       await writeLog(
         {
@@ -431,6 +524,14 @@ export async function selectQuote(
       });
       if (!opportunity) {
         return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
+      }
+
+      if (readInquiryGroups(opportunity.inquiryGroupsJson).length > 0) {
+        return {
+          ok: false,
+          code: "INVALID_INPUT",
+          error: "请在报价页按物料组分别选定供应商",
+        };
       }
 
       const fromStage = opportunity.stage as Stage;
@@ -696,10 +797,67 @@ export async function createInquiry(
         };
       }
 
+      const requestedGroups = Array.isArray(input.groups) ? input.groups : [];
+      const inquiryGroups: InquiryGroupSnapshot[] = [];
+      const materialTable = readMaterialTable(opportunity.materialTableJson);
+      if (requestedGroups.length > 0) {
+        if (!materialTable?.groups?.length) {
+          return {
+            ok: false,
+            code: "INVALID_INPUT",
+            error: "请先在物料明细中保存分组，再按组询价",
+          };
+        }
+        for (const requested of requestedGroups) {
+          const groupId = typeof requested?.groupId === "string" ? requested.groupId : "";
+          const saved = materialTable.groups.find((group) => group.id === groupId);
+          if (!saved) {
+            return {
+              ok: false,
+              code: "INVALID_INPUT",
+              error: "物料分组已变化，请返回匹配页重新选择",
+            };
+          }
+          const ids = Array.from(
+            new Set(
+              (requested.supplierIds ?? [])
+                .map((id) => toIntId(id))
+                .filter((id): id is number => id !== null)
+                .map((id) => id.toString()),
+            ),
+          );
+          if (ids.length === 0) continue;
+          inquiryGroups.push({
+            groupId: saved.id,
+            groupName: saved.name,
+            rowIndexes: saved.rowIndexes,
+            supplierIds: ids,
+          });
+        }
+        if (inquiryGroups.length === 0) {
+          return {
+            ok: false,
+            code: "INVALID_INPUT",
+            error: "请至少为一个物料组选择供应商",
+          };
+        }
+      }
+
+      const targetIds =
+        inquiryGroups.length > 0
+          ? Array.from(
+              new Set(
+                inquiryGroups.flatMap((group) =>
+                  group.supplierIds.map((id) => Number(id)),
+                ),
+              ),
+            )
+          : supplierIds;
+
       const suppliers = await tx.supplier.findMany({
-        where: { id: { in: supplierIds } },
+        where: { id: { in: targetIds } },
       });
-      if (suppliers.length !== supplierIds.length) {
+      if (suppliers.length !== targetIds.length) {
         return {
           ok: false,
           code: "NOT_FOUND",
@@ -721,8 +879,19 @@ export async function createInquiry(
 
       // 询价时先为选中的供应商建一条空报价记录（DRAFT），
       // 报价页直接展示这些记录，用户点“录入”补全金额即可。
+      if (inquiryGroups.length > 0) {
+        await tx.opportunity.update({
+          where: { id: opportunityId },
+          data: {
+            inquiryGroupsJson: stringifyJson(inquiryGroups),
+            groupSelectionsJson: "[]",
+            updatedAt: now,
+          },
+        });
+      }
+
       const existingQuotes = await tx.supplierQuote.findMany({
-        where: { opportunityId, supplierId: { in: supplierIds }, round: 1 },
+        where: { opportunityId, supplierId: { in: targetIds }, round: 1 },
         select: { supplierId: true },
       });
       const quotedSupplierIds = new Set(
@@ -745,7 +914,15 @@ export async function createInquiry(
             taxCost: 0,
             otherCost: 0,
             finalCost: 0,
-            items: "[]",
+            items: stringifyJson(
+              inquiryGroups.length > 0 && materialTable
+                ? buildGroupQuoteItems(
+                    materialTable,
+                    inquiryGroups,
+                    supplier.id.toString(),
+                  )
+                : [],
+            ),
             status: "DRAFT",
             enteredBy: actor.id,
             updatedAt: now,
@@ -930,7 +1107,396 @@ export async function recommendQuotes(input: {
 
 
 /**
- * 进入报价推荐前的显式门禁：SOURCING → QUOTED。
+ * 为某个物料组选定一家已录入的报价。全部组都选定后，重算投标价。
+ * 阶段仍留在询价，直到用户点击「下一步」。
+ */
+export async function selectGroupQuote(input: {
+  opportunityId: IdInput;
+  groupId: string;
+  quoteId: IdInput;
+  actorId?: IdInput;
+}): Promise<
+  ActionResult<{
+    complete: boolean;
+    selections: GroupQuoteSelection[];
+    bidPrice: number | null;
+  }>
+> {
+  const opportunityId = pickId(input, "opportunityId");
+  const quoteId = pickId(input, "quoteId");
+  const groupId = typeof input.groupId === "string" ? input.groupId : "";
+  if (opportunityId === null || quoteId === null || !groupId) {
+    return { ok: false, code: "INVALID_ID", error: "商机、物料组或报价不合法" };
+  }
+
+  try {
+    const actor = await resolveActor(input.actorId);
+    return await prisma.$transaction(async (tx) => {
+      const opportunity = await tx.opportunity.findUnique({
+        where: { id: opportunityId },
+      });
+      if (!opportunity) {
+        return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
+      }
+      const groups = readInquiryGroups(opportunity.inquiryGroupsJson);
+      const group = groups.find((item) => item.groupId === groupId);
+      if (!group) {
+        return { ok: false, code: "NOT_FOUND", error: "这个物料组不在本次询价里" };
+      }
+      const quote = await tx.supplierQuote.findFirst({
+        where: { id: quoteId, opportunityId },
+        include: { supplier: { select: { name: true } } },
+      });
+      if (!quote) {
+        return { ok: false, code: "NOT_FOUND", error: "报价不存在" };
+      }
+      if (!EFFECTIVE_STATUSES.includes(quote.status)) {
+        return { ok: false, code: "INVALID_INPUT", error: "请先录入这家供应商的单价" };
+      }
+      if (!group.supplierIds.includes(quote.supplierId.toString())) {
+        return { ok: false, code: "INVALID_INPUT", error: "这家供应商不在该物料组的询价名单里" };
+      }
+      const items = readQuoteItems(quote.items);
+      const amount = Math.round(
+        items
+          .filter((item) => item.groupId === groupId)
+          .reduce((sum, item) => sum + item.amount, 0) * 100,
+      ) / 100;
+      if (amount <= 0) {
+        return { ok: false, code: "INVALID_INPUT", error: "该供应商还没有填写本组单价" };
+      }
+
+      const selections = readGroupSelections(opportunity.groupSelectionsJson).filter(
+        (item) => item.groupId !== groupId,
+      );
+      selections.push({
+        groupId: group.groupId,
+        groupName: group.groupName,
+        quoteId: quote.id.toString(),
+        supplierId: quote.supplierId.toString(),
+        supplierName: quote.supplier.name,
+        amount,
+      });
+      await tx.opportunity.update({
+        where: { id: opportunityId },
+        data: { groupSelectionsJson: stringifyJson(selections), updatedAt: new Date() },
+      });
+      await syncGroupPricing(tx, opportunityId);
+      const saved = await tx.opportunity.findUnique({
+        where: { id: opportunityId },
+        select: { bidPrice: true, groupSelectionsJson: true },
+      });
+      const nextSelections = readGroupSelections(saved?.groupSelectionsJson);
+      await writeLog(
+        {
+          userId: actor.id,
+          userName: actor.name,
+          action: "quote.select_group",
+          bizType: "OPPORTUNITY",
+          bizId: opportunity.id,
+          summary: `${group.groupName} 选定 ${quote.supplier.name}`,
+          after: {
+            groupId,
+            quoteId: quote.id.toString(),
+            supplierName: quote.supplier.name,
+            amount,
+          },
+        },
+        tx,
+      );
+      return {
+        ok: true,
+        data: {
+          complete: selectionsComplete(groups, nextSelections),
+          selections: nextSelections,
+          bidPrice: decimalToNumber(saved?.bidPrice ?? null),
+        },
+      };
+    });
+  } catch (error) {
+    console.error("[selectGroupQuote] 按组定商失败", error);
+    return { ok: false, error: "选定供应商失败，请稍后重试" };
+  }
+}
+
+/**
+ * 采用一套物料组组合，或采用页面上自行调整后的组合。
+ * 写入各组选定结果并推进到已定商。
+ */
+export async function applyGroupQuotePlan(input: {
+  opportunityId: IdInput;
+  picks: Array<{ groupId: string; quoteId: string }>;
+  actorId?: IdInput;
+  /** 采用后写入成本卡并提交投标负责人核价，阶段进到已核实。 */
+  submitForApproval?: boolean;
+  /** 投标负责人核对 AI 记录并改选报价后，进入待审批，随后可自审自批。 */
+  leadReview?: boolean;
+}): Promise<
+  ActionResult<{
+    stage: Stage;
+    bidPrice: number | null;
+    selections: GroupQuoteSelection[];
+    approvalId: string | null;
+  }>
+> {
+  const opportunityId = pickId(input, "opportunityId");
+  if (opportunityId === null) {
+    return { ok: false, code: "INVALID_ID", error: "商机 ID 不合法" };
+  }
+  if (!Array.isArray(input.picks) || input.picks.length === 0) {
+    return { ok: false, code: "INVALID_INPUT", error: "请为每个物料组选择一家供应商" };
+  }
+
+  try {
+    const actor = await resolveActor(input.actorId);
+    return await prisma.$transaction(async (tx) => {
+      const opportunity = await tx.opportunity.findUnique({
+        where: { id: opportunityId },
+      });
+      if (!opportunity) {
+        return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
+      }
+      const stage = opportunity.stage as Stage;
+      const leadReview = input.leadReview === true;
+      const storedCost = readCostJson(opportunity.costJson);
+      if (leadReview) {
+        if (actor.role !== "BID_LEAD" && actor.role !== "ADMIN") {
+          return {
+            ok: false,
+            code: "FORBIDDEN",
+            error: "只有投标负责人可以核对推荐并进入待审批",
+          };
+        }
+        if (storedCost?.signedAt || isTerminal(stage) || ["PRICED", "DOC_READY", "SUBMITTED"].includes(stage)) {
+          return { ok: false, code: "INVALID_STAGE", error: "核价已完成，不能再调整报价" };
+        }
+        if (!["QUOTED", "SUPPLIER_SELECTED", "VERIFIED"].includes(stage)) {
+          return { ok: false, code: "INVALID_STAGE", error: "当前阶段还不能核对报价组合" };
+        }
+      } else if (isTerminal(stage) || ["VERIFIED", "PRICED", "DOC_READY", "SUBMITTED"].includes(stage)) {
+        return { ok: false, code: "INVALID_STAGE", error: "当前阶段不能再调整供应商组合" };
+      }
+      const groups = readInquiryGroups(opportunity.inquiryGroupsJson);
+      if (groups.length === 0) {
+        return { ok: false, code: "INVALID_INPUT", error: "这个商机没有按物料组询价" };
+      }
+
+      const quotes = await tx.supplierQuote.findMany({
+        where: { opportunityId },
+        include: { supplier: { select: { name: true, blacklisted: true, status: true } } },
+      });
+      const selections: GroupQuoteSelection[] = [];
+      for (const group of groups) {
+        const pick = input.picks.find((item) => item.groupId === group.groupId);
+        const quoteId = pick ? pickId(pick.quoteId, "quoteId") : null;
+        const quote = quotes.find((item) => item.id === quoteId);
+        if (!quote || !EFFECTIVE_STATUSES.includes(quote.status)) {
+          return {
+            ok: false,
+            code: "INVALID_INPUT",
+            error: `请为「${group.groupName}」选择一家已录入单价的供应商`,
+          };
+        }
+        if (quote.supplier.blacklisted || quote.supplier.status === "BLACKLISTED") {
+          return { ok: false, code: "SUPPLIER_BLACKLISTED", error: "不能选定黑名单供应商" };
+        }
+        if (!group.supplierIds.includes(quote.supplierId.toString())) {
+          return {
+            ok: false,
+            code: "INVALID_INPUT",
+            error: `${quote.supplier.name} 不在「${group.groupName}」的询价名单里`,
+          };
+        }
+        const amount =
+          Math.round(
+            readQuoteItems(quote.items)
+              .filter((item) => item.groupId === group.groupId)
+              .reduce((sum, item) => sum + item.amount, 0) * 100,
+          ) / 100;
+        if (amount <= 0) {
+          return {
+            ok: false,
+            code: "INVALID_INPUT",
+            error: `${quote.supplier.name} 还没有填写「${group.groupName}」的单价`,
+          };
+        }
+        selections.push({
+          groupId: group.groupId,
+          groupName: group.groupName,
+          quoteId: quote.id.toString(),
+          supplierId: quote.supplierId.toString(),
+          supplierName: quote.supplier.name,
+          amount,
+        });
+      }
+
+      await tx.opportunity.update({
+        where: { id: opportunityId },
+        data: { groupSelectionsJson: stringifyJson(selections), updatedAt: new Date() },
+      });
+      await syncGroupPricing(tx, opportunityId);
+
+      let nextStage = stage;
+      if (nextStage === "SOURCING") {
+        const quoted = await applyTransition(tx, actor, opportunityId, "QUOTED", null);
+        if (!quoted.ok) return quoted;
+        nextStage = quoted.data.stage;
+      }
+      if (nextStage === "QUOTED") {
+        const selected = await applyTransition(
+          tx,
+          actor,
+          opportunityId,
+          "SUPPLIER_SELECTED",
+          "采用供应商组合",
+        );
+        if (!selected.ok) return selected;
+        nextStage = selected.data.stage;
+      }
+
+      let approvalId: string | null = null;
+      if (input.submitForApproval || leadReview) {
+        if (actor.role === "BID_LEAD" && !leadReview) {
+          return {
+            ok: false,
+            code: "FORBIDDEN",
+            error: "投标负责人不能提交核价，请由业务员采用并提交",
+          };
+        }
+        const quoteInputs: SelectionQuoteInput[] = quotes.map((quote) => ({
+          id: quote.id.toString(),
+          supplierId: quote.supplierId.toString(),
+          supplierName: quote.supplier.name,
+          goodsCost: decimalToNumber(quote.goodsCost) ?? 0,
+          freightCost: decimalToNumber(quote.freightCost) ?? 0,
+          taxCost: decimalToNumber(quote.taxCost) ?? 0,
+          otherCost: decimalToNumber(quote.otherCost) ?? 0,
+          items: readQuoteItems(quote.items),
+        }));
+        const priced = costFromSelections(groups, selections, quoteInputs);
+        if (!priced || priced.landedCost <= 0) {
+          return { ok: false, code: "NO_COST", error: "这套组合还没有可提交的成本" };
+        }
+        const previousCost = readCostJson(
+          (
+            await tx.opportunity.findUnique({
+              where: { id: opportunityId },
+              select: { costJson: true },
+            })
+          )?.costJson,
+        );
+        const cost = buildCostJson(
+          {
+            goodsCost: priced.goodsCost,
+            freightCost: priced.freightCost,
+            taxCost: priced.taxCost,
+            otherCost: priced.otherCost,
+          },
+          previousCost?.targetMargin ?? DEFAULT_TARGET_MARGIN,
+        );
+        await tx.opportunity.update({
+          where: { id: opportunityId },
+          data: { costJson: stringifyJson(cost), updatedAt: new Date() },
+        });
+        if (nextStage === "SUPPLIER_SELECTED") {
+          const verified = await applyTransition(tx, actor, opportunityId, "VERIFIED", null);
+          if (!verified.ok) return verified;
+          nextStage = verified.data.stage;
+        }
+        const representative = quotes.find((quote) => quote.id.toString() === priced.quoteId);
+        const payloadJson = stringifyJson({
+          cost,
+          supplierName: priced.supplierName,
+          quoteNo: representative?.quoteNo ?? null,
+        });
+        const pending = await tx.approval.findFirst({
+          where: { opportunityId, type: "FINAL_PRICE", status: "PENDING" },
+          orderBy: { id: "desc" },
+        });
+        const approval = pending
+          ? await tx.approval.update({
+              where: { id: pending.id },
+              data: leadReview
+                ? {
+                    requestedBy: actor.id,
+                    requestedByName: actor.name,
+                    payloadJson,
+                  }
+                : { payloadJson },
+            })
+          : await tx.approval.create({
+              data: {
+                opportunityId,
+                type: "FINAL_PRICE",
+                status: "PENDING",
+                requestedBy: actor.id,
+                requestedByName: actor.name,
+                payloadJson,
+              },
+            });
+        approvalId = approval.id.toString();
+        await writeLog(
+          {
+            userId: actor.id,
+            userName: actor.name,
+            action: "cost.submit_approval",
+            bizType: "OPPORTUNITY",
+            bizId: opportunity.id,
+            summary: leadReview
+              ? `投标负责人确认组合并进入待审批：${opportunity.title}`
+              : `采用组合并提交最终核价审批：${opportunity.title}`,
+            after: {
+              stage: nextStage,
+              approvalId: approval.id,
+              landedCost: cost.landedCost,
+              suggestedPrice: cost.suggestedPrice,
+            },
+          },
+          tx,
+        );
+      }
+
+      const saved = await tx.opportunity.findUnique({
+        where: { id: opportunityId },
+        select: { bidPrice: true, groupSelectionsJson: true },
+      });
+      await writeLog(
+        {
+          userId: actor.id,
+          userName: actor.name,
+          action: "quote.apply_plan",
+          bizType: "OPPORTUNITY",
+          bizId: opportunity.id,
+          summary: `采用供应商组合：${selections
+            .map((item) => `${item.groupName} ${item.supplierName}`)
+            .join("；")}`,
+          after: {
+            selections,
+            bidPrice: decimalToNumber(saved?.bidPrice ?? null),
+            approvalId,
+          },
+        },
+        tx,
+      );
+      return {
+        ok: true,
+        data: {
+          stage: nextStage,
+          bidPrice: decimalToNumber(saved?.bidPrice ?? null),
+          selections: readGroupSelections(saved?.groupSelectionsJson),
+          approvalId,
+        },
+      };
+    });
+  } catch (error) {
+    console.error("[applyGroupQuotePlan] 采用组合失败", error);
+    return { ok: false, error: "采用供应商组合失败，请稍后重试" };
+  }
+}
+
+/**
+ * 进入报价推荐：SOURCING → QUOTED。
+ * 分组询价时要求每个物料组至少有一家已录入单价，定商留到推荐页。
  * 只有收到 ≥ 1 家有效报价才允许推进；推进后「推荐与成本」模块才开放。
  */
 export async function startQuoteRecommendation(input: {
@@ -987,6 +1553,32 @@ export async function startQuoteRecommendation(input: {
           code: "GATE_BLOCKED",
           error: `还差 ${MIN_VALID_QUOTES - validCount} 家有效报价`,
         };
+      }
+
+      const inquiryGroups = readInquiryGroups(opportunity.inquiryGroupsJson);
+      if (inquiryGroups.length > 0) {
+        const detailed = await tx.supplierQuote.findMany({
+          where: { opportunityId },
+          select: { status: true, items: true },
+        });
+        const missing = inquiryGroups.filter(
+          (group) =>
+            !detailed.some((quote) => {
+              if (!EFFECTIVE_STATUSES.includes(quote.status)) return false;
+              return readQuoteItems(quote.items).some(
+                (item) => item.groupId === group.groupId && item.amount > 0,
+              );
+            }),
+        );
+        if (missing.length > 0) {
+          return {
+            ok: false,
+            code: "GATE_BLOCKED",
+            error: `请先为这些物料组录入至少一家单价：${missing
+              .map((group) => group.groupName)
+              .join("、")}`,
+          };
+        }
       }
 
       const applied = await applyTransition(

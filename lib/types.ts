@@ -322,6 +322,21 @@ export interface OpportunityDetail {
   nextDueAt: string | null;
   selectedQuoteId: string | null;
   selectedQuote: SelectedQuoteBrief | null;
+  /** 询价时冻结的物料组；空数组表示这次询价仍按整单 */
+  inquiryGroups: Array<{
+    groupId: string;
+    groupName: string;
+    supplierIds: string[];
+  }>;
+  /** 每个物料组选定的报价；未定完时可能少于组数 */
+  groupSelections: Array<{
+    groupId: string;
+    groupName: string;
+    quoteId: string;
+    supplierId: string;
+    supplierName: string;
+    amount: number;
+  }>;
   materialTable: MaterialTable | null;
   /** 招标文件报价表列名（按招标表头顺序） */
   quoteColumns: string[];
@@ -460,6 +475,11 @@ export interface QuoteItem {
   brand: string;
   /** 供应商承诺的明确交货日期，ISO 日期字符串，例如 2026-12-15 */
   deliveryDate: string;
+  /** 物料组 id；整单报价为空 */
+  groupId?: string | null;
+  groupName?: string | null;
+  /** 物料表行下标 */
+  rowIndex?: number | null;
 }
 
 export interface QuoteRecommendationItem extends QuoteSummary {
@@ -539,6 +559,9 @@ export interface QuoteItemInput {
   delivery_date?: string | null;
   packageNo?: string | null;
   package_no?: string | null;
+  groupId?: string | null;
+  groupName?: string | null;
+  rowIndex?: number | null;
 }
 
 // ------------------------------------------------------------
@@ -1169,6 +1192,8 @@ export interface RecommendSuppliersWithAiInput {
 export interface CreateInquiryInput {
   opportunityId: IdInput;
   supplierIds: IdInput[];
+  /** 按物料组勾选；有值时只为每家供应商预填其被选中的组 */
+  groups?: Array<{ groupId: string; supplierIds: IdInput[] }>;
   reason?: string | null;
   actorId?: IdInput;
 }

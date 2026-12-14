@@ -9,7 +9,9 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { formatDate } from "@/components/format";
 import { Money } from "@/components/money";
-import { readDemoUser } from "@/components/demo-user";
+import { GroupQuotePlans } from "@/components/group-quote-plans";
+import { canViewCostModule, readDemoUser } from "@/components/demo-user";
+import { useDemoUser } from "@/components/use-demo-user";
 import { QuoteEntryDialog } from "@/components/quote-entry-dialog";
 import {
   fetchSupplierOptions,
@@ -46,6 +48,7 @@ export default function QuotesPage() {
   const id = Array.isArray(params?.id) ? params.id[0] : (params?.id ?? "");
   const router = useRouter();
   const { show } = useToast();
+  const user = useDemoUser();
 
   const [quotes, setQuotes] = useState<QuoteSummary[] | null>(null);
   const [stage, setStage] = useState<string | null>(null);
@@ -70,6 +73,9 @@ export default function QuotesPage() {
     initial: QuoteSummary | null;
   }>({ open: false, initial: null });
   const [entering, setEntering] = useState(false);
+  const [inquiryGroups, setInquiryGroups] = useState<
+    Array<{ groupId: string; groupName: string; supplierIds: string[] }>
+  >([]);
 
   useEffect(() => {
     let alive = true;
@@ -101,6 +107,7 @@ export default function QuotesPage() {
 
         if (opportunityResult && opportunityResult.ok) {
           setStage(opportunityResult.data.stage);
+          setInquiryGroups(opportunityResult.data.inquiryGroups ?? []);
           setMaterialTable(opportunityResult.data.materialTable ?? null);
           setQuoteColumns(opportunityResult.data.quoteColumns ?? []);
           setRequirements(
@@ -159,8 +166,19 @@ export default function QuotesPage() {
     stage: stage ?? "SOURCING",
     validQuoteCount: validCount,
   });
+  const groupsPriced =
+    inquiryGroups.length === 0 ||
+    inquiryGroups.every((group) =>
+      rows.some(
+        (quote) =>
+          isEffectiveQuote(quote.status) &&
+          quote.items.some((item) => item.groupId === group.groupId && item.amount > 0),
+      ),
+    );
   const canEnterCost =
-    costUnlocked || (stage === "SOURCING" && enoughQuotes);
+    groupsPriced &&
+    enoughQuotes &&
+    (costUnlocked || stage === "SOURCING");
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
 
@@ -200,7 +218,12 @@ export default function QuotesPage() {
         actorId: user?.id,
       });
       if (result.ok) {
-        router.push(`/opportunities/${id}/cost`);
+        if (canViewCostModule(readDemoUser()?.role)) {
+          router.push(`/opportunities/${id}/cost`);
+        } else {
+          show("报价已汇总，请在本页采用组合并提交审批");
+          reload();
+        }
       } else {
         show(result.error, "error");
       }
@@ -209,7 +232,7 @@ export default function QuotesPage() {
     } finally {
       setEntering(false);
     }
-  }, [id, router, show]);
+  }, [id, reload, router, show]);
 
   const columns: DataTableColumn<QuoteSummary>[] = [
     {
@@ -222,7 +245,7 @@ export default function QuotesPage() {
             {quote.supplierName}
           </div>
           {quote.isSelected ? (
-            <div className="mt-0.5 text-[11px] font-medium text-status-ok">已选定</div>
+            <div className="mt-0.5 text-[11px] font-medium text-status-ok">已中选</div>
           ) : null}
         </div>
       ),
@@ -368,8 +391,9 @@ export default function QuotesPage() {
             )}
           </div>
           <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
-            比价口径：落地成本 = 货值 + 运费 + 税费 + 其他，按落地成本升序排列，最低价高亮；
-            有效报价指已收到且已完成归一化的报价。
+            {inquiryGroups.length > 0
+              ? "先按物料组录入各家单价。录完后在本页采用组合，会直接提交投标负责人审批。"
+              : "比价口径：落地成本 = 货值 + 运费 + 税费 + 其他，按落地成本升序排列，最低价高亮；有效报价指已收到且已完成归一化的报价。"}
           </p>
           {selectedQuote ? (
             <p className="mt-1 text-[12px] leading-5 text-status-ok">
@@ -396,22 +420,28 @@ export default function QuotesPage() {
               </Link>
             </>
           ) : null}
-          {canEnterCost ? (
+          {inquiryGroups.length === 0 && canEnterCost && canViewCostModule(user?.role) ? (
             <Button onClick={handleEnterCost} disabled={entering || loading}>
               {entering ? "进入中…" : "下一步：报价推荐"}
             </Button>
-          ) : (
+          ) : inquiryGroups.length === 0 ? (
             <Tooltip
-              content={moduleLockHint("cost", {
-                stage: stage ?? "SOURCING",
-                validQuoteCount: validCount,
-              })}
+              content={
+                !groupsPriced
+                  ? "请先为每个物料组至少录入一家单价"
+                  : !enoughQuotes
+                    ? "请至少录入 1 家有效报价"
+                  : moduleLockHint("cost", {
+                      stage: stage ?? "SOURCING",
+                      validQuoteCount: validCount,
+                    })
+              }
             >
               <span className="inline-flex">
                 <Button disabled>下一步：报价推荐</Button>
               </span>
             </Tooltip>
-          )}
+          ) : null}
         </div>
       </section>
 
@@ -436,7 +466,7 @@ export default function QuotesPage() {
         <div className="card">
           <EmptyState
             title="还没有报价，先标记已发送询价"
-            description="在供应商匹配页选中候选供应商并点击「去填写报价」，收到 ≥ 1 家有效报价后即可在比价表中选定供应商。"
+            description="在供应商匹配页选中候选供应商并点击「去填写报价」。录入单价后，到报价推荐页选择供应商组合。"
             action={
               <>
                 <Link href={`/opportunities/${id}/match`} className={buttonClass()}>
@@ -471,9 +501,29 @@ export default function QuotesPage() {
         />
       )}
 
+      {!loading && !error && inquiryGroups.length > 0 && groupsPriced && (stage === "SOURCING" || stage === "QUOTED") ? (
+        <div className="mt-4">
+          <GroupQuotePlans
+            opportunityId={id}
+            onApplied={() => {
+              reload();
+              router.refresh();
+            }}
+          />
+        </div>
+      ) : null}
+
+      {!loading && !error && inquiryGroups.length > 0 && stage === "VERIFIED" ? (
+        <p className="mt-3 text-[12px] leading-5 text-status-ok">
+          已提交投标负责人审批。通过后可生成报价文件。
+        </p>
+      ) : null}
+
       {!loading && !error && rows.length > 0 ? (
         <p className="mt-3 text-[12px] leading-5 text-ink-muted">
-          定商后阶段推进为「已定商」，可在商机详情查看选定结果；如需更换供应商，需在正式版中先取消选定。
+          {inquiryGroups.length > 0
+            ? "录完每个物料组的单价后，在本页采用组合并提交审批。"
+            : "定商后阶段推进为「已定商」，可在商机详情查看选定结果；如需更换供应商，需在正式版中先取消选定。"}
         </p>
       ) : null}
 

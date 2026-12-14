@@ -28,6 +28,7 @@ export async function ensureBuiltinSkill(type: SkillType) {
         description: meta.defaultDescription,
         isBuiltin: true,
         fileName: "内置默认",
+        rulesText: "defaultRules" in meta ? meta.defaultRules : null,
         isActive: activeCount === 0,
         activatedAt: activeCount === 0 ? new Date() : null,
       },

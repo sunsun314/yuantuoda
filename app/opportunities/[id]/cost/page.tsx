@@ -10,6 +10,8 @@ import { ErrorState } from "@/components/error-state";
 import { readDemoUser, type DemoUser } from "@/components/demo-user";
 import { formatDateTime } from "@/components/format";
 import { Money } from "@/components/money";
+import { GroupQuotePlans } from "@/components/group-quote-plans";
+import { MarginAdviceCard } from "@/components/margin-advice-card";
 import { QuoteRecommendation } from "@/components/quote-recommendation";
 import { StatusTag } from "@/components/status-tag";
 import {
@@ -28,7 +30,9 @@ import { approveApproval } from "@/lib/actions/approval";
 import { getOpportunity } from "@/lib/actions/opportunity";
 import { generateQuoteAdvice, getQuoteAdvice } from "@/lib/actions/quote-advice";
 import { isModuleUnlocked, moduleLockHint } from "@/lib/flow";
-import { selectQuote } from "@/lib/actions/quote";
+import { generateMarginAdvice, getMarginAdvice } from "@/lib/actions/margin-advice";
+import type { MarginAdvice } from "@/lib/margin-advice";
+import { applyGroupQuotePlan, selectQuote } from "@/lib/actions/quote";
 
 /** 阶段达到「已定价」后，成本卡必然已签署（用于 signedAt 缺失时兜底） */
 const SIGNED_STAGES = ["PRICED", "DOC_READY", "SUBMITTED", "WON", "LOST"];
@@ -41,6 +45,8 @@ interface OpportunityBrief {
   quoteNo: string | null;
   quoteId: string | null;
   bidPrice: number | null;
+  groupedInquiry: boolean;
+  groupSelections: Array<{ groupId: string; quoteId: string }>;
 }
 
 interface FormState {
@@ -169,6 +175,9 @@ export default function CostPage() {
   const [advice, setAdvice] = useState<QuoteAdvice | null>(null);
   const [adviceLoading, setAdviceLoading] = useState(true);
   const [adviceError, setAdviceError] = useState<string | null>(null);
+  const [leadStep, setLeadStep] = useState<"review" | "approval">("review");
+  const [marginAdvice, setMarginAdvice] = useState<MarginAdvice | null>(null);
+  const [marginAdviceLoading, setMarginAdviceLoading] = useState(false);
   const adviceRequested = useRef(false);
 
   useEffect(() => {
@@ -207,6 +216,11 @@ export default function CostPage() {
             quoteNo: detail.selectedQuote?.quoteNo ?? null,
             quoteId: detail.selectedQuote?.id ?? null,
             bidPrice: detail.bidPrice ?? null,
+            groupedInquiry: (detail.inquiryGroups?.length ?? 0) > 0,
+            groupSelections: (detail.groupSelections ?? []).map((item) => ({
+              groupId: item.groupId,
+              quoteId: item.quoteId,
+            })),
           });
         }
       })
@@ -489,6 +503,73 @@ export default function CostPage() {
     currentUser?.role === "BID_LEAD" || currentUser?.role === "ADMIN";
   const locked = Boolean(signed || approvalSubmitted);
 
+  const handleLeadAdvance = useCallback(
+    async (nextPicks: Record<string, string>) => {
+      const result = await applyGroupQuotePlan({
+        opportunityId: id,
+        actorId: readDemoUser()?.id,
+        leadReview: true,
+        picks: Object.entries(nextPicks).map(([groupId, quoteId]) => ({ groupId, quoteId })),
+      });
+      if (!result.ok) {
+        show(result.error, "error");
+        return;
+      }
+      show("已进入待审批，请核价");
+      setLeadStep("approval");
+      setApprovalSubmitted(true);
+      reload();
+      router.refresh();
+    },
+    [id, reload, router, show],
+  );
+
+  const refreshMarginAdvice = useCallback(async () => {
+    setMarginAdviceLoading(true);
+    try {
+      const generated = await generateMarginAdvice({
+        opportunityId: id,
+        actorId: readDemoUser()?.id,
+      });
+      if (generated.ok) setMarginAdvice(generated.data);
+      else show(generated.error, "error");
+    } catch {
+      show("毛利率推荐失败，请稍后重试", "error");
+    } finally {
+      setMarginAdviceLoading(false);
+    }
+  }, [id, show]);
+
+  useEffect(() => {
+    if (!id || loading || !currentUser) return;
+    if (opportunity?.groupedInquiry && isBidLead && leadStep === "review") return;
+    let alive = true;
+    setMarginAdviceLoading(true);
+    getMarginAdvice({ opportunityId: id })
+      .then(async (cached) => {
+        if (!alive) return;
+        if (cached.ok && cached.data) {
+          setMarginAdvice(cached.data);
+          return;
+        }
+        const generated = await generateMarginAdvice({
+          opportunityId: id,
+          actorId: readDemoUser()?.id,
+        });
+        if (!alive) return;
+        if (generated.ok) setMarginAdvice(generated.data);
+      })
+      .catch(() => {
+        if (alive) show("毛利率推荐失败，请稍后重试", "error");
+      })
+      .finally(() => {
+        if (alive) setMarginAdviceLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [currentUser, id, isBidLead, leadStep, loading, opportunity?.groupedInquiry, show]);
+
   const handleApproveApproval = useCallback(async () => {
     if (!cost?.pendingApprovalId) return;
     const user = readDemoUser();
@@ -560,6 +641,54 @@ export default function CostPage() {
   }
 
   const noSupplier = !cost || (!cost.supplierId && !opportunity?.quoteId);
+  const leadReview =
+    Boolean(opportunity?.groupedInquiry) &&
+    !signed &&
+    isBidLead &&
+    leadStep === "review";
+
+  if (opportunity?.groupedInquiry && !signed && !currentUser) {
+    return (
+      <div className="grid grid-cols-3 gap-4">
+        <section className="card col-span-2 px-5 py-4">
+          <SkeletonBlock />
+        </section>
+        <aside className="card px-5 py-4">
+          <SkeletonBlock />
+        </aside>
+      </div>
+    );
+  }
+
+  if (leadReview) {
+    const seeded = Object.fromEntries(
+      (opportunity?.groupSelections ?? []).map((item) => [item.groupId, item.quoteId]),
+    );
+    return (
+      <GroupQuotePlans
+        opportunityId={id}
+        mode="lead"
+        initialPicks={seeded}
+        onAdvance={handleLeadAdvance}
+        onApplied={() => {
+          reload();
+          router.refresh();
+        }}
+      />
+    );
+  }
+
+  if (noSupplier && opportunity?.groupedInquiry) {
+    return (
+      <GroupQuotePlans
+        opportunityId={id}
+        onApplied={() => {
+          reload();
+          router.refresh();
+        }}
+      />
+    );
+  }
 
   if (noSupplier) {
     return (
@@ -629,6 +758,11 @@ export default function CostPage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {isBidLead && !signed && opportunity?.groupedInquiry ? (
+            <Button variant="secondary" size="sm" onClick={() => setLeadStep("review")}>
+              返回调整报价
+            </Button>
+          ) : null}
           <Button variant="secondary" size="sm" onClick={reload} disabled={saving || signing}>
             刷新
           </Button>
@@ -673,8 +807,8 @@ export default function CostPage() {
           <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
             {FIELDS.map((field) => {
               const invalid = touched[field.key] && errors[field.key];
-              return (
-                <div key={field.key} className={field.key === "marginPercent" ? "col-span-1" : ""}>
+              const input = (
+                <div>
                   <label
                     htmlFor={`cost-${field.key}`}
                     className="flex items-center justify-between text-[12px] font-medium text-ink"
@@ -717,6 +851,21 @@ export default function CostPage() {
                   ) : null}
                 </div>
               );
+              if (field.key === "marginPercent") {
+                return (
+                  <div key={field.key} className="col-span-2 grid grid-cols-2 items-start gap-4">
+                    {input}
+                    <MarginAdviceCard
+                      advice={marginAdvice}
+                      loading={marginAdviceLoading}
+                      locked={locked}
+                      onApply={(percent) => setField("marginPercent", String(percent))}
+                      onRefresh={() => void refreshMarginAdvice()}
+                    />
+                  </div>
+                );
+              }
+              return <div key={field.key}>{input}</div>;
             })}
           </div>
 
@@ -743,7 +892,9 @@ export default function CostPage() {
               {signed
                 ? "修改金额需重新签署，重新签署会覆盖原签署记录。"
                 : approvalSubmitted
-                  ? "已提交核价，等待投标负责人审批；审批期间成本卡只读。"
+                  ? isBidLead
+                    ? "已进入待审批。核对过 AI 推荐后，可直接通过核价完成自审自批。"
+                    : "已提交核价，等待投标负责人审批；审批期间成本卡只读。"
                   : "保存只落库不推进阶段；提交核价并经投标负责人审批后，才推进为「已定价」。"}
             </p>
             <div className="flex items-center gap-2">
@@ -780,7 +931,7 @@ export default function CostPage() {
                     onClick={handleApproveApproval}
                     disabled={approvalBusy || saving || signing}
                   >
-                    {approvalBusy ? "处理中…" : "通过核价"}
+                    {approvalBusy ? "处理中…" : "自审通过"}
                   </Button>
                 </>
               ) : approvalSubmitted ? (

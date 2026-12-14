@@ -9,7 +9,7 @@
  * - 支持 Excel 导入（物料名称/规格/单位/数量/单价/税率/备注）；
  * - 分项合计自动计算，报价总额默认等于分项合计，也允许人工修改。
  */
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 
 import { Button } from "@/components/button";
 import { useToast } from "@/components/toast";
@@ -61,6 +61,9 @@ interface EditableItem {
   deliveryDate: string;
   deliveryRequired: boolean;
   deliveryHint: string;
+  groupId?: string;
+  groupName?: string;
+  rowIndex?: number | null;
 }
 
 let itemSeed = 0;
@@ -163,6 +166,9 @@ function itemsFromInitial(items: QuoteSummary["items"]): EditableItem[] {
     deliveryDate: item.deliveryDate || "",
     deliveryRequired: false,
     deliveryHint: "",
+    groupId: item.groupId || "",
+    groupName: item.groupName || "",
+    rowIndex: item.rowIndex ?? null,
   }));
 }
 
@@ -569,6 +575,10 @@ export function QuoteEntryDialog({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const initialItems = useMemo(() => {
+    const grouped = initial?.items?.some((item) => item.groupId);
+    if (grouped && initial?.items) {
+      return itemsFromInitial(initial.items);
+    }
     if (materialTable && materialTable.rows.length > 0) {
       if (initial?.items && initial.items.length > 0) {
         return mergeItemsWithMaterial(initial.items, materialTable);
@@ -847,16 +857,22 @@ export function QuoteEntryDialog({
         remark: item.remark.trim(),
         brand: item.brand.trim(),
         deliveryDate: item.deliveryDate,
+        groupId: item.groupId || null,
+        groupName: item.groupName || null,
+        rowIndex: item.rowIndex ?? null,
       }))
       .filter((item) => item.name.length > 0);
 
-    const pricedItems = normalizedItems.filter((item) => item.unitPrice > 0);
+    const enteredItems = normalizedItems.filter((item) => item.unitPrice > 0);
+    const pricedItems = normalizedItems.filter(
+      (item) => item.unitPrice > 0 || Boolean(item.groupId),
+    );
     if (showItems) {
-      if (pricedItems.length === 0) {
+      if (enteredItems.length === 0) {
         setError("请至少填写一项物料的单价");
         return;
       }
-      if (pricedItems.some((item) => item.qty <= 0)) {
+      if (enteredItems.some((item) => item.qty <= 0)) {
         setError("填写了单价的物料，数量必须大于 0");
         return;
       }
@@ -920,7 +936,9 @@ export function QuoteEntryDialog({
               {mode === "create" || isDraft ? "录入报价" : "编辑报价"}
             </h2>
             <p className="text-[11px] text-ink-faint">
-              按物料录入单价，分项合计自动计算；报价总额可以最后人工修改。
+              {items.some((item) => item.groupId)
+                ? "按物料组录入单价，只包含这家供应商被选中的组。分项合计自动计算。"
+                : "按物料录入单价，分项合计自动计算；报价总额可以最后人工修改。"}
             </p>
           </div>
           <button
@@ -1058,7 +1076,9 @@ export function QuoteEntryDialog({
               </div>
 
               <p className="mb-1.5 text-[11px] text-ink-faint">
-                只填需要报价的物料即可，未填单价的物料不会保存。
+                {items.some((item) => item.groupId)
+                  ? "未填单价的物料组会保留，但不会计入金额。"
+                  : "只填需要报价的物料即可，未填单价的物料不会保存。"}
                 {baseFeeMode
                   ? " 含税单价 = 基准价 + 综合费，自动计算。"
                   : ""}
@@ -1101,8 +1121,23 @@ export function QuoteEntryDialog({
                       const amount = round2(
                         toNumber(item.qty) * effectiveUnitPrice(item),
                       );
+                      const previous = items[index - 1];
+                      const showGroupHeader = Boolean(
+                        item.groupId && item.groupId !== previous?.groupId,
+                      );
                       return (
-                        <tr key={item.key} className="align-top">
+                        <Fragment key={item.key}>
+                        {showGroupHeader ? (
+                          <tr>
+                            <td
+                              colSpan={16}
+                              className="border-b border-line bg-surface px-3 py-2 text-[12px] font-medium text-ink"
+                            >
+                              {item.groupName || "物料组"}
+                            </td>
+                          </tr>
+                        ) : null}
+                        <tr className="align-top">
                           <td className="border-b border-line px-2 py-1.5">
                             <input
                               className="input h-8 w-11 px-1 text-center"
@@ -1266,6 +1301,7 @@ export function QuoteEntryDialog({
                             </button>
                           </td>
                         </tr>
+                        </Fragment>
                       );
                     })}
                   </tbody>

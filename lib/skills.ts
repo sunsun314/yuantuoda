@@ -71,6 +71,19 @@ export const SKILL_TYPES = [
     defaultVersion: "1.0.0",
   },
   {
+    type: "MARGIN_ADVICE",
+    slug: "margin-advice",
+    label: "目标毛利率推荐Skill管理",
+    shortLabel: "毛利率推荐",
+    description:
+      "按招标方、付款周期、商品类型、地点和已选供应商，结合毛利率规则推荐目标毛利率并说明理由。",
+    defaultDescription:
+      "系统内置规则：暂无细分业务条款时目标毛利率取 12%，并依据本次招标信息说明；上传规则后优先执行规则。",
+    defaultVersion: "1.0.0",
+    defaultRules:
+      "目标毛利率推荐规则（当前为默认规则，尚无细分业务条款）：\n1. 基准目标毛利率为 12%。\n2. 必须结合本次招标的招标方、付款周期、商品类型、项目地点和已选供应商写出推荐理由。\n3. 上述信息有缺失时仍取 12%，并在理由中标明缺失项，不得编造付款周期、地点、商品或供应商。\n4. 在未配置更细的账期、品类、地区或客户加成规则前，不要因为主观判断偏离 12%。\n5. 若后续启用的规则给出明确比例、区间或加减点，以该规则为准，结果仍须落在 0%–90%。",
+  },
+  {
     type: "DOCUMENT_GENERATE",
     slug: "document-generate",
     label: "报价文件生成Skill管理",

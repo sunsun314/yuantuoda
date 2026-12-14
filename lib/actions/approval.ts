@@ -129,7 +129,7 @@ export async function approveApproval(input: {
       if (approval.status !== "PENDING") {
         return { ok: false, code: "ALREADY_DECIDED", error: "该审批已处理" };
       }
-      if (approval.requestedBy === guard.actor.id) {
+      if (approval.requestedBy === guard.actor.id && approval.type !== "FINAL_PRICE") {
         return {
           ok: false,
           code: "SELF_APPROVAL",

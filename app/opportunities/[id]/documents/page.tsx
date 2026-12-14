@@ -7,7 +7,8 @@ import { Button, buttonClass } from "@/components/button";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { readDemoUser } from "@/components/demo-user";
+import { canViewCostModule, readDemoUser } from "@/components/demo-user";
+import { useDemoUser } from "@/components/use-demo-user";
 import { formatDateTime } from "@/components/format";
 import { Money } from "@/components/money";
 import { StatusTag } from "@/components/status-tag";
@@ -81,6 +82,8 @@ export default function DocumentsPage() {
   const id = Array.isArray(params?.id) ? params.id[0] : (params?.id ?? "");
   const router = useRouter();
   const { show } = useToast();
+  const demoUser = useDemoUser();
+  const showCost = canViewCostModule(demoUser?.role);
 
   const [files, setFiles] = useState<DemoFile[] | null>(null);
   const [cost, setCost] = useState<CostSheet | null>(null);
@@ -358,7 +361,7 @@ export default function DocumentsPage() {
             </span>
           </div>
           <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
-            报价文件按模板生成，文件名与生成时间会记录在下方列表；生成后即可进入投标。报价单号 <span className="tabular-nums text-ink">{quoteNo}</span>。
+            报价文件按招标 Word 原件生成 DOCX，文件名会记录在下方列表；生成后即可进入投标。报价单号 <span className="tabular-nums text-ink">{quoteNo}</span>。
           </p>
         </div>
 
@@ -366,12 +369,14 @@ export default function DocumentsPage() {
           <Button variant="secondary" size="sm" onClick={reload} disabled={generating}>
             刷新
           </Button>
-          <Link
-            href={`/opportunities/${id}/cost`}
-            className={buttonClass({ variant: "secondary", size: "sm" })}
-          >
-            成本卡
-          </Link>
+          {showCost ? (
+            <Link
+              href={`/opportunities/${id}/cost`}
+              className={buttonClass({ variant: "secondary", size: "sm" })}
+            >
+              成本卡
+            </Link>
+          ) : null}
           {documentReady ? (
             <span className="inline-flex h-8 items-center gap-1.5 rounded-md bg-status-ok/10 px-3 text-[12px] font-medium text-status-ok">
               <span className="h-1.5 w-1.5 rounded-full bg-status-ok" />
@@ -384,10 +389,16 @@ export default function DocumentsPage() {
       {!costSigned ? (
         <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-status-warn/30 bg-status-warn/5 px-4 py-2.5 text-[13px] leading-5 text-ink">
           <span className="font-medium text-status-warn">提示</span>
-          <span className="text-ink-muted">成本卡尚未签署，生成报价文件前请先完成成本卡：</span>
-          <Link href={`/opportunities/${id}/cost`} className="link">
-            去成本卡定价并签署
-          </Link>
+          <span className="text-ink-muted">
+            {showCost
+              ? "成本卡尚未签署，生成报价文件前请先完成成本卡："
+              : "成本卡尚未签署，请等待投标负责人完成核价。"}
+          </span>
+          {showCost ? (
+            <Link href={`/opportunities/${id}/cost`} className="link">
+              去成本卡定价并签署
+            </Link>
+          ) : null}
           <span className="text-ink-faint">。</span>
         </div>
       ) : null}
@@ -397,7 +408,7 @@ export default function DocumentsPage() {
           <div className="min-w-0">
             <h2 className="text-[14px] font-semibold text-ink">投标公司</h2>
             <p className="mt-1 max-w-2xl text-[12px] leading-5 text-ink-muted">
-              报价文件将使用所选公司的全称、信用代码、法定代表人、联系方式、地址与公章生成 PDF。
+              报价文件将使用所选公司的全称、信用代码、法定代表人、联系方式、地址与公章，按招标 Word 原件生成 DOCX。
             </p>
           </div>
           <div className="w-[300px] max-w-full">
@@ -497,7 +508,7 @@ export default function DocumentsPage() {
                 title={costSigned ? "还没有生成报价文件" : "先完成成本卡，再生成报价文件"}
                 description={
                   costSigned
-                    ? "点击「生成报价文件」，系统会按模板填充供应商、报价与成本数据，生成后可在新窗口打开。"
+                    ? "点击「生成报价文件」，系统按招标 Word 原件填充公司、报价和成本，生成 DOCX。需要 PDF 时请下载后自行转换。"
                     : "报价文件依赖签署后的成本卡。完成定价与签署后回到本页，即可一键生成。"
                 }
                 action={
@@ -506,9 +517,13 @@ export default function DocumentsPage() {
                       {generating ? "生成中…" : "生成报价文件"}
                     </Button>
                   ) : (
+                    showCost ? (
                     <Link href={`/opportunities/${id}/cost`} className={buttonClass()}>
                       去完成成本卡
                     </Link>
+                    ) : (
+                      <span className="text-[12px] text-ink-muted">等待投标负责人核价</span>
+                    )
                   )
                 }
               />
@@ -517,7 +532,7 @@ export default function DocumentsPage() {
 
           <p className="mt-3 text-[12px] leading-5 text-ink-muted">
             文件保存在团队共享存储 <span className="tabular-nums text-ink">storage/</span>，
-            点击文件名或「预览」可在线查看；Word/Excel 会转换为网页预览，PDF 直接打开；「下载」保存原文件。
+            生成结果为 DOCX。点击文件名或「预览」可在线查看，「下载」保存 Word 原件。需要 PDF 时请下载后自行转换。
           </p>
 
         </section>

@@ -19,6 +19,7 @@ import { decimalToNumber, pickId } from "../convert";
 import { categoryName } from "../dictionaries";
 import { prisma } from "../db";
 import { stringifyJson } from "../json";
+import { supplierKeywordScore } from "../supplier-search";
 import {
   mapSupplierDetail,
   mapSupplierListItem,
@@ -258,9 +259,10 @@ function appendRemark(
 
 /**
  * listSuppliers({ keyword?, status?, page?, pageSize? })
- * - keyword 匹配 name / shortName / supplierCode / contactName；
+ * - keyword 为双向模糊：字段包含输入、输入包含字段，或两边按字序隔字命中；
+ * - 比对名称、简称、编号、联系人、微信、主营产品、城市；
  * - status 支持 ACTIVE / INACTIVE / BLACKLISTED / ALL；
- * - 按 quoteCount desc、id asc 排序。
+ * - 无关键词时按 quoteCount desc、id asc；有关键词时按匹配度优先。
  */
 export async function listSuppliers(
   filters: ListSuppliersParams = {},
@@ -274,23 +276,49 @@ export async function listSuppliers(
 
     const where: Prisma.SupplierWhereInput = {};
 
-    const keyword = filters.keyword?.trim();
-    if (keyword) {
-      where.OR = [
-        { name: { contains: keyword } },
-        { shortName: { contains: keyword } },
-        { supplierCode: { contains: keyword } },
-        { contactName: { contains: keyword } },
-        { wechat: { contains: keyword } },
-      ];
-    }
-
     const status = filters.status;
     if (status && status !== "ALL") {
       if (!SUPPLIER_STATUSES.includes(status as SupplierStatus)) {
         return invalid("供应商状态不合法");
       }
       where.status = status;
+    }
+
+    const keyword = filters.keyword?.trim();
+    if (keyword) {
+      const rows = await prisma.supplier.findMany({
+        where,
+        orderBy: [{ quoteCount: "desc" }, { id: "asc" }],
+      });
+      const ranked = rows
+        .map((row) => ({
+          row,
+          score: supplierKeywordScore(
+            [
+              row.name,
+              row.shortName,
+              row.supplierCode,
+              row.mainProducts,
+              row.primaryCategory,
+            ],
+            keyword,
+          ),
+        }))
+        .filter((item) => item.score > 0)
+        .sort(
+          (a, b) =>
+            b.score - a.score ||
+            b.row.quoteCount - a.row.quoteCount ||
+            a.row.id - b.row.id,
+        );
+      const start = (page - 1) * pageSize;
+      return {
+        ok: true,
+        data: {
+          items: ranked.slice(start, start + pageSize).map((item) => mapSupplierListItem(item.row)),
+          total: ranked.length,
+        },
+      };
     }
 
     const [total, rows] = await prisma.$transaction([
