@@ -134,7 +134,7 @@ export function BidReviewButton({
 
               <label className="flex flex-col gap-1.5">
                 <span className="text-[12px] font-medium text-ink">
-                  经验总结
+                  反馈信息
                 </span>
                 <textarea
                   className="min-h-[120px] w-full resize-y rounded-md border border-line bg-white px-3 py-2 text-[13px] leading-5 text-ink placeholder:text-ink-faint focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/10"
@@ -142,7 +142,7 @@ export function BidReviewButton({
                   maxLength={2000}
                   value={summary}
                   onChange={(event) => setSummary(event.target.value)}
-                  placeholder="记录本项目的投标过程、问题、可复用的经验..."
+                  placeholder="记录本项目的投标过程、问题和反馈信息..."
                 />
                 <span className="text-right text-[10px] text-ink-faint">
                   {summary.length}/2000

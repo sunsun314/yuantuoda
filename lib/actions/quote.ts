@@ -48,15 +48,15 @@ const QUOTE_STATUSES: QuoteStatus[] = [
 const EFFECTIVE_STATUSES = ["RECEIVED", "NORMALIZED"];
 
 const STAGE_LABEL: Record<string, string> = {
-  NEW: "新建",
-  SHORTLISTED: "待询价",
-  SOURCING: "询价中",
-  QUOTED: "已报价",
-  SUPPLIER_SELECTED: "已定商",
-  VERIFIED: "已核对",
-  PRICED: "已定价",
-  DOC_READY: "文件就绪",
-  SUBMITTED: "已投标",
+  NEW: "立项",
+  SHORTLISTED: "供应商匹配",
+  SOURCING: "询价",
+  QUOTED: "询价",
+  SUPPLIER_SELECTED: "定商",
+  VERIFIED: "核实",
+  PRICED: "投递",
+  DOC_READY: "投递",
+  SUBMITTED: "完成",
 };
 
 function stageText(stage: string): string {
@@ -593,7 +593,7 @@ export async function selectQuote(
           return {
             ok: false,
             code: "INVALID_TRANSITION",
-            error: "不能从 询价中 直接到 已报价",
+            error: "当前阶段不能进入定商",
           };
         }
         const quotedDue = nextDueFor("QUOTED", now);
@@ -947,12 +947,12 @@ export async function createInquiry(
 
       if (stage === "NEW") {
         if (!(await advance("SHORTLISTED"))) {
-          return { ok: false, code: "INVALID_TRANSITION", error: "无法推进到待询价" };
+          return { ok: false, code: "INVALID_TRANSITION", error: "无法推进到供应商匹配" };
         }
       }
       if (stage === "SHORTLISTED") {
         if (!(await advance("SOURCING"))) {
-          return { ok: false, code: "INVALID_TRANSITION", error: "无法推进到询价中" };
+          return { ok: false, code: "INVALID_TRANSITION", error: "无法推进到询价" };
         }
       }
 
@@ -1221,13 +1221,13 @@ export async function selectGroupQuote(input: {
 
 /**
  * 采用一套物料组组合，或采用页面上自行调整后的组合。
- * 写入各组选定结果并推进到已定商。
+ * 写入各组选定结果并推进到定商。提交审批才进入核实。
  */
 export async function applyGroupQuotePlan(input: {
   opportunityId: IdInput;
   picks: Array<{ groupId: string; quoteId: string }>;
   actorId?: IdInput;
-  /** 采用后写入成本卡并提交投标负责人核价，阶段进到已核实。 */
+  /** 为 true 时同时提交核价，阶段进入核实。采用组合本身保持 false。 */
   submitForApproval?: boolean;
   /** 投标负责人核对 AI 记录并改选报价后，进入待审批，随后可自审自批。 */
   leadReview?: boolean;

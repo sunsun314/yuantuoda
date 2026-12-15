@@ -12,7 +12,12 @@
 /** 与契约一致的统一返回结构 */
 export type ActionResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: string; code?: string };
+  | {
+      ok: false;
+      error: string;
+      code?: string;
+      missingSuppliers?: Array<{ id: string; name: string }>;
+    };
 
 /** opportunity.files / bidFiles / 报价文件元素 */
 export type DemoFileType = "TENDER" | "QUOTE" | "TEMPLATE" | "OTHER";

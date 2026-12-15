@@ -50,15 +50,15 @@ export const TERMINAL_STAGES: Stage[] = [
 ];
 
 export const STAGE_LABELS: Record<Stage, string> = {
-  NEW: "新建",
-  SHORTLISTED: "待询价",
-  SOURCING: "询价中",
-  QUOTED: "已报价",
-  SUPPLIER_SELECTED: "已定商",
-  VERIFIED: "已核实",
-  PRICED: "已定价",
-  DOC_READY: "文件就绪",
-  SUBMITTED: "已投标",
+  NEW: "立项",
+  SHORTLISTED: "供应商匹配",
+  SOURCING: "询价",
+  QUOTED: "询价",
+  SUPPLIER_SELECTED: "定商",
+  VERIFIED: "核实",
+  PRICED: "投递",
+  DOC_READY: "投递",
+  SUBMITTED: "完成",
   WON: "中标",
   LOST: "未中标",
   ABANDONED: "已放弃",
@@ -130,7 +130,7 @@ export function isModuleUnlocked(
     case "quotes":
       return rank >= 2; // SOURCING
     case "cost":
-      // 必须先在询价页点击「下一步：报价推荐」，阶段推进到 QUOTED 后才开放
+      // 询价收齐报价后可进入；定商之前用于选定供应商，核实阶段用于核价
       return rank >= 3;
     case "documents":
       return rank >= 6; // PRICED
@@ -153,20 +153,10 @@ export function moduleLockHint(
       return "立项审批通过后开放。";
     case "quotes":
       return "标记已发送询价后开放。";
-    case "cost": {
-      const count = state.validQuoteCount ?? 0;
-      if (stage === "NEW" || stage === "SHORTLISTED") {
-        return `先完成立项审批并标记已发送询价，收到至少 ${MIN_VALID_QUOTES} 家有效报价后开放。`;
-      }
-      if (stage === "SOURCING") {
-        return count >= MIN_VALID_QUOTES
-          ? "有效报价已满足，请在询价页点击「下一步：报价推荐」进入。"
-          : `还差 ${Math.max(MIN_VALID_QUOTES - count, 0)} 家有效报价，收到 ${MIN_VALID_QUOTES} 家后才能进入报价推荐。`;
-      }
-      return `完成询价并收到至少 ${MIN_VALID_QUOTES} 家有效报价后开放。`;
-    }
+    case "cost":
+      return "询价收到有效报价后开放。选定供应商进入定商，再提交审批进入核实。";
     case "documents":
-      return "最终核价审批通过、阶段推进为「已定价」后开放。";
+      return "核实通过、进入投递后开放。";
     default:
       return "当前阶段暂未开放。";
   }
@@ -187,10 +177,9 @@ export function currentWorkflowStep(
 
   if (stage === "NEW") return overview;
   if (stage === "SHORTLISTED") return match;
-  if (stage === "SOURCING") {
-    return isModuleUnlocked("cost", state) ? cost : quotes;
-  }
-  if (["QUOTED", "SUPPLIER_SELECTED", "VERIFIED"].includes(stage)) return cost;
+  if (stage === "SOURCING") return quotes;
+  if (stage === "QUOTED") return cost;
+  if (["SUPPLIER_SELECTED", "VERIFIED"].includes(stage)) return cost;
   if (["PRICED", "DOC_READY", "SUBMITTED", "WON", "LOST"].includes(stage)) {
     return documents;
   }

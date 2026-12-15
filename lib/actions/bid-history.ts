@@ -9,8 +9,10 @@
  */
 import type { Prisma } from "@prisma/client";
 
+import { roleLabel } from "@/components/demo-user";
+
 import { prisma } from "../db";
-import { decimalToNumber } from "../convert";
+import { decimalToNumber, pickId } from "../convert";
 import { regionName } from "../dictionaries";
 import { stageLabel } from "../flow";
 import type {
@@ -18,6 +20,7 @@ import type {
   BidHistoryItem,
   BidHistoryStatus,
   BidReviewOutcome,
+  HistoryPersonOption,
   ListBidHistoryParams,
   ListResult,
   Stage,
@@ -36,6 +39,46 @@ const EXPIRABLE_STAGES: Stage[] = [
 
 /** 历史里“已过期”的范围：已立项但过截止的项目 + 从未立项、已过截止的标讯。 */
 const EXPIRED_STAGES: Stage[] = [...EXPIRABLE_STAGES, "NEW"];
+
+function reviewerNameOf(
+  approvals: Array<{ type: string; decidedByName: string | null }>,
+): string | null {
+  const price = approvals.find((item) => item.type === "FINAL_PRICE" && item.decidedByName);
+  if (price?.decidedByName) return price.decidedByName;
+  const project = approvals.find((item) => item.type === "PROJECT_CREATE" && item.decidedByName);
+  if (project?.decidedByName) return project.decidedByName;
+  return approvals.find((item) => item.decidedByName)?.decidedByName ?? null;
+}
+
+const REVIEWER_ROLES = ["BID_LEAD", "MANAGER", "ADMIN"];
+
+/** 成交反馈筛选项：执行人是可负责项目的用户，审核人是能审批的角色。 */
+export async function listHistoryPeople(): Promise<
+  ActionResult<{ executors: HistoryPersonOption[]; reviewers: HistoryPersonOption[] }>
+> {
+  try {
+    const users = await prisma.user.findMany({
+      where: { status: 1 },
+      select: { id: true, displayName: true, role: true },
+      orderBy: [{ role: "asc" }, { id: "asc" }],
+    });
+    const toOption = (user: (typeof users)[number]): HistoryPersonOption => ({
+      id: user.id.toString(),
+      name: user.displayName,
+      roleLabel: roleLabel(user.role),
+    });
+    return {
+      ok: true,
+      data: {
+        executors: users.map(toOption),
+        reviewers: users.filter((user) => REVIEWER_ROLES.includes(user.role)).map(toOption),
+      },
+    };
+  } catch (error) {
+    console.error("[listHistoryPeople] 查询筛选人员失败", error);
+    return { ok: false, error: "筛选人员加载失败，请稍后重试" };
+  }
+}
 
 function historyStatusOf(
   stage: Stage,
@@ -102,6 +145,22 @@ export async function listBidHistory(
       });
     }
 
+    const executorId = pickId(filters.executorId, "executorId");
+    if (executorId !== null) {
+      conditions.push({ ownerId: executorId });
+    }
+    const reviewerId = pickId(filters.reviewerId, "reviewerId");
+    if (reviewerId !== null) {
+      conditions.push({
+        approvals: {
+          some: {
+            decidedBy: reviewerId,
+            status: { in: ["APPROVED", "REJECTED"] },
+          },
+        },
+      });
+    }
+
     const where: Prisma.OpportunityWhereInput = { AND: conditions };
 
     const [total, rows] = await prisma.$transaction([
@@ -127,6 +186,14 @@ export async function listBidHistory(
               updatedAt: true,
             },
           },
+          approvals: {
+            where: {
+              status: { in: ["APPROVED", "REJECTED"] },
+              decidedByName: { not: null },
+            },
+            select: { type: true, decidedByName: true, decidedAt: true },
+            orderBy: [{ decidedAt: "desc" }, { id: "desc" }],
+          },
         },
       }),
     ]);
@@ -150,6 +217,7 @@ export async function listBidHistory(
           historyStatus,
           bidDeadline: row.bidDeadline ? row.bidDeadline.toISOString() : "",
           ownerName: row.owner?.displayName ?? null,
+          reviewerName: reviewerNameOf(row.approvals),
           selectedSupplierName: selected?.supplier.name ?? null,
           bidPrice: decimalToNumber(row.bidPrice),
           review: row.review

@@ -26,6 +26,7 @@ export function GroupQuotePlans({
   opportunityId,
   onApplied,
   mode = "adopt",
+  approvalReady = false,
   initialPicks,
   onAdvance,
 }: {
@@ -33,6 +34,8 @@ export function GroupQuotePlans({
   onApplied: () => void;
   /** lead：投标负责人核对 AI 记录并改选，下一步进入待审批。 */
   mode?: "adopt" | "lead";
+  /** 已经定商，页面上方有「提交审批」。 */
+  approvalReady?: boolean;
   initialPicks?: Record<string, string>;
   onAdvance?: (picks: Record<string, string>) => Promise<void>;
 }) {
@@ -116,7 +119,7 @@ export function GroupQuotePlans({
       const result = await applyGroupQuotePlan({
         opportunityId,
         actorId: readDemoUser()?.id,
-        submitForApproval: true,
+        submitForApproval: false,
         picks: data.groups.map((group) => ({
           groupId: group.groupId,
           quoteId: nextPicks[group.groupId] ?? "",
@@ -126,7 +129,7 @@ export function GroupQuotePlans({
         show(result.error, "error");
         return;
       }
-      show("已提交投标负责人审批");
+      show("已进入定商。请再提交审批，进入核实。");
       onApplied();
     } catch {
       show("采用供应商组合失败，请稍后重试", "error");
@@ -209,8 +212,10 @@ export function GroupQuotePlans({
               {mode === "lead"
                 ? "以下是此前的 AI 推荐记录。可以改每一组的报价，点下一步进入待审批，再自行核价。"
                 : canAdopt
-                  ? "采用后直接提交投标负责人审批，业务员不进入推荐与成本。"
-                  : "由业务员在询价页采用组合并提交审批，通过后可在本页核价。"}
+                  ? "采用后进入定商，不会立刻送审。确认组合后，再点页面上方的「提交审批」进入核实。"
+                  : approvalReady
+                    ? "组合已采用。点页面上方的「提交审批」进入核实。"
+                    : "由业务员采用组合。采用后点页面上方的「提交审批」进入核实。"}
             </p>
           </div>
           <div className="flex gap-2">
@@ -278,7 +283,7 @@ export function GroupQuotePlans({
                   <Button size="sm" disabled={applying} onClick={() => void applyPicks(
                     Object.fromEntries(plan.picks.map((pick) => [pick.groupId, pick.quoteId])),
                   )}>
-                    {applying ? "提交中…" : "采用并提交审批"}
+                    {applying ? "采用中…" : "采用组合"}
                   </Button>
                 ) : null}
               </div>
@@ -341,10 +346,14 @@ export function GroupQuotePlans({
             </Button>
           ) : canAdopt ? (
             <Button disabled={!ready || applying} onClick={() => void applyPicks(picks)}>
-              {applying ? "提交中…" : "确认并提交审批"}
+              {applying ? "采用中…" : "确认组合"}
             </Button>
           ) : (
-            <p className="text-[12px] text-ink-muted">等待业务员提交审批</p>
+            <p className="text-[12px] text-ink-muted">
+              {approvalReady
+                ? "请点页面上方的「提交审批」进入核实。"
+                : "由业务员采用组合后再提交审批。"}
+            </p>
           )}
         </div>
       </div>

@@ -7,6 +7,7 @@ import { Button } from "@/components/button";
 import { canViewCostModule, readDemoUser } from "@/components/demo-user";
 import { useToast } from "@/components/toast";
 import { useDemoUser } from "@/components/use-demo-user";
+import { SupplierPhotoGapDialog } from "@/components/supplier-photo-gap-dialog";
 import { submitCostForApproval } from "@/lib/actions/cost";
 
 /** 定商之后的提示。业务员看不到推荐与成本入口，采用后在这里直接送审。 */
@@ -23,6 +24,7 @@ export function OpportunityCostHint({
   const canSee = user ? canViewCostModule(user.role) : false;
   const waiting = stage === "VERIFIED";
   const [submitting, setSubmitting] = useState(false);
+  const [missingSuppliers, setMissingSuppliers] = useState<Array<{ id: string; name: string }>>([]);
 
   const submit = async () => {
     setSubmitting(true);
@@ -32,9 +34,14 @@ export function OpportunityCostHint({
         actorId: readDemoUser()?.id,
       });
       if (!result.ok) {
+        if (result.code === "MISSING_SUPPLIER_PHOTOS" && result.missingSuppliers?.length) {
+          setMissingSuppliers(result.missingSuppliers);
+          return;
+        }
         show(result.error, "error");
         return;
       }
+      setMissingSuppliers([]);
       show("已提交投标负责人审批");
       router.refresh();
     } catch {
@@ -49,20 +56,29 @@ export function OpportunityCostHint({
       <span className="text-brand">提示</span>
       <span className="text-ink-muted">
         {waiting
-          ? "已提交投标负责人审批，通过后阶段推进为「已定价」，可生成报价文件。"
-          : canSee
-            ? "已选定供应商，等待业务员提交核价："
-            : "已选定供应商。提交后由投标负责人审批，业务员不进入推荐与成本。"}
+          ? "已进入核实，等待投标负责人审批。通过后进入投递，可生成报价文件。"
+          : "组合已采用，当前是定商。提交后进入核实，由投标负责人核价。"}
       </span>
       {canSee ? (
         <Link href={`/opportunities/${id}/cost`} className="link">
           推荐与成本
         </Link>
-      ) : waiting ? null : (
+      ) : null}
+      {waiting ? null : (
         <Button size="sm" onClick={() => void submit()} disabled={submitting}>
           {submitting ? "提交中…" : "提交审批"}
         </Button>
       )}
+      {missingSuppliers.length > 0 ? (
+        <SupplierPhotoGapDialog
+          suppliers={missingSuppliers}
+          onClose={() => {
+            if (submitting) return;
+            setMissingSuppliers([]);
+          }}
+          onSaved={submit}
+        />
+      ) : null}
     </div>
   );
 }

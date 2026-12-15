@@ -8,7 +8,13 @@
 
 export type ActionResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: string; code?: string };
+  | {
+      ok: false;
+      error: string;
+      code?: string;
+      /** 提交审批时，还没上传图片的供应商。 */
+      missingSuppliers?: Array<{ id: string; name: string }>;
+    };
 
 export interface ListResult<T> {
   items: T[];
@@ -685,6 +691,7 @@ export interface BidHistoryItem {
   historyStatus: BidHistoryStatus;
   bidDeadline: string;
   ownerName: string | null;
+  reviewerName: string | null;
   selectedSupplierName: string | null;
   bidPrice: number | null;
   review: BidReviewSummary | null;
@@ -696,8 +703,18 @@ export type BidHistoryFilter = "ALL" | "COMPLETED" | BidHistoryStatus;
 export interface ListBidHistoryParams {
   keyword?: string | null;
   status?: BidHistoryFilter | null;
+  /** 执行人：商机负责人 */
+  executorId?: string | number | null;
+  /** 审核人：立项或核价审批的决定人 */
+  reviewerId?: string | number | null;
   page?: number | null;
   pageSize?: number | null;
+}
+
+export interface HistoryPersonOption {
+  id: string;
+  name: string;
+  roleLabel: string;
 }
 
 export type CrawlRunStatus =

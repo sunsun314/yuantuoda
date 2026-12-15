@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
 import { StatusTag } from "@/components/status-tag";
 import { bidReviewLabel } from "@/lib/bid-review";
-import { listBidHistory } from "@/lib/actions/bid-history";
+import { listBidHistory, listHistoryPeople } from "@/lib/actions/bid-history";
 import type { BidHistoryFilter, BidHistoryItem } from "@/lib/types";
 
 const PAGE_SIZE = 20;
@@ -45,15 +45,22 @@ export default async function BidHistoryPage({
   const params = await searchParams;
   const keyword = firstParam(params.keyword);
   const status = (firstParam(params.status) || DEFAULT_STATUS) as BidHistoryFilter;
+  const executorId = firstParam(params.executor);
+  const reviewerId = firstParam(params.reviewer);
   const parsedPage = Number(firstParam(params.page) || "1");
   const page = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
 
-  const result = await listBidHistory({
-    keyword: keyword || undefined,
-    status,
-    page,
-    pageSize: PAGE_SIZE,
-  });
+  const [result, people] = await Promise.all([
+    listBidHistory({
+      keyword: keyword || undefined,
+      status,
+      executorId: executorId || undefined,
+      reviewerId: reviewerId || undefined,
+      page,
+      pageSize: PAGE_SIZE,
+    }),
+    listHistoryPeople(),
+  ]);
 
   if (!result.ok) {
     return (
@@ -75,15 +82,20 @@ export default async function BidHistoryPage({
   }
 
   const { items, total } = result.data;
+  const executors = people.ok ? people.data.executors : [];
+  const reviewers = people.ok ? people.data.reviewers : [];
   const statusLabel =
     STATUS_OPTIONS.find((option) => option.value === status)?.label ??
     "全部历史";
-  const hasFilter = Boolean(keyword) || status !== DEFAULT_STATUS;
+  const hasFilter =
+    Boolean(keyword) || status !== DEFAULT_STATUS || Boolean(executorId) || Boolean(reviewerId);
 
   const hrefForPage = (nextPage: number) => {
     const query = new URLSearchParams();
     if (keyword) query.set("keyword", keyword);
     if (status !== DEFAULT_STATUS) query.set("status", status);
+    if (executorId) query.set("executor", executorId);
+    if (reviewerId) query.set("reviewer", reviewerId);
     if (nextPage > 1) query.set("page", String(nextPage));
     const value = query.toString();
     return value ? `/history?${value}` : "/history";
@@ -149,8 +161,11 @@ export default async function BidHistoryPage({
           >
             {formatDate(item.bidDeadline).slice(5)}
           </div>
-          <div className="truncate text-[10px] text-ink-faint">
-            {item.ownerName ?? "未分配"}
+          <div
+            className="truncate text-[10px] text-ink-faint"
+            title={`执行人 ${item.ownerName ?? "未分配"} · 审核人 ${item.reviewerName ?? "未审核"}`}
+          >
+            {item.ownerName ?? "未分配"} / {item.reviewerName ?? "未审核"}
           </div>
         </div>
       ),
@@ -252,11 +267,31 @@ export default async function BidHistoryPage({
               autoComplete="off"
             />
           </FilterField>
-          <FilterField label="历史状态" className="w-[180px]">
+          <FilterField label="历史状态" className="w-[160px]">
             <select name="status" defaultValue={status} className="select w-full">
               {STATUS_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
+                </option>
+              ))}
+            </select>
+          </FilterField>
+          <FilterField label="执行人" className="w-[180px]">
+            <select name="executor" defaultValue={executorId} className="select w-full">
+              <option value="">全部执行人</option>
+              {executors.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.name} · {person.roleLabel}
+                </option>
+              ))}
+            </select>
+          </FilterField>
+          <FilterField label="审核人" className="w-[180px]">
+            <select name="reviewer" defaultValue={reviewerId} className="select w-full">
+              <option value="">全部审核人</option>
+              {reviewers.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.name} · {person.roleLabel}
                 </option>
               ))}
             </select>

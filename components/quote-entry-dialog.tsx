@@ -15,6 +15,9 @@ import { Button } from "@/components/button";
 import { useToast } from "@/components/toast";
 import type { SupplierOption } from "@/components/quote-data";
 import { saveQuote } from "@/components/quote-data";
+import { createSupplier, getSupplier } from "@/components/supplier-data";
+import { SupplierFormDialog } from "@/components/supplier-form-dialog";
+import type { SupplierInput } from "@/components/supplier-types";
 import type {
   QuoteItemInput,
   QuoteSummary,
@@ -41,6 +44,7 @@ interface QuoteEntryDialogProps {
   quoteColumns?: string[];
   onClose: () => void;
   onSaved: () => void;
+  onSupplierCreated?: (supplier: SupplierOption) => void;
 }
 
 interface EditableItem {
@@ -569,6 +573,7 @@ export function QuoteEntryDialog({
   quoteColumns = [],
   onClose,
   onSaved,
+  onSupplierCreated,
 }: QuoteEntryDialogProps) {
   const { show } = useToast();
   const isDraft = initial?.status === "DRAFT";
@@ -600,6 +605,14 @@ export function QuoteEntryDialog({
   const [supplierId, setSupplierId] = useState(
     initial?.supplierId ?? suppliers[0]?.id ?? "",
   );
+  const [addedSuppliers, setAddedSuppliers] = useState<SupplierOption[]>([]);
+  const [supplierFormOpen, setSupplierFormOpen] = useState(false);
+  const [supplierSaving, setSupplierSaving] = useState(false);
+  const [supplierError, setSupplierError] = useState<string | null>(null);
+  const supplierOptions = useMemo(() => {
+    const seen = new Set(suppliers.map((item) => item.id));
+    return [...suppliers, ...addedSuppliers.filter((item) => !seen.has(item.id))];
+  }, [addedSuppliers, suppliers]);
   const [items, setItems] = useState<EditableItem[]>(initialItems);
   const materialOptions = useMemo(() => {
     if (!materialTable || materialTable.rows.length === 0) return [];
@@ -711,16 +724,57 @@ export function QuoteEntryDialog({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (supplierFormOpen) return;
       if (event.key === "Escape" && !saving) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, saving]);
+  }, [onClose, saving, supplierFormOpen]);
 
   const finalCost = round2(
     toNumber(goods) + toNumber(freight) + toNumber(tax) + toNumber(other),
   );
-  const supplier = suppliers.find((item) => item.id === supplierId);
+  const supplier = supplierOptions.find((item) => item.id === supplierId);
+
+  const openSupplierForm = () => {
+    setSupplierError(null);
+    setSupplierFormOpen(true);
+  };
+
+  const closeSupplierForm = () => {
+    if (supplierSaving) return;
+    setSupplierFormOpen(false);
+    setSupplierError(null);
+  };
+
+  const handleCreateSupplier = async (input: SupplierInput) => {
+    setSupplierSaving(true);
+    setSupplierError(null);
+    try {
+      const created = await createSupplier(input);
+      if (!created.ok) {
+        setSupplierError(created.error);
+        return;
+      }
+      const detail = await getSupplier({ id: created.data.id });
+      const option: SupplierOption = {
+        id: created.data.id,
+        name: input.name,
+        supplierCode: detail.ok ? detail.data.supplierCode : null,
+      };
+      setAddedSuppliers((current) =>
+        current.some((item) => item.id === option.id) ? current : [...current, option],
+      );
+      setSupplierId(option.id);
+      setSupplierFormOpen(false);
+      onSupplierCreated?.(option);
+      show(`已新增供应商「${input.name}」`);
+    } catch {
+      setSupplierError("新增供应商失败，请稍后重试");
+    } finally {
+      setSupplierSaving(false);
+    }
+  };
   const totalValue = toNumber(quotedTotal);
   const totalDiff = round2(totalValue - itemsTotal);
 
@@ -960,23 +1014,34 @@ export function QuoteEntryDialog({
           ) : null}
 
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <label className="flex flex-col gap-1">
-              <span className="text-[12px] text-ink-muted">供应商</span>
-              <select
-                className="select w-full"
-                value={supplierId}
-                disabled={mode === "edit"}
-                onChange={(event) => setSupplierId(event.target.value)}
-              >
-                <option value="">请选择供应商</option>
-                {suppliers.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                    {item.supplierCode ? `（${item.supplierCode}）` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="flex flex-col gap-1">
+              <label className="flex flex-col gap-1">
+                <span className="text-[12px] text-ink-muted">供应商</span>
+                <select
+                  className="select w-full"
+                  value={supplierId}
+                  disabled={mode === "edit"}
+                  onChange={(event) => setSupplierId(event.target.value)}
+                >
+                  <option value="">请选择供应商</option>
+                  {supplierOptions.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                      {item.supplierCode ? `（${item.supplierCode}）` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {mode !== "edit" ? (
+                <button
+                  type="button"
+                  onClick={openSupplierForm}
+                  className="inline-flex h-8 w-full items-center justify-center rounded-md bg-brand text-[12px] font-medium text-white transition-colors hover:bg-brand-dark"
+                >
+                  新增供应商
+                </button>
+              ) : null}
+            </div>
 
             <label className="flex flex-col gap-1">
               <span className="text-[12px] text-ink-muted">报价单号</span>
@@ -1420,6 +1485,18 @@ export function QuoteEntryDialog({
           </Button>
         </div>
       </div>
+      {supplierFormOpen ? (
+        <SupplierFormDialog
+          mode="create"
+          initial={null}
+          detailLoading={false}
+          saving={supplierSaving}
+          error={supplierError}
+          overlayClassName="fixed inset-0 z-[60] flex items-center justify-center bg-ink/40 p-6"
+          onClose={closeSupplierForm}
+          onSubmit={handleCreateSupplier}
+        />
+      ) : null}
     </div>
   );
 }

@@ -29,6 +29,8 @@ export interface SupplierFormDialogProps {
   error: string | null;
   onClose: () => void;
   onSubmit: (input: SupplierInput) => void;
+  /** 叠在其他弹窗上时提高层级，例如从录入报价里打开。 */
+  overlayClassName?: string;
 }
 
 interface FormState {
@@ -153,6 +155,7 @@ export function SupplierFormDialog({
   error,
   onClose,
   onSubmit,
+  overlayClassName = "fixed inset-0 z-40 flex items-center justify-center bg-ink/30 p-6",
 }: SupplierFormDialogProps) {
   const [form, setForm] = useState<FormState>(() => toFormState(initial));
   const [formError, setFormError] = useState<string | null>(null);
@@ -298,7 +301,7 @@ export function SupplierFormDialog({
   return (
     <>
       <div
-        className="fixed inset-0 z-40 flex items-center justify-center bg-ink/30 p-6"
+        className={overlayClassName}
         onMouseDown={(event) => {
           if (event.target === event.currentTarget && !saving) onClose();
         }}

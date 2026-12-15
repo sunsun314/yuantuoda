@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApprovalCorrectionButton } from "@/components/approval-correction-dialog";
+import {
+  ApprovalConfirmations,
+  ApprovalCorrectionButton,
+} from "@/components/approval-correction-dialog";
 import { Button, buttonClass } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -24,6 +27,7 @@ import { fetchQuoteRecommendations } from "@/components/quote-data";
 import type { QuoteRecommendationItem } from "@/components/quote-types";
 import type { QuoteAdvice } from "@/lib/types";
 import type { CostSheet, SaveCostInput } from "@/components/cost-types";
+import { SupplierPhotoGapDialog } from "@/components/supplier-photo-gap-dialog";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { approveApproval } from "@/lib/actions/approval";
@@ -172,6 +176,9 @@ export default function CostPage() {
   const [approvalSubmitted, setApprovalSubmitted] = useState(false);
   const [currentUser, setCurrentUser] = useState<DemoUser | null>(null);
   const [approvalBusy, setApprovalBusy] = useState(false);
+  const [missingSuppliers, setMissingSuppliers] = useState<Array<{ id: string; name: string }>>([]);
+  const [supplierConfirmed, setSupplierConfirmed] = useState(false);
+  const [productConfirmed, setProductConfirmed] = useState(false);
   const [advice, setAdvice] = useState<QuoteAdvice | null>(null);
   const [adviceLoading, setAdviceLoading] = useState(true);
   const [adviceError, setAdviceError] = useState<string | null>(null);
@@ -482,6 +489,7 @@ export default function CostPage() {
         actorId: user?.id,
       });
       if (result.ok) {
+        setMissingSuppliers([]);
         setApprovalSubmitted(true);
         setOpportunity((current) =>
           current ? { ...current, stage: result.data.stage } : current,
@@ -489,6 +497,8 @@ export default function CostPage() {
         show("已提交投标负责人核价");
         router.refresh();
         reload();
+      } else if (result.code === "MISSING_SUPPLIER_PHOTOS" && result.missingSuppliers?.length) {
+        setMissingSuppliers(result.missingSuppliers);
       } else {
         show(result.error, "error");
       }
@@ -570,15 +580,21 @@ export default function CostPage() {
     };
   }, [currentUser, id, isBidLead, leadStep, loading, opportunity?.groupedInquiry, show]);
 
+  const approvalChecksReady = supplierConfirmed && productConfirmed;
+
   const handleApproveApproval = useCallback(async () => {
     if (!cost?.pendingApprovalId) return;
+    if (!supplierConfirmed || !productConfirmed) {
+      show("请先完成供应商确认和产品一致性确认", "error");
+      return;
+    }
     const user = readDemoUser();
     if (!user) {
       show("请先登录后再审批", "error");
       return;
     }
     const confirmed = window.confirm(
-      "确认通过本次最终核价？通过后会锁定投标价并推进为「已定价」。",
+      "确认通过本次最终核价？通过后会锁定投标价并进入「投递」。",
     );
     if (!confirmed) return;
 
@@ -600,7 +616,7 @@ export default function CostPage() {
     } finally {
       setApprovalBusy(false);
     }
-  }, [cost?.pendingApprovalId, reload, router, show]);
+  }, [cost?.pendingApprovalId, productConfirmed, reload, router, show, supplierConfirmed]);
 
   // ------------------------------------------------------------
   // 三态
@@ -645,7 +661,8 @@ export default function CostPage() {
     Boolean(opportunity?.groupedInquiry) &&
     !signed &&
     isBidLead &&
-    leadStep === "review";
+    leadStep === "review" &&
+    !approvalSubmitted;
 
   if (opportunity?.groupedInquiry && !signed && !currentUser) {
     return (
@@ -752,13 +769,14 @@ export default function CostPage() {
             )}
           </div>
           <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
-            成本卡口径：落地成本 = 货值 + 运费 + 税费 + 其他；建议报价 = 落地成本 ÷（1 − 目标毛利率）。
-            提交后由投标负责人审批；通过后成本卡锁定、阶段推进为「已定价」。
+            {approvalSubmitted && isBidLead
+              ? "这是待审批的核价单。核对落地成本和建议报价，通过后锁定投标价并进入投递；金额不对可以更正后通过。"
+              : "成本卡口径：落地成本 = 货值 + 运费 + 税费 + 其他；建议报价 = 落地成本 ÷（1 − 目标毛利率）。提交后由投标负责人审批；通过后成本卡锁定，阶段进入「投递」。"}
           </p>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          {isBidLead && !signed && opportunity?.groupedInquiry ? (
+          {isBidLead && !signed && opportunity?.groupedInquiry && !approvalSubmitted ? (
             <Button variant="secondary" size="sm" onClick={() => setLeadStep("review")}>
               返回调整报价
             </Button>
@@ -790,9 +808,15 @@ export default function CostPage() {
         <section className="card col-span-2 px-5 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[14px] font-semibold text-ink">成本卡</h2>
+              <h2 className="text-[14px] font-semibold text-ink">
+                {approvalSubmitted && isBidLead ? "核价审批" : "成本卡"}
+              </h2>
               <p className="mt-0.5 text-[12px] leading-5 text-ink-muted">
-                {signed ? "已签署，金额只读；如需调整需重新签署。" : "填写落地成本与目标毛利率，保存后可签署。"}
+                {signed
+                  ? "已签署，金额只读；如需调整需重新签署。"
+                  : approvalSubmitted && isBidLead
+                    ? "审批期间金额只读。通过后进入投递，也可以按更正后的成本直接通过。"
+                    : "填写落地成本与目标毛利率，保存后可签署。"}
               </p>
             </div>
             {signed && cost.signedAt ? (
@@ -893,11 +917,13 @@ export default function CostPage() {
                 ? "修改金额需重新签署，重新签署会覆盖原签署记录。"
                 : approvalSubmitted
                   ? isBidLead
-                    ? "已进入待审批。核对过 AI 推荐后，可直接通过核价完成自审自批。"
+                    ? approvalChecksReady
+                      ? "两项都已确认，可以审批通过。通过后锁定投标价并进入投递。"
+                      : "请先确认供应商和产品一致性，两项都确认后才能审批通过。"
                     : "已提交核价，等待投标负责人审批；审批期间成本卡只读。"
-                  : "保存只落库不推进阶段；提交核价并经投标负责人审批后，才推进为「已定价」。"}
+                  : "保存只落库不推进阶段；提交核价并经投标负责人审批后，才进入「投递」。"}
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <Button
                 variant="secondary"
                 onClick={handleSave}
@@ -912,6 +938,12 @@ export default function CostPage() {
                 </Tooltip>
               ) : approvalSubmitted && isBidLead && cost?.pendingApprovalId ? (
                 <>
+                  <ApprovalConfirmations
+                    supplierConfirmed={supplierConfirmed}
+                    productConfirmed={productConfirmed}
+                    onToggleSupplier={() => setSupplierConfirmed((current) => !current)}
+                    onToggleProduct={() => setProductConfirmed((current) => !current)}
+                  />
                   <ApprovalCorrectionButton
                     approvalId={cost.pendingApprovalId}
                     title={opportunity?.title ?? "当前商机"}
@@ -927,12 +959,20 @@ export default function CostPage() {
                       reload();
                     }}
                   />
-                  <Button
-                    onClick={handleApproveApproval}
-                    disabled={approvalBusy || saving || signing}
-                  >
-                    {approvalBusy ? "处理中…" : "自审通过"}
-                  </Button>
+                  {approvalChecksReady ? (
+                    <Button
+                      onClick={handleApproveApproval}
+                      disabled={approvalBusy || saving || signing}
+                    >
+                      {approvalBusy ? "处理中…" : "审批通过"}
+                    </Button>
+                  ) : (
+                    <Tooltip content="请先完成供应商确认和产品一致性确认">
+                      <span className="inline-flex">
+                        <Button disabled>审批通过</Button>
+                      </span>
+                    </Tooltip>
+                  )}
                 </>
               ) : approvalSubmitted ? (
                 <Tooltip content="等待投标负责人核价">
@@ -1031,7 +1071,7 @@ export default function CostPage() {
                   <Money value={computed.suggested} className="text-[14px] font-semibold text-brand" />
                 </dd>
               </div>
-              {opportunity?.bidPrice ? (
+              {signed && opportunity?.bidPrice ? (
                 <div className="flex items-center justify-between">
                   <dt className="text-ink-muted">已投标价</dt>
                   <dd>
@@ -1069,6 +1109,16 @@ export default function CostPage() {
           </section>
         </aside>
       </div>
+      {missingSuppliers.length > 0 ? (
+        <SupplierPhotoGapDialog
+          suppliers={missingSuppliers}
+          onClose={() => {
+            if (signing) return;
+            setMissingSuppliers([]);
+          }}
+          onSaved={() => handleSign()}
+        />
+      ) : null}
     </>
   );
 }

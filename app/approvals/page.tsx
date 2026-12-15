@@ -207,19 +207,22 @@ export default function ApprovalsPage() {
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
-                    <Link
-                      href={`/opportunities/${item.opportunityId}/cost`}
-                      className={buttonClass({ variant: "secondary", size: "sm" })}
-                    >
-                      查看核价
-                    </Link>
-                    <Button
-                      size="sm"
-                      disabled={busyId === item.id}
-                      onClick={() => handleApprove(item)}
-                    >
-                      {busyId === item.id ? "处理中…" : "通过"}
-                    </Button>
+                    {item.type === "FINAL_PRICE" ? (
+                      <Link
+                        href={`/opportunities/${item.opportunityId}/cost`}
+                        className={buttonClass({ size: "sm" })}
+                      >
+                        去审批
+                      </Link>
+                    ) : (
+                      <Button
+                        size="sm"
+                        disabled={busyId === item.id}
+                        onClick={() => handleApprove(item)}
+                      >
+                        {busyId === item.id ? "处理中…" : "通过"}
+                      </Button>
+                    )}
                   </div>
                 </div>
               </div>

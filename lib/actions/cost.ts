@@ -28,7 +28,7 @@ import {
   type SelectionQuoteInput,
 } from "../group-quote";
 import { stringifyJson } from "../json";
-import { readQuoteItems } from "../mappers";
+import { readQuoteItems, readSupplierPhotos } from "../mappers";
 import type {
   ActionResult,
   CostSheet,
@@ -461,6 +461,23 @@ export async function submitCostForApproval(input: {
         return { ok: false, code: "GATE_BLOCKED", error: "还没有选定供应商报价" };
       }
 
+      const missingSuppliers = await suppliersMissingPhotos(tx, opportunity);
+      if (missingSuppliers.length > 0) {
+        const alreadyPending = await tx.approval.findFirst({
+          where: { opportunityId, type: "FINAL_PRICE", status: "PENDING" },
+          select: { id: true },
+        });
+        if (!alreadyPending) {
+          const names = missingSuppliers.map((item) => item.name).join("、");
+          return {
+            ok: false,
+            code: "MISSING_SUPPLIER_PHOTOS",
+            error: `请先为 ${names} 上传营业执照或其他图片，至少一张后再提交审批`,
+            missingSuppliers,
+          };
+        }
+      }
+
       let cost = readCostJson(opportunity.costJson);
       let groupedSupplierName: string | null = null;
       const groups = readInquiryGroups(opportunity.inquiryGroupsJson);
@@ -520,14 +537,6 @@ export async function submitCostForApproval(input: {
             approvalId: pending.id.toString(),
             stage: opportunity.stage as Stage,
           },
-        };
-      }
-
-      if (actor.role === "BID_LEAD") {
-        return {
-          ok: false,
-          code: "FORBIDDEN",
-          error: "投标负责人不能提交核价，请由业务员或寻源提交",
         };
       }
 
@@ -601,4 +610,47 @@ export async function submitCostForApproval(input: {
     console.error("[submitCostForApproval] 提交核价失败", error);
     return { ok: false, error: "提交核价审批失败，请稍后重试" };
   }
+}
+
+/** 选定组合里的供应商，图片列表为空则不能提交审批。 */
+async function suppliersMissingPhotos(
+  tx: DbClient,
+  opportunity: {
+    selectedQuoteId: number | null;
+    groupSelectionsJson: string | null;
+  },
+): Promise<Array<{ id: string; name: string }>> {
+  const supplierIds = new Set<number>();
+  for (const selection of readGroupSelections(opportunity.groupSelectionsJson)) {
+    const supplierId = Number(selection.supplierId);
+    if (Number.isInteger(supplierId) && supplierId > 0) supplierIds.add(supplierId);
+  }
+  if (supplierIds.size === 0) {
+    const quoteIds = readGroupSelections(opportunity.groupSelectionsJson)
+      .map((item) => Number(item.quoteId))
+      .filter((id) => Number.isInteger(id) && id > 0);
+    if (quoteIds.length > 0) {
+      const quotes = await tx.supplierQuote.findMany({
+        where: { id: { in: quoteIds } },
+        select: { supplierId: true },
+      });
+      for (const quote of quotes) supplierIds.add(quote.supplierId);
+    }
+  }
+  if (supplierIds.size === 0 && opportunity.selectedQuoteId) {
+    const quote = await tx.supplierQuote.findUnique({
+      where: { id: opportunity.selectedQuoteId },
+      select: { supplierId: true },
+    });
+    if (quote) supplierIds.add(quote.supplierId);
+  }
+  if (supplierIds.size === 0) return [];
+
+  const rows = await tx.supplier.findMany({
+    where: { id: { in: [...supplierIds] } },
+    select: { id: true, name: true, photos: true },
+  });
+  return rows
+    .filter((row) => !readSupplierPhotos(row.photos).some((photo) => photo.path.trim()))
+    .map((row) => ({ id: row.id.toString(), name: row.name }));
 }

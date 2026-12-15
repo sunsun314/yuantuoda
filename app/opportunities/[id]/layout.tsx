@@ -146,7 +146,7 @@ export default async function OpportunityLayout({
       ) : opportunity.stage === "SHORTLISTED" ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-status-warn/30 bg-status-warn/5 px-4 py-2.5 text-[13px] leading-5 text-ink">
           <span className="text-status-warn">提示</span>
-          <span className="text-ink-muted">已入围，下一步匹配供应商并标记已发送询价：</span>
+          <span className="text-ink-muted">立项已通过，当前是供应商匹配。选出供应商并标记已发送询价：</span>
           <Link href={`/opportunities/${id}/match`} className="link">
             匹配供应商
           </Link>
@@ -156,16 +156,16 @@ export default async function OpportunityLayout({
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-[13px] leading-5 text-ink">
           <span className="text-brand">提示</span>
           <span className="text-ink-muted">
-            询价已发出，
-            {validQuoteCount >= 3
-              ? `已收到 ${validQuoteCount} 家有效报价，可在「询价与报价」页点击「下一步：报价推荐」进入：`
-              : "收到至少 1 家有效报价后可进入报价推荐："}
+            当前是询价。
+            {validQuoteCount >= 1
+              ? `已收到 ${validQuoteCount} 家有效报价，在询价页选定供应商后进入定商：`
+              : "收到至少 1 家有效报价后，在询价页选定供应商进入定商："}
           </span>
           <Link href={`/opportunities/${id}/quotes`} className="link">
             询价与报价
           </Link>
           <span className="text-ink-faint">
-            {validQuoteCount >= 3 ? "。" : `。当前 ${validQuoteCount} 家有效报价。`}
+            {validQuoteCount >= 1 ? "。" : `。当前 ${validQuoteCount} 家有效报价。`}
           </span>
         </div>
       ) : ["SUPPLIER_SELECTED", "VERIFIED"].includes(opportunity.stage) ? (
@@ -173,7 +173,7 @@ export default async function OpportunityLayout({
       ) : opportunity.stage === "PRICED" ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-[13px] leading-5 text-ink">
           <span className="text-brand">提示</span>
-          <span className="text-ink-muted">成本卡已签署，下一步生成报价文件并完成投标：</span>
+          <span className="text-ink-muted">核实已通过，当前是投递。生成报价文件并完成投标：</span>
           <Link href={`/opportunities/${id}/documents`} className="link">
             报价文件
           </Link>
@@ -182,7 +182,7 @@ export default async function OpportunityLayout({
       ) : opportunity.stage === "DOC_READY" ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-status-ok/30 bg-status-ok/5 px-4 py-2.5 text-[13px] leading-5 text-ink">
           <span className="text-status-ok">提示</span>
-          <span className="text-ink-muted">文件已就绪，下一步在报价文件页完成投标：</span>
+          <span className="text-ink-muted">报价文件已生成，在报价文件页完成投标后进入完成：</span>
           <Link href={`/opportunities/${id}/documents`} className="link">
             报价文件 / 完成投标
           </Link>
@@ -190,7 +190,7 @@ export default async function OpportunityLayout({
         </div>
       ) : ["SUBMITTED", "WON", "LOST"].includes(opportunity.stage) ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-line bg-surface/60 px-4 py-2.5 text-[13px] leading-5 text-ink">
-          <span className="text-ink-muted">项目已投标，相关模块仅供查看，可回看报价文件与操作日志。</span>
+          <span className="text-ink-muted">投标已完成，相关模块仅供查看，可回看报价文件与操作日志。</span>
           <Link href={`/opportunities/${id}/documents`} className="link">
             报价文件
           </Link>

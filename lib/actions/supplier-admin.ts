@@ -813,3 +813,53 @@ export async function deleteSupplier(
     return { ok: false, error: "删除供应商失败，请稍后重试" };
   }
 }
+
+/** 补齐供应商图片。提交审批前至少要有一张，空列表不保存。 */
+export async function saveSupplierPhotos(input: {
+  id: unknown;
+  photos: unknown;
+  actorId?: unknown;
+}): Promise<ActionResult<{ id: string }>> {
+  const id = pickId(input.id, "id");
+  if (id === null) {
+    return { ok: false, code: "INVALID_ID", error: "供应商 ID 不合法" };
+  }
+  const photos = parsePhotos(input.photos);
+  if (!photos.ok) return invalid(photos.error);
+  if (photos.value.length === 0) {
+    return { ok: false, code: "NO_PHOTOS", error: "请至少上传一张图片" };
+  }
+
+  try {
+    const actor = await resolveActor(input.actorId);
+    const existing = await prisma.supplier.findUnique({ where: { id } });
+    if (!existing) {
+      return { ok: false, code: "NOT_FOUND", error: "供应商不存在或已被删除" };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.supplier.update({
+        where: { id },
+        data: { photos: stringifyJson(photos.value), updatedAt: new Date() },
+      });
+      await writeLog(
+        {
+          userId: actor.id,
+          userName: actor.name,
+          action: "supplier.update",
+          bizType: "SUPPLIER",
+          bizId: existing.id,
+          summary: `补齐供应商 ${existing.name} 的图片（${photos.value.length} 张）`,
+          before: { photos: readSupplierPhotos(existing.photos) },
+          after: { photos: photos.value },
+        },
+        tx,
+      );
+    });
+
+    return { ok: true, data: { id: id.toString() } };
+  } catch (error) {
+    console.error("[saveSupplierPhotos] 保存供应商图片失败", error);
+    return { ok: false, error: "供应商图片保存失败，请稍后重试" };
+  }
+}

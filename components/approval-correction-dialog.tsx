@@ -3,10 +3,65 @@
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/button";
+import { cn } from "@/components/cn";
 import { readDemoUser } from "@/components/demo-user";
 import { Money } from "@/components/money";
 import { useToast } from "@/components/toast";
 import { approveApproval } from "@/lib/actions/approval";
+
+/** 核价通过前的两项确认。点过之后才算确认，改数据后需要重新点。 */
+export function ApprovalConfirmations({
+  supplierConfirmed,
+  productConfirmed,
+  onToggleSupplier,
+  onToggleProduct,
+}: {
+  supplierConfirmed: boolean;
+  productConfirmed: boolean;
+  onToggleSupplier: () => void;
+  onToggleProduct: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <ConfirmChip
+        label="供应商确认"
+        confirmed={supplierConfirmed}
+        onClick={onToggleSupplier}
+      />
+      <ConfirmChip
+        label="产品一致性确认"
+        confirmed={productConfirmed}
+        onClick={onToggleProduct}
+      />
+    </div>
+  );
+}
+
+function ConfirmChip({
+  label,
+  confirmed,
+  onClick,
+}: {
+  label: string;
+  confirmed: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={confirmed}
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-8 items-center justify-center rounded-md px-3 text-[12px] font-medium transition-colors",
+        confirmed
+          ? "bg-status-ok/10 text-status-ok"
+          : "bg-brand text-white hover:bg-brand-dark",
+      )}
+    >
+      {confirmed ? `${label}已确认` : label}
+    </button>
+  );
+}
 
 export function ApprovalCorrectionButton({
   approvalId,
@@ -36,6 +91,9 @@ export function ApprovalCorrectionButton({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [supplierConfirmed, setSupplierConfirmed] = useState(false);
+  const [productConfirmed, setProductConfirmed] = useState(false);
+  const checksReady = supplierConfirmed && productConfirmed;
 
   useEffect(() => {
     if (!open) return;
@@ -47,7 +105,15 @@ export function ApprovalCorrectionButton({
       String(Math.round(cost.targetMargin * 10000) / 100),
     );
     setError(null);
+    setSupplierConfirmed(false);
+    setProductConfirmed(false);
   }, [cost, open]);
+
+  const changeField = (apply: (value: string) => void, value: string) => {
+    apply(value);
+    setSupplierConfirmed(false);
+    setProductConfirmed(false);
+  };
 
   const toNumber = (value: string) => {
     const parsed = Number(value);
@@ -73,6 +139,10 @@ export function ApprovalCorrectionButton({
     const rawMargin = Number(marginPercent);
     if (!Number.isFinite(rawMargin) || rawMargin < 0 || rawMargin > 90) {
       setError("目标毛利率需在 0–90% 之间");
+      return;
+    }
+    if (!checksReady) {
+      setError("请先完成供应商确认和产品一致性确认");
       return;
     }
 
@@ -142,7 +212,7 @@ export function ApprovalCorrectionButton({
 
             <div className="overflow-y-auto px-5 py-4">
               <p className="text-[12px] leading-5 text-ink-muted">
-                填写负责人更正后的成本数据，提交后将直接通过审批、锁定投标价并推进为「已定价」。
+                填写更正后的成本数据。改完后要重新确认供应商和产品一致性，两项都确认才能通过。
               </p>
 
               {error ? (
@@ -160,7 +230,7 @@ export function ApprovalCorrectionButton({
                     step="0.01"
                     className="input tabular-nums"
                     value={goodsCost}
-                    onChange={(event) => setGoodsCost(event.target.value)}
+                    onChange={(event) => changeField(setGoodsCost, event.target.value)}
                   />
                 </label>
                 <label className="flex flex-col gap-1.5">
@@ -171,7 +241,7 @@ export function ApprovalCorrectionButton({
                     step="0.01"
                     className="input tabular-nums"
                     value={freightCost}
-                    onChange={(event) => setFreightCost(event.target.value)}
+                    onChange={(event) => changeField(setFreightCost, event.target.value)}
                   />
                 </label>
                 <label className="flex flex-col gap-1.5">
@@ -182,7 +252,7 @@ export function ApprovalCorrectionButton({
                     step="0.01"
                     className="input tabular-nums"
                     value={taxCost}
-                    onChange={(event) => setTaxCost(event.target.value)}
+                    onChange={(event) => changeField(setTaxCost, event.target.value)}
                   />
                 </label>
                 <label className="flex flex-col gap-1.5">
@@ -193,7 +263,7 @@ export function ApprovalCorrectionButton({
                     step="0.01"
                     className="input tabular-nums"
                     value={otherCost}
-                    onChange={(event) => setOtherCost(event.target.value)}
+                    onChange={(event) => changeField(setOtherCost, event.target.value)}
                   />
                 </label>
                 <label className="flex flex-col gap-1.5">
@@ -207,7 +277,7 @@ export function ApprovalCorrectionButton({
                     step="0.1"
                     className="input tabular-nums"
                     value={marginPercent}
-                    onChange={(event) => setMarginPercent(event.target.value)}
+                    onChange={(event) => changeField(setMarginPercent, event.target.value)}
                   />
                 </label>
               </div>
@@ -230,17 +300,25 @@ export function ApprovalCorrectionButton({
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-5 py-3">
-              <Button
-                variant="secondary"
-                onClick={() => setOpen(false)}
-                disabled={saving}
-              >
-                取消
-              </Button>
-              <Button onClick={submit} disabled={saving}>
-                {saving ? "提交中…" : "更正通过"}
-              </Button>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
+              <ApprovalConfirmations
+                supplierConfirmed={supplierConfirmed}
+                productConfirmed={productConfirmed}
+                onToggleSupplier={() => setSupplierConfirmed((current) => !current)}
+                onToggleProduct={() => setProductConfirmed((current) => !current)}
+              />
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => setOpen(false)}
+                  disabled={saving}
+                >
+                  取消
+                </Button>
+                <Button onClick={submit} disabled={saving || !checksReady}>
+                  {saving ? "提交中…" : "更正通过"}
+                </Button>
+              </div>
             </div>
           </div>
         </div>

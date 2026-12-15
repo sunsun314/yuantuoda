@@ -1,10 +1,25 @@
-/** 主看板聚合：直接读取真实数据库，不再使用 mock 数据。 */
-import { daysUntil, remainingLabel } from "@/components/format";
+/** 主看板：三个采集平台各自入库的标讯，以及合计。 */
+import { CRAWLER_SOURCE_OPTIONS } from "./dictionaries";
 import { prisma } from "./db";
-import { noticeSourceName } from "./dictionaries";
-import type { Stage } from "./types";
 
-const ACTIVE_STAGES: Stage[] = [
+export interface DashboardPlatformStat {
+  source: string;
+  name: string;
+  total: number;
+}
+
+export interface DashboardData {
+  total: number;
+  platforms: DashboardPlatformStat[];
+  /** 今天完成投标的项目数，按投标时间。 */
+  completedToday: number;
+  /** 供应商匹配到投递、尚未完成的项目数。 */
+  inProgress: number;
+  /** 还能报名或投标、但没有负责人的标讯数。 */
+  openUnassigned: number;
+}
+
+const IN_PROGRESS_STAGES = [
   "SHORTLISTED",
   "SOURCING",
   "QUOTED",
@@ -12,149 +27,66 @@ const ACTIVE_STAGES: Stage[] = [
   "VERIFIED",
   "PRICED",
   "DOC_READY",
-];
+] as const;
 
-const CLOSED_STAGES: Stage[] = ["WON", "LOST", "ABANDONED", "FAILED"];
-
-export interface DashboardStat {
-  key: string;
-  label: string;
-  value: number;
-  hint: string;
+/** 上海时区当天 0 点。 */
+function startOfShanghaiDay(now: Date): Date {
+  const day = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  return new Date(`${day}T00:00:00+08:00`);
 }
 
-export interface DashboardTodo {
-  id: string;
-  title: string;
-  meta: string;
-  href: string;
-  dueLabel: string;
-  dueTone: "danger" | "warn" | "normal";
-  tagKind: "stage" | "quote";
-  tagValue: string;
-}
+export async function getDashboardData(now = new Date()): Promise<DashboardData> {
+  const sources = CRAWLER_SOURCE_OPTIONS.map((item) => item.code);
+  const todayStart = startOfShanghaiDay(now);
+  const todayEnd = new Date(todayStart.getTime() + 86_400_000);
+  const [totals, completedToday, inProgress, openUnassigned] = await Promise.all([
+    prisma.opportunity.groupBy({
+      by: ["source"],
+      where: { source: { in: sources } },
+      _count: { _all: true },
+    }),
+    prisma.opportunity.count({
+      where: { bidAt: { gte: todayStart, lt: todayEnd } },
+    }),
+    prisma.opportunity.count({
+      where: {
+        stage: { in: [...IN_PROGRESS_STAGES] },
+        OR: [
+          { bidDeadline: { gt: now } },
+          { bidDeadline: null },
+          { stage: { in: ["PRICED", "DOC_READY"] } },
+        ],
+      },
+    }),
+    prisma.opportunity.count({
+      where: {
+        source: { in: sources },
+        stage: "NEW",
+        ownerId: null,
+        OR: [
+          { signupDeadline: { gt: now } },
+          { signupDeadline: null, bidDeadline: { gt: now } },
+        ],
+      },
+    }),
+  ]);
+  const totalBySource = new Map(totals.map((row) => [row.source, row._count._all]));
+  const platforms = CRAWLER_SOURCE_OPTIONS.map((item) => ({
+    source: item.code,
+    name: item.name,
+    total: totalBySource.get(item.code) ?? 0,
+  }));
 
-export interface DashboardDeadline {
-  id: string;
-  externalId: string;
-  title: string;
-  purchaser: string;
-  bidDeadline: string;
-  daysLeft: number;
-}
-
-export interface DashboardData {
-  stats: DashboardStat[];
-  todos: DashboardTodo[];
-  deadlines: DashboardDeadline[];
-}
-
-function toneOf(days: number | null): "danger" | "warn" | "normal" {
-  if (days !== null && days <= 1) return "danger";
-  if (days !== null && days <= 3) return "warn";
-  return "normal";
-}
-
-export async function getDashboardData(): Promise<DashboardData> {
-  const now = new Date();
-  const weekLater = new Date(now.getTime() + 7 * 86_400_000);
-
-  const [pendingCount, activeCount, dueCount, simpleCount, todoRows, deadlineRows] =
-    await Promise.all([
-      prisma.opportunity.count({ where: { stage: "NEW" } }),
-      prisma.opportunity.count({ where: { stage: { in: ACTIVE_STAGES } } }),
-      prisma.opportunity.count({
-        where: {
-          stage: { notIn: CLOSED_STAGES },
-          bidDeadline: { gte: now, lte: weekLater },
-        },
-      }),
-      prisma.opportunity.count({
-        where: {
-          stage: "NEW",
-          parsedJson: { contains: '"classification":"SIMPLE"' },
-        },
-      }),
-      prisma.opportunity.findMany({
-        where: { stage: "NEW", bidDeadline: { gte: now } },
-        orderBy: { bidDeadline: "asc" },
-        take: 5,
-        select: {
-          id: true,
-          title: true,
-          purchaser: true,
-          source: true,
-          bidDeadline: true,
-          stage: true,
-        },
-      }),
-      prisma.opportunity.findMany({
-        where: {
-          stage: { notIn: CLOSED_STAGES },
-          bidDeadline: { gte: now },
-        },
-        orderBy: { bidDeadline: "asc" },
-        take: 4,
-        select: {
-          id: true,
-          externalId: true,
-          title: true,
-          purchaser: true,
-          bidDeadline: true,
-        },
-      }),
-    ]);
-
-  const stats: DashboardStat[] = [
-    {
-      key: "pending",
-      label: "待处理标讯",
-      value: pendingCount,
-      hint:
-        simpleCount > 0
-          ? `其中 ${simpleCount} 条 AI 分类为简单，可直接立项`
-          : "等待业务员判断是否参与",
-    },
-    {
-      key: "active",
-      label: "进行中商机",
-      value: activeCount,
-      hint: "覆盖入围、询价、定价与文件准备",
-    },
-    {
-      key: "due",
-      label: "临近截止",
-      value: dueCount,
-      hint: "7 个自然日内投标截止",
-    },
-  ];
-
-  const todos: DashboardTodo[] = todoRows.map((row) => {
-    const deadline = row.bidDeadline ? row.bidDeadline.toISOString() : null;
-    const days = deadline ? daysUntil(deadline) : null;
-    return {
-      id: row.id.toString(),
-      title: row.title,
-      meta: `${noticeSourceName(row.source)} · ${row.purchaser ?? "采购人待补充"}`,
-      href: `/notices/${row.id}`,
-      dueLabel: deadline ? remainingLabel(deadline) : "未设置截止",
-      dueTone: toneOf(days),
-      tagKind: "stage",
-      tagValue: row.stage,
-    };
-  });
-
-  const deadlines: DashboardDeadline[] = deadlineRows.map((row) => {
-    const iso = row.bidDeadline ? row.bidDeadline.toISOString() : new Date().toISOString();
-    return {
-      id: row.id.toString(),
-      externalId: row.externalId ?? row.id.toString(),
-      title: row.title,
-      purchaser: row.purchaser ?? "采购人待补充",
-      bidDeadline: iso,
-      daysLeft: daysUntil(iso) ?? 999,
-    };
-  });
-
-  return { stats, todos, deadlines };
+  return {
+    total: platforms.reduce((sum, item) => sum + item.total, 0),
+    platforms,
+    completedToday,
+    inProgress,
+    openUnassigned,
+  };
 }

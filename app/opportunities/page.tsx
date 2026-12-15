@@ -15,13 +15,11 @@ const PAGE_SIZE = 20;
 
 const STAGE_OPTIONS: Array<{ value: Stage | "ALL"; label: string }> = [
   { value: "ALL", label: "全部阶段" },
-  { value: "SHORTLISTED", label: "入围（待询价）" },
-  { value: "SOURCING", label: "询价中" },
-  { value: "QUOTED", label: "已报价" },
-  { value: "SUPPLIER_SELECTED", label: "已定商" },
-  { value: "VERIFIED", label: "已核实" },
-  { value: "PRICED", label: "已定价" },
-  { value: "DOC_READY", label: "文件就绪" },
+  { value: "SHORTLISTED", label: "供应商匹配" },
+  { value: "SOURCING", label: "询价" },
+  { value: "SUPPLIER_SELECTED", label: "定商" },
+  { value: "VERIFIED", label: "核实" },
+  { value: "PRICED", label: "投递" },
 ];
 
 function firstParam(value: string | string[] | undefined): string {
@@ -185,7 +183,7 @@ export default async function ActiveBidsPage({
     <>
       <PageHeader
         title="AI投标执行"
-        subtitle={`共 ${total} 个 · 仅显示「入围 → 文件就绪」且投标截止未过的项目`}
+        subtitle={`共 ${total} 个 · 显示供应商匹配到投递的项目，完成后离开本列表`}
         actions={
           <Link href="/notices" className={buttonClass({ variant: "secondary" })}>
             去标讯找标
@@ -235,7 +233,7 @@ export default async function ActiveBidsPage({
         empty={
           <EmptyState
             title={hasFilter ? "没有符合条件的执行项目" : "当前没有执行中的投标"}
-            description="未入围（新建）、已投标、已结束或投标截止已过的项目不会出现在这里。"
+            description="还在立项、已经完成，或投标截止已过的项目不会出现在这里。"
             action={
               <Link href="/notices" className={buttonClass()}>
                 去标讯找标

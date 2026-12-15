@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, buttonClass } from "@/components/button";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
@@ -24,6 +24,7 @@ import type { MaterialTable } from "@/lib/types";
 import { StatusTag } from "@/components/status-tag";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
+import { useOpportunityWorkflow } from "@/components/opportunity-stage";
 import { getOpportunity } from "@/lib/actions/opportunity";
 import { startQuoteRecommendation } from "@/lib/actions/quote";
 import { isModuleUnlocked, moduleLockHint } from "@/lib/flow";
@@ -181,19 +182,28 @@ export default function QuotesPage() {
     (costUnlocked || stage === "SOURCING");
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
-
-  const openCreateDialog = useCallback(() => {
-    if (unquotedSuppliers.length === 0) {
-      show(
-        suppliers.length === 0
-          ? "没有可用供应商，请先在数字化供应商资产中添加"
-          : "所有候选供应商都已发送询价，请直接在记录上录入",
-        "error",
-      );
+  const workflow = useOpportunityWorkflow();
+  const seenStage = useRef<string | null>(null);
+  useEffect(() => {
+    if (!workflow.stage) return;
+    if (seenStage.current === null) {
+      seenStage.current = workflow.stage;
       return;
     }
+    if (seenStage.current === workflow.stage) return;
+    seenStage.current = workflow.stage;
+    reload();
+  }, [reload, workflow.stage]);
+
+  const openCreateDialog = useCallback(() => {
     setDialog({ open: true, initial: null });
-  }, [show, suppliers.length, unquotedSuppliers.length]);
+  }, []);
+
+  const handleSupplierCreated = useCallback((supplier: SupplierOption) => {
+    setSuppliers((current) =>
+      current.some((item) => item.id === supplier.id) ? current : [...current, supplier],
+    );
+  }, []);
 
   const openEditDialog = useCallback((quote: QuoteSummary) => {
     setDialog({ open: true, initial: quote });
@@ -221,7 +231,7 @@ export default function QuotesPage() {
         if (canViewCostModule(readDemoUser()?.role)) {
           router.push(`/opportunities/${id}/cost`);
         } else {
-          show("报价已汇总，请在本页采用组合并提交审批");
+          show("报价已汇总。请采用组合进入定商，再提交审批。");
           reload();
         }
       } else {
@@ -381,7 +391,7 @@ export default function QuotesPage() {
             {enoughQuotes ? (
               <span className="inline-flex h-6 items-center gap-1 rounded-md bg-status-ok/10 px-2 text-[12px] font-medium leading-none text-status-ok">
                 <span className="h-1.5 w-1.5 rounded-full bg-status-ok" />
-                可进入报价推荐
+                可采用组合
               </span>
             ) : (
               <span className="inline-flex h-6 items-center gap-1 rounded-md bg-status-warn/10 px-2 text-[12px] font-medium leading-none text-status-warn">
@@ -392,7 +402,11 @@ export default function QuotesPage() {
           </div>
           <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
             {inquiryGroups.length > 0
-              ? "先按物料组录入各家单价。录完后在本页采用组合，会直接提交投标负责人审批。"
+              ? stage === "SUPPLIER_SELECTED"
+                ? "组合已采用。点页面上方的「提交审批」进入核实。"
+                : stage === "VERIFIED"
+                  ? "已提交审批，等待投标负责人核实。"
+                  : "先按物料组录入各家单价。采用组合后进入定商，再点页面上方的「提交审批」进入核实。"
               : "比价口径：落地成本 = 货值 + 运费 + 税费 + 其他，按落地成本升序排列，最低价高亮；有效报价指已收到且已完成归一化的报价。"}
           </p>
           {selectedQuote ? (
@@ -422,7 +436,7 @@ export default function QuotesPage() {
           ) : null}
           {inquiryGroups.length === 0 && canEnterCost && canViewCostModule(user?.role) ? (
             <Button onClick={handleEnterCost} disabled={entering || loading}>
-              {entering ? "进入中…" : "下一步：报价推荐"}
+              {entering ? "进入中…" : "选定供应商"}
             </Button>
           ) : inquiryGroups.length === 0 ? (
             <Tooltip
@@ -438,7 +452,7 @@ export default function QuotesPage() {
               }
             >
               <span className="inline-flex">
-                <Button disabled>下一步：报价推荐</Button>
+                <Button disabled>选定供应商</Button>
               </span>
             </Tooltip>
           ) : null}
@@ -501,10 +515,11 @@ export default function QuotesPage() {
         />
       )}
 
-      {!loading && !error && inquiryGroups.length > 0 && groupsPriced && (stage === "SOURCING" || stage === "QUOTED") ? (
+      {!loading && !error && inquiryGroups.length > 0 && groupsPriced && (stage === "SOURCING" || stage === "QUOTED" || stage === "SUPPLIER_SELECTED") ? (
         <div className="mt-4">
           <GroupQuotePlans
             opportunityId={id}
+            approvalReady={stage === "SUPPLIER_SELECTED"}
             onApplied={() => {
               reload();
               router.refresh();
@@ -513,17 +528,23 @@ export default function QuotesPage() {
         </div>
       ) : null}
 
-      {!loading && !error && inquiryGroups.length > 0 && stage === "VERIFIED" ? (
+      {!loading && !error && inquiryGroups.length > 0 && stage === "SUPPLIER_SELECTED" ? (
         <p className="mt-3 text-[12px] leading-5 text-status-ok">
-          已提交投标负责人审批。通过后可生成报价文件。
+          已进入定商。确认这套组合后，点页面上方的「提交审批」进入核实。
         </p>
       ) : null}
 
-      {!loading && !error && rows.length > 0 ? (
+      {!loading && !error && inquiryGroups.length > 0 && stage === "VERIFIED" ? (
+        <p className="mt-3 text-[12px] leading-5 text-status-ok">
+          已进入核实，等待投标负责人审批。通过后进入投递，可生成报价文件。
+        </p>
+      ) : null}
+
+      {!loading && !error && rows.length > 0 && (stage === "SOURCING" || stage === "QUOTED" || stage === null) ? (
         <p className="mt-3 text-[12px] leading-5 text-ink-muted">
           {inquiryGroups.length > 0
-            ? "录完每个物料组的单价后，在本页采用组合并提交审批。"
-            : "定商后阶段推进为「已定商」，可在商机详情查看选定结果；如需更换供应商，需在正式版中先取消选定。"}
+            ? "录完每个物料组的单价后，在本页采用组合进入定商，再点页面上方的「提交审批」进入核实。"
+            : "选定供应商后进入定商。提交审批后进入核实。"}
         </p>
       ) : null}
 
@@ -538,6 +559,7 @@ export default function QuotesPage() {
           quoteColumns={quoteColumns}
           onClose={closeDialog}
           onSaved={handleQuoteSaved}
+          onSupplierCreated={handleSupplierCreated}
         />
       ) : null}
     </>

@@ -541,7 +541,7 @@ export default function DocumentsPage() {
           <section className="card px-5 py-4">
             <h2 className="text-[14px] font-semibold text-ink">下一步</h2>
             <p className="mt-1.5 text-[12px] leading-5 text-ink-muted">
-              文件就绪后，演示流程进入投标登记；如需修改报价，回到比价表重新选定后，成本卡与报价文件需要重新生成。
+              投递阶段生成报价文件后，在这里完成投标，阶段进入「完成」。如需修改报价，回到比价表重新选定后，成本卡与报价文件需要重新生成。
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Link

@@ -28,7 +28,7 @@ export async function saveBidReview(input: {
     return {
       ok: false,
       code: "INVALID_INPUT",
-      error: `经验总结不能超过 ${MAX_SUMMARY_LENGTH} 字`,
+      error: `反馈信息不能超过 ${MAX_SUMMARY_LENGTH} 字`,
     };
   }
 

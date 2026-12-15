@@ -2,9 +2,9 @@
 
 /**
  * AI执行列表：
- * - 阶段范围：SHORTLISTED（入围）到 DOC_READY（文件就绪），不含 SUBMITTED（已投标）；
+ * - 阶段范围：供应商匹配到投递，不含「完成」；
  * - 未到截止时间的项目正常显示；
- * - 已进入「已定价 / 文件就绪」的项目，即使截止时间已过或缺失，也继续显示，
+ * - 已进入投递的项目，即使截止时间已过或缺失，也继续显示，
  *   避免审批完成后从列表消失；
  * - 支持关键词、阶段筛选与分页。
  */
@@ -21,6 +21,13 @@ import type {
   ListResult,
   Stage,
 } from "../types";
+
+function stagesForFilter(stage: Stage | "ALL" | null | undefined): Stage[] {
+  if (!stage || stage === "ALL") return ACTIVE_BID_STAGES;
+  if (stage === "SOURCING" || stage === "QUOTED") return ["SOURCING", "QUOTED"];
+  if (stage === "PRICED" || stage === "DOC_READY") return ["PRICED", "DOC_READY"];
+  return ACTIVE_BID_STAGES.filter((item) => item === stage);
+}
 
 const ACTIVE_BID_STAGES: Stage[] = [
   "SHORTLISTED",
@@ -45,10 +52,7 @@ export async function listActiveBids(
 
     const where: Prisma.OpportunityWhereInput = {
       stage: {
-        in:
-          filters.stage && filters.stage !== "ALL"
-            ? ACTIVE_BID_STAGES.filter((stage) => stage === filters.stage)
-            : ACTIVE_BID_STAGES,
+        in: stagesForFilter(filters.stage),
       },
     };
     const and: Prisma.OpportunityWhereInput[] = [
