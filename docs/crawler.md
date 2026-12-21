@@ -329,7 +329,14 @@ https://bid.crccep.cn/#/manageInfo/ManageInfo
 
 现在规则：
 
-- 只有 URL 里带真实详情 ID（`id`、`noticeId`、`projectId` 等）时才使用 `sourceUrl` 去重；
+- 采集前先点击列表行内的「公告公示」，捕获平台为该标讯生成的特征地址：
+
+```text
+https://bid.crccep.cn/#/notice/index?tenderProjectId=<项目ID>
+```
+
+- 将该地址写入 `sourceUrl`，并优先使用 `tenderProjectId` 作为 `externalId`；
+- 如果「公告公示」打开失败，则回退原逻辑：只有 URL 里带真实详情 ID（`id`、`noticeId`、`projectId`、`tenderProjectId` 等）时才使用 `sourceUrl` 去重；
 - 列表页地址一律忽略；
 - 其余情况按 `externalId` 和标题去重；
 - 已报名但本地不存在时，即使采购文件下载失败，也先创建商机记录。

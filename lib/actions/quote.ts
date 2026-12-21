@@ -419,6 +419,38 @@ export async function upsertQuote(
             },
           });
 
+      // 新供应商通过「新增供应商 / 录入报价」参与某物料组时，补充到该物料组询价名单，
+      // 确保后续供应商组合里可以选择该供应商。
+      const inquiryGroups = readInquiryGroups(opportunity.inquiryGroupsJson);
+      let inquiryGroupsChanged = false;
+      const quotedGroupIds = new Set(
+        (normalizedItems.items as Array<{ group_id?: string; amount?: number }>)
+          .filter(
+            (item) =>
+              typeof item.group_id === "string" &&
+              item.group_id.length > 0 &&
+              Number(item.amount ?? 0) > 0,
+          )
+          .map((item) => item.group_id as string),
+      );
+      const supplierKey = supplierId.toString();
+      const nextInquiryGroups =
+        inquiryGroups.length > 0 && quotedGroupIds.size > 0
+          ? inquiryGroups.map((group) => {
+              if (
+                !quotedGroupIds.has(group.groupId) ||
+                group.supplierIds.includes(supplierKey)
+              ) {
+                return group;
+              }
+              inquiryGroupsChanged = true;
+              return {
+                ...group,
+                supplierIds: [...group.supplierIds, supplierKey],
+              };
+            })
+          : inquiryGroups;
+
       // 报价变化后旧 AI 建议立即失效，下次进入成本页重新生成。
       await tx.opportunity.update({
         where: { id: opportunityId },
@@ -426,6 +458,9 @@ export async function upsertQuote(
           quoteAdviceJson: null,
           quoteAdviceAt: null,
           quoteAdviceModel: null,
+          ...(inquiryGroupsChanged
+            ? { inquiryGroupsJson: stringifyJson(nextInquiryGroups) }
+            : {}),
         },
       });
       await syncGroupPricing(tx, opportunityId);

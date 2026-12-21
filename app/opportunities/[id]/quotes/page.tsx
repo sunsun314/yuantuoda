@@ -491,6 +491,7 @@ export default function QuotesPage() {
       {!loading && !error && inquiryGroups.length > 0 && groupsPriced && (stage === "SOURCING" || stage === "QUOTED" || stage === "SUPPLIER_SELECTED") ? (
         <div className="mt-4">
           <GroupQuotePlans
+            key={`${id}-${reloadToken}`}
             opportunityId={id}
             approvalReady={stage === "SUPPLIER_SELECTED"}
             onApplied={() => {

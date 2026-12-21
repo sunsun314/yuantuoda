@@ -25,6 +25,12 @@ function cleanLabel(value: string): string {
   return value.replace(/\s+/g, "");
 }
 
+/** 页面展示用列名：源文件里的「物资名称」统一显示为「产品名称」。 */
+function displayColumnLabel(value: string): string {
+  const label = cleanLabel(value);
+  return label === "物资名称" ? "产品名称" : label;
+}
+
 function isNumericColumn(header: string): boolean {
   return /数量|单价|合价|金额|税率|比例/.test(cleanLabel(header));
 }
@@ -752,7 +758,7 @@ export function OpportunityMaterialTable({
                     isNumericColumn(column) ? "text-right" : "text-left"
                   }`}
                 >
-                  {cleanLabel(column)}
+                  {displayColumnLabel(column)}
                 </th>
               ))}
               {editing ? (
@@ -815,7 +821,7 @@ export function OpportunityMaterialTable({
                           onChange={(event) =>
                             updateCell(rowIndex, columnIndex, event.target.value)
                           }
-                          aria-label={`${cleanLabel(column)} 第 ${rowIndex + 1} 行`}
+                          aria-label={`${displayColumnLabel(column)} 第 ${rowIndex + 1} 行`}
                         />
                       ) : (
                         cellText(row[columnIndex]) || "—"
@@ -855,7 +861,7 @@ export function OpportunityMaterialTable({
             : null;
           const fields = active.columns
             .map((column, columnIndex) => ({
-              label: cleanLabel(column),
+              label: displayColumnLabel(column),
               columnIndex,
               value: cellText(row[columnIndex]),
               numeric: isNumericColumn(column),

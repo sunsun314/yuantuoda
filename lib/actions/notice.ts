@@ -6,14 +6,22 @@ import { prisma } from "../db";
 import { decimalToNumber, parseShanghaiDayRange, pickId, shanghaiYmd } from "../convert";
 import { stringifyJson } from "../json";
 import { CRAWLER_SOURCE_OPTIONS } from "../dictionaries";
-import { CLASSIFICATION_LABELS, PARSE_FIELD_LABELS } from "../notice-display";
+import {
+  CLASSIFICATION_LABELS,
+  PARSE_FIELD_LABELS,
+  missingFromParsedFields,
+  serializeParsedFields,
+} from "../notice-display";
 import { nextDueFor } from "../flow";
 import { splitTenderTitle } from "../tender-title";
 import { mapNoticeDetail, mapNoticeListItem, normalizeRequirements, readParsed } from "../mappers";
+import { storageFileExists, storageUrl, toStorageKey } from "../storage";
 import type {
   ActionResult,
   Classification,
   CreateCaseResult,
+  CreateManualNoticeInput,
+  DemoFile,
   IdInput,
   ListNoticesParams,
   ListResult,
@@ -95,7 +103,9 @@ export async function listNotices(
 
     if (filters.unassignedOnly) {
       // 与主看板「可报名未跟进」口径保持一致
-      and.push({ source: { in: CRAWLER_SOURCE_OPTIONS.map((item) => item.code) } });
+      and.push({
+        source: { in: [...CRAWLER_SOURCE_OPTIONS.map((item) => item.code), "manual"] },
+      });
       and.push({ stage: "NEW" });
       and.push({ ownerId: null });
       and.push({
@@ -206,6 +216,157 @@ export async function getNotice(
   } catch (error) {
     console.error("[getNotice] 查询标讯详情失败", error);
     return { ok: false, error: "标讯详情加载失败，请稍后重试" };
+  }
+}
+
+/** 手工录入标讯：爬虫不可用时由业务员从 0 创建标讯、正文与附件。 */
+export async function createManualNotice(
+  input: CreateManualNoticeInput,
+): Promise<ActionResult<{ id: string }>> {
+  const title = input?.title?.trim() ?? "";
+  if (!title) {
+    return { ok: false, code: "INVALID_INPUT", error: "标讯名称不能为空" };
+  }
+  if (
+    input.budgetAmount !== undefined &&
+    input.budgetAmount !== null &&
+    (!Number.isFinite(Number(input.budgetAmount)) || Number(input.budgetAmount) < 0)
+  ) {
+    return { ok: false, code: "INVALID_INPUT", error: "预算金额必须是非负数字" };
+  }
+  if (
+    input.classification !== undefined &&
+    !["SIMPLE", "COMPLEX", "UNKNOWN"].includes(input.classification)
+  ) {
+    return { ok: false, code: "INVALID_INPUT", error: "分类取值不合法" };
+  }
+  const sourceUrl = input.sourceUrl?.trim() || null;
+  if (sourceUrl && !/^https?:\/\//i.test(sourceUrl)) {
+    return { ok: false, code: "INVALID_INPUT", error: "原文链接必须以 http:// 或 https:// 开头" };
+  }
+
+  const dateValues: Record<string, Date | null> = {};
+  const dateInputs: Array<[keyof Pick<CreateManualNoticeInput, "publishAt" | "signupDeadline" | "bidDeadline" | "openAt">, string]> = [
+    ["publishAt", "发布时间"],
+    ["signupDeadline", "报名截止"],
+    ["bidDeadline", "投标截止"],
+    ["openAt", "开标时间"],
+  ];
+  for (const [key, label] of dateInputs) {
+    const raw = input[key];
+    if (!raw) {
+      dateValues[key] = null;
+      continue;
+    }
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.getTime())) {
+      return { ok: false, code: "INVALID_INPUT", error: `${label}格式不正确` };
+    }
+    dateValues[key] = parsed;
+  }
+
+  try {
+    const actor = await resolveActor(input.actorId);
+    const rawFields = input.fields && typeof input.fields === "object" ? input.fields : {};
+    const fieldsRecord: Record<string, string> = {};
+    for (const field of PARSE_FIELD_LABELS) {
+      const value = rawFields[field.key];
+      fieldsRecord[field.key] = typeof value === "string" ? value : "";
+    }
+    const fields = serializeParsedFields(fieldsRecord);
+    const missing = missingFromParsedFields(fieldsRecord);
+    const requirements = normalizeRequirements(input.requirements ?? []);
+
+    const files: DemoFile[] = [];
+    for (const file of (input.files ?? []).slice(0, 30)) {
+      const name = file?.name?.trim();
+      if (!name || !file.path) continue;
+      const storageKey = toStorageKey(file.path);
+      if (!storageKey || !(await storageFileExists(storageKey))) {
+        return { ok: false, code: "INVALID_INPUT", error: `附件文件不存在：${name}` };
+      }
+      files.push({
+        name: name.slice(0, 255),
+        type: file.type === "OTHER" ? "OTHER" : "TENDER",
+        path: storageUrl(storageKey),
+        size: Number.isFinite(Number(file.size)) ? Math.max(0, Math.trunc(Number(file.size))) : 0,
+      });
+    }
+
+    const now = new Date();
+    const classification = (input.classification ?? "SIMPLE") as Classification;
+    const rawText = input.rawText?.trim().slice(0, 50_000) || null;
+    const parsed: ParsedNotice = {
+      classification,
+      classificationReason: input.classificationReason?.trim() || "手工录入标讯",
+      confidence: 1,
+      model: "manual-entry",
+      parsedAt: now.toISOString(),
+      fields,
+      missing,
+      requirements,
+      notice: { status: "NEW" },
+    };
+
+    const created = await prisma.$transaction(async (tx) => {
+      const row = await tx.opportunity.create({
+        data: {
+          title,
+          projectCode: null,
+          tenderCode: input.tenderCode?.trim() || null,
+          source: "manual",
+          sourceUrl,
+          externalId: null,
+          purchaser: input.purchaser?.trim() || null,
+          agency: input.agency?.trim() || null,
+          regionCode: input.regionCode?.trim() || null,
+          budgetAmount: input.budgetAmount ?? null,
+          publishAt: dateValues.publishAt ?? null,
+          signupDeadline: dateValues.signupDeadline ?? null,
+          bidDeadline: dateValues.bidDeadline ?? null,
+          openAt: dateValues.openAt ?? null,
+          depositRequired: input.depositRequired ?? null,
+          caRequired: input.caRequired ?? null,
+          categoryCode: input.categoryCode?.trim() || null,
+          isCore: false,
+          stage: "NEW",
+          files: stringifyJson(files),
+          rawText,
+          parsedJson: stringifyJson(parsed),
+          parsedAt: now,
+          parseModel: "manual-entry",
+          parseConfidence: 1,
+          aiMissing: stringifyJson(missing),
+          bidFiles: "[]",
+        },
+      });
+      await writeLog(
+        {
+          userId: actor.id,
+          userName: actor.name,
+          action: "notice.manual_create",
+          bizType: "OPPORTUNITY",
+          bizId: row.id,
+          summary: `手工录入标讯：${row.title}`,
+          before: null,
+          after: {
+            title: row.title,
+            tenderCode: row.tenderCode,
+            source: row.source,
+            bidDeadline: row.bidDeadline?.toISOString() ?? null,
+            files: files.map((file) => file.name),
+            rawTextLength: rawText?.length ?? 0,
+          },
+        },
+        tx,
+      );
+      return row;
+    });
+
+    return { ok: true, data: { id: created.id.toString() } };
+  } catch (error) {
+    console.error("[createManualNotice] 手工录入标讯失败", error);
+    return { ok: false, error: "手工录入标讯失败，请稍后重试" };
   }
 }
 

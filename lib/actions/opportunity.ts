@@ -138,6 +138,7 @@ export async function getOpportunity(
       caseNo,
       externalId: row.externalId,
       source: row.source,
+      sourceUrl: row.sourceUrl,
       purchaser: row.purchaser,
       agency: row.agency,
       regionCode: row.regionCode,

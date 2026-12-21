@@ -99,6 +99,43 @@ function money(value: number): string {
   });
 }
 
+function normalizeSupplierSearch(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[\s\-_（）()，,。.、/\\]+/g, "");
+}
+
+function isSubsequence(needle: string, haystack: string): boolean {
+  if (!needle) return true;
+  let index = 0;
+  for (const char of haystack) {
+    if (char === needle[index]) index += 1;
+    if (index === needle.length) return true;
+  }
+  return false;
+}
+
+function supplierMatchesQuery(
+  supplier: SupplierOption,
+  query: string,
+): boolean {
+  const tokens = query
+    .trim()
+    .split(/\s+/)
+    .map(normalizeSupplierSearch)
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+  const haystacks = [
+    normalizeSupplierSearch(supplier.name),
+    normalizeSupplierSearch(supplier.supplierCode ?? ""),
+  ].filter(Boolean);
+  return tokens.every((token) =>
+    haystacks.some(
+      (haystack) => haystack.includes(token) || isSubsequence(token, haystack),
+    ),
+  );
+}
+
 function emptyItem(lineNo: number): EditableItem {
   return {
     key: nextKey(),
@@ -363,10 +400,18 @@ function itemsFromMaterialTable(table: MaterialTable): EditableItem[] {
     /供货时间/,
   ]);
 
+  const groupByRow = new Map<number, { id: string; name: string }>();
+  for (const group of table.groups ?? []) {
+    for (const rowIndex of group.rowIndexes) {
+      groupByRow.set(rowIndex, { id: group.id, name: group.name });
+    }
+  }
+
   return table.rows
-    .map((row, index) => {
+    .map((row, index): EditableItem | null => {
       const name = nameIndex >= 0 ? row[nameIndex] ?? "" : "";
       if (!name.trim()) return null;
+      const group = groupByRow.get(index);
       const brandText = brandIndex >= 0 ? (row[brandIndex] ?? "").trim() : "";
       const deliveryText =
         deliveryIndex >= 0 ? (row[deliveryIndex] ?? "").trim() : "";
@@ -398,7 +443,10 @@ function itemsFromMaterialTable(table: MaterialTable): EditableItem[] {
         deliveryDate: explicitDate(deliveryText),
         deliveryRequired: Boolean(deliveryText),
         deliveryHint: deliveryText ? `需求：${deliveryText}` : "",
-      } satisfies EditableItem;
+        groupId: group?.id ?? "",
+        groupName: group?.name ?? "",
+        rowIndex: group ? index : null,
+      };
     })
     .filter((item): item is EditableItem => item !== null);
 }
@@ -620,6 +668,8 @@ export function QuoteEntryDialog({
   const [supplierId, setSupplierId] = useState(
     initial?.supplierId ?? suppliers[0]?.id ?? "",
   );
+  const [supplierOpen, setSupplierOpen] = useState(false);
+  const [supplierQuery, setSupplierQuery] = useState("");
   const [addedSuppliers, setAddedSuppliers] = useState<SupplierOption[]>([]);
   const [supplierDetail, setSupplierDetail] = useState<SupplierDetail | null>(null);
   const [supplierDetailLoading, setSupplierDetailLoading] = useState(false);
@@ -630,6 +680,27 @@ export function QuoteEntryDialog({
     const seen = new Set(suppliers.map((item) => item.id));
     return [...suppliers, ...addedSuppliers.filter((item) => !seen.has(item.id))];
   }, [addedSuppliers, suppliers]);
+  const selectedSupplierOption = supplierOptions.find(
+    (item) => item.id === supplierId,
+  );
+  const selectedSupplierLabel = selectedSupplierOption
+    ? `${selectedSupplierOption.name}${
+        selectedSupplierOption.supplierCode
+          ? `（${selectedSupplierOption.supplierCode}）`
+          : ""
+      }`
+    : "";
+  const filteredSupplierOptions = useMemo(() => {
+    const selectedLabelMatches =
+      supplierId !== "" && supplierQuery === selectedSupplierLabel;
+    if (!supplierQuery.trim() || selectedLabelMatches) return supplierOptions;
+    return supplierOptions.filter((item) =>
+      supplierMatchesQuery(item, supplierQuery),
+    );
+  }, [selectedSupplierLabel, supplierOptions, supplierId, supplierQuery]);
+  useEffect(() => {
+    if (!supplierOpen) setSupplierQuery(selectedSupplierLabel);
+  }, [selectedSupplierLabel, supplierOpen]);
   useEffect(() => {
     let alive = true;
     if (!supplierId) {
@@ -1356,23 +1427,105 @@ export function QuoteEntryDialog({
 
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)]">
             <div className="flex flex-col gap-2">
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="text-[12px] text-ink-muted">供应商</span>
-                <select
-                  className="select w-full"
-                  value={supplierId}
-                  disabled={mode === "edit"}
-                  onChange={(event) => setSupplierId(event.target.value)}
+                <div
+                  className="relative"
+                  onBlur={(event) => {
+                    if (
+                      !event.currentTarget.contains(
+                        event.relatedTarget as Node | null,
+                      )
+                    ) {
+                      setSupplierOpen(false);
+                    }
+                  }}
                 >
-                  <option value="">请选择供应商</option>
-                  {supplierOptions.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                      {item.supplierCode ? `（${item.supplierCode}）` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <input
+                    className="input h-9 w-full pr-8"
+                    aria-label="供应商"
+                    autoComplete="off"
+                    disabled={mode === "edit"}
+                    value={supplierQuery}
+                    placeholder="搜索供应商名称、简称或编号"
+                    onFocus={() => {
+                      if (mode !== "edit") setSupplierOpen(true);
+                    }}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setSupplierQuery(value);
+                      if (value !== selectedSupplierLabel) setSupplierId("");
+                      setSupplierOpen(true);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape" && supplierOpen) {
+                        event.stopPropagation();
+                        setSupplierOpen(false);
+                      }
+                      if (
+                        event.key === "Enter" &&
+                        supplierOpen &&
+                        filteredSupplierOptions.length > 0
+                      ) {
+                        event.preventDefault();
+                        const picked = filteredSupplierOptions[0];
+                        setSupplierId(picked.id);
+                        setSupplierQuery(
+                          `${picked.name}${
+                            picked.supplierCode ? `（${picked.supplierCode}）` : ""
+                          }`,
+                        );
+                        setSupplierOpen(false);
+                      }
+                    }}
+                  />
+                  {mode !== "edit" ? (
+                    <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-ink-faint">
+                      ▾
+                    </span>
+                  ) : null}
+                  {supplierOpen && mode !== "edit" ? (
+                    <div className="absolute z-30 mt-1 max-h-[260px] w-full overflow-auto rounded-md border border-line bg-white py-1 shadow-card">
+                      {filteredSupplierOptions.length === 0 ? (
+                        <div className="px-3 py-2.5 text-[12px] text-ink-faint">
+                          没有匹配的供应商，可点击下方「新增供应商」
+                        </div>
+                      ) : (
+                        filteredSupplierOptions.map((item) => {
+                          const active = item.id === supplierId;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[12px] transition-colors hover:bg-surface ${
+                                active ? "bg-brand-soft/60 text-brand" : "text-ink"
+                              }`}
+                              onMouseDown={(event) => event.preventDefault()}
+                              onClick={() => {
+                                setSupplierId(item.id);
+                                setSupplierQuery(
+                                  `${item.name}${
+                                    item.supplierCode
+                                      ? `（${item.supplierCode}）`
+                                      : ""
+                                  }`,
+                                );
+                                setSupplierOpen(false);
+                              }}
+                            >
+                              <span className="min-w-0 truncate">{item.name}</span>
+                              <span className="shrink-0 tabular-nums text-[11px] text-ink-faint">
+                                {item.supplierCode || ""}
+                                {active ? " · 已选" : ""}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
               {mode !== "edit" ? (
                 <button
                   type="button"

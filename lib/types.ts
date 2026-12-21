@@ -322,6 +322,7 @@ export interface OpportunityDetail {
   caseNo: string | null;
   externalId: string | null;
   source: string;
+  sourceUrl: string | null;
   purchaser: string | null;
   agency: string | null;
   regionCode: string | null;
@@ -1055,6 +1056,35 @@ export interface ListActiveBidsParams {
   deadlineTo?: string | null;
   page?: number | null;
   pageSize?: number | null;
+}
+
+export interface CreateManualNoticeInput {
+  title: string;
+  tenderCode?: string | null;
+  purchaser?: string | null;
+  agency?: string | null;
+  regionCode?: string | null;
+  categoryCode?: string | null;
+  budgetAmount?: number | null;
+  publishAt?: string | null;
+  signupDeadline?: string | null;
+  bidDeadline?: string | null;
+  openAt?: string | null;
+  sourceUrl?: string | null;
+  depositRequired?: boolean | null;
+  caRequired?: boolean | null;
+  classification?: Classification;
+  classificationReason?: string | null;
+  fields?: Record<string, string>;
+  requirements?: RequirementDraft[];
+  rawText?: string | null;
+  files?: Array<{
+    name: string;
+    path: string;
+    size?: number;
+    type?: DemoFile["type"];
+  }>;
+  actorId?: IdInput;
 }
 
 export interface UpdateNoticeInput {

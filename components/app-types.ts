@@ -55,6 +55,7 @@ export interface NoticeListItem {
   sourceLabel: string;
   projectCode: string;
   tenderCode?: string | null;
+  sourceUrl?: string | null;
   title: string;
   purchaser: string;
   agency: string;
@@ -116,6 +117,7 @@ export interface OpportunityDetail {
   externalId: string;
   projectCode: string;
   tenderCode?: string | null;
+  sourceUrl?: string | null;
   title: string;
   purchaser: string;
   agency: string;

@@ -48,6 +48,7 @@ export const NOTICE_SOURCE_OPTIONS: DictOption[] = [
   { code: "crccep", name: "铁建云链", short: "铁建云链" },
   { code: "crecgec", name: "鲁班网", short: "鲁班网" },
   { code: "daqihui", name: "大企汇", short: "大企汇" },
+  { code: "manual", name: "手工录入", short: "手工" },
   { code: "demo", name: "演示数据", short: "演示" },
 ];
 

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, useTransition, type FormEvent } from "react";
-import { Button } from "@/components/button";
+import { Button, buttonClass } from "@/components/button";
 import { cn } from "@/components/cn";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { DeadlineRangeField } from "@/components/deadline-range-field";
@@ -29,6 +29,11 @@ import { listNotices, updateNoticeAiStatus } from "@/lib/actions/notice";
 import { defaultDeadlineDayRange } from "@/lib/convert";
 
 const PAGE_SIZE = 20;
+
+const SOURCE_FILTER_OPTIONS = [
+  ...CRAWLER_SOURCE_OPTIONS,
+  { code: "manual", name: "手工录入" },
+];
 
 const CLASSIFICATION_OPTIONS = [
   { value: "ALL", label: "全部 AI 分类" },
@@ -526,6 +531,11 @@ function NoticesContent() {
       <PageHeader
         title="AI 投标标讯"
         subtitle={`${scopeLabel}共 ${total} 条 · 每页 ${PAGE_SIZE} 条 · 按探测时间倒序`}
+        actions={
+          <Link href="/notices/new" className={buttonClass()}>
+            手工录入标讯
+          </Link>
+        }
       />
 
       <form onSubmit={applyFilters}>
@@ -592,7 +602,7 @@ function NoticesContent() {
               className="select w-full"
             >
               <option value="ALL">全部来源</option>
-              {CRAWLER_SOURCE_OPTIONS.map((option) => (
+              {SOURCE_FILTER_OPTIONS.map((option) => (
                 <option key={option.code} value={option.code}>
                   {option.name}
                 </option>

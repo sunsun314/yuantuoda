@@ -313,6 +313,19 @@ export default async function NoticeDetailPage({
         </section>
       </div>
 
+      {notice.rawText ? (
+        <section className="card mt-4 px-5 py-4">
+          <details open>
+            <summary className="cursor-pointer text-[14px] font-semibold text-ink">
+              查看原始公告正文
+            </summary>
+            <pre className="mt-3 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface p-3 text-[12px] leading-6 text-ink-muted">
+              {notice.rawText}
+            </pre>
+          </details>
+        </section>
+      ) : null}
+
       <OpportunityMaterialTable
         opportunityId={notice.id}
         tables={materialTables}

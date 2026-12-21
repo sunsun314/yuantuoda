@@ -141,7 +141,15 @@ async function rowTitle(row: Locator): Promise<string> {
 }
 
 function externalIdFromUrl(url: string, title: string): string {
-  const keys = ["id", "noticeId", "projectId", "tenderId", "bidId", "purchaseId"];
+  const keys = [
+    "id",
+    "noticeId",
+    "projectId",
+    "tenderId",
+    "tenderProjectId",
+    "bidId",
+    "purchaseId",
+  ];
   const queryCandidates: string[] = [];
 
   if (url.includes("?")) {
@@ -176,10 +184,64 @@ function normalizeDetailUrl(url: string | null | undefined): string | null {
   const value = (url ?? "").trim();
   if (!value) return null;
   const hasId =
-    /[?&#](id|noticeId|projectId|tenderId|bidId|purchaseId)=/i.test(value) ||
-    /\/\d{5,}(?:[/?#]|$)/.test(value);
+    /[?&#](id|noticeId|projectId|tenderId|tenderProjectId|bidId|purchaseId)=/i.test(
+      value,
+    ) || /\/\d{5,}(?:[/?#]|$)/.test(value);
   if (!hasId) return null;
   return value;
+}
+
+/**
+ * 点击列表行内的「公告公示」，捕获平台为该项目生成的公告页地址：
+ * https://bid.crccep.cn/#/notice/index?tenderProjectId=<id>
+ * 该地址同时包含项目唯一 ID，可作为 sourceUrl / externalId。
+ */
+async function resolveNoticeUrl(
+  context: BrowserContext,
+  row: Locator,
+): Promise<string | null> {
+  const labels = row.getByText("公告公示", { exact: true });
+  const findVisible = async (): Promise<Locator | null> => {
+    const count = await labels.count().catch(() => 0);
+    for (let index = 0; index < count; index += 1) {
+      const item = labels.nth(index);
+      if (await isVisible(item)) return item;
+    }
+    return null;
+  };
+
+  let button = await findVisible();
+  if (!button) {
+    await row.hover().catch(() => undefined);
+    await row.page().waitForTimeout(300).catch(() => undefined);
+    button = await findVisible();
+  }
+  if (!button) return null;
+
+  const popupPromise = context
+    .waitForEvent("page", { timeout: 8_000 })
+    .catch(() => null);
+  await button.click({ timeout: 8_000 }).catch(() => undefined);
+  const popup = await popupPromise;
+  if (!popup) return null;
+
+  try {
+    const seen: string[] = [];
+    popup.on("framenavigated", (frame) => {
+      if (frame === popup.mainFrame()) seen.push(frame.url());
+    });
+    await popup
+      .waitForURL(/[?&]tenderProjectId=\d+/, { timeout: 8_000 })
+      .catch(() => undefined);
+    return (
+      [popup.url(), ...seen].find((url) =>
+        /[?&]tenderProjectId=\d+/.test(url),
+      ) ?? null
+    );
+  } finally {
+    await popup.close().catch(() => undefined);
+    await row.page().bringToFront().catch(() => undefined);
+  }
 }
 
 function textAfterLabel(body: string, labels: string[]): string | null {
@@ -579,6 +641,7 @@ async function collectDetail(
   context: BrowserContext,
   detailPage: Page,
   fallbackTitle: string,
+  preferredUrl?: string | null,
 ): Promise<{
   title: string;
   detailUrl: string;
@@ -624,7 +687,7 @@ async function collectDetail(
   )
     .trim()
     .slice(0, 500);
-  const detailUrl = detailPage.url();
+  const detailUrl = normalizeDetailUrl(preferredUrl) ?? detailPage.url();
   const externalId = externalIdFromUrl(detailUrl, title);
   const files = await downloadAttachments(context, detailPage, externalId);
   return { title, detailUrl, externalId, body, tables, files };
@@ -860,11 +923,13 @@ export async function collectRegisteredTenders(
 
     let detail: Awaited<ReturnType<typeof openDetail>> | null = null;
     try {
+      const noticeUrl = await resolveNoticeUrl(context, target.row);
       detail = await openDetail(context, listPage, target.view);
       const collected = await collectDetail(
         context,
         detail.page,
         target.title,
+        noticeUrl,
       );
 
       // 已报名的标书即使附件下载失败，也要先入库，避免本地库一直缺失。

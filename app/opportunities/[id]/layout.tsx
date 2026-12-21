@@ -102,7 +102,21 @@ export default async function OpportunityLayout({
             value: <StatusTag kind="stage" value={opportunity.stage} />,
           },
           { label: "招标编号", value: opportunity.tenderCode || "—" },
-          { label: "项目编号", value: opportunity.projectCode },
+          {
+            label: "原文链接",
+            value: opportunity.sourceUrl ? (
+              <a
+                href={opportunity.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-brand hover:underline"
+              >
+                打开原始页面 ↗
+              </a>
+            ) : (
+              "—"
+            ),
+          },
         ]}
       />
 
