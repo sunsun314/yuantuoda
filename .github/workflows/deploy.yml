@@ -1,0 +1,66 @@
+name: Deploy to Aliyun ECS
+
+on:
+  workflow_run:
+    workflows: ["Node.js CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: bidops-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Package deployment archive
+        run: bash scripts/pack-for-ecs.sh bidops-deploy.tar.gz
+
+      - name: Configure SSH
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$ECS_SSH_KEY" > ~/.ssh/bidops_deploy_key
+          chmod 600 ~/.ssh/bidops_deploy_key
+          ssh-keyscan -H "$ECS_HOST" >> ~/.ssh/known_hosts
+
+      - name: Upload deployment archive
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+          ECS_PORT: ${{ secrets.ECS_PORT || '22' }}
+        run: |
+          scp -i ~/.ssh/bidops_deploy_key \
+            -P "$ECS_PORT" \
+            bidops-deploy.tar.gz \
+            "$ECS_USER@$ECS_HOST:/opt/bidops-deploy.tar.gz"
+
+      - name: Run server upgrade
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+          ECS_PORT: ${{ secrets.ECS_PORT || '22' }}
+        run: |
+          ssh -i ~/.ssh/bidops_deploy_key \
+            -p "$ECS_PORT" \
+            "$ECS_USER@$ECS_HOST" 'bash -s' <<'REMOTE_SCRIPT'
+          set -euo pipefail
+          sudo rm -rf /opt/bidops-deploy
+          sudo mkdir -p /opt/bidops-deploy
+          sudo tar -xzf /opt/bidops-deploy.tar.gz -C /opt/bidops-deploy
+          sudo bash /opt/bidops-deploy/scripts/upgrade-aliyun-keepdata.sh /opt/bidops-deploy.tar.gz
+          REMOTE_SCRIPT
