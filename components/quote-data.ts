@@ -91,6 +91,19 @@ function toItems(value: unknown): QuoteItem[] {
       unit: text(row.unit, ""),
       qty: num(row.qty, 0),
       unitPrice: num(row.unitPrice ?? row.unit_price, 0),
+      taxFactoryPrice: numOrNull(
+        row.taxFactoryPrice ?? row.tax_factory_price ?? row.basePrice ?? row.base_price,
+      ),
+      taxFreightFee: numOrNull(
+        row.taxFreightFee ?? row.tax_freight_fee ?? row.comprehensiveFee ?? row.comprehensive_fee,
+      ),
+      taxArrivalPrice: numOrNull(
+        row.taxArrivalPrice ?? row.tax_arrival_price ?? row.unitPrice ?? row.unit_price,
+      ),
+      taxIncluded:
+        typeof (row.taxIncluded ?? row.tax_included) === "boolean"
+          ? Boolean(row.taxIncluded ?? row.tax_included)
+          : null,
       basePrice: numOrNull(row.basePrice ?? row.base_price),
       comprehensiveFee: numOrNull(row.comprehensiveFee ?? row.comprehensive_fee),
       taxRate: numOrNull(row.taxRate ?? row.tax_rate),
@@ -141,6 +154,10 @@ export function toQuoteSummary(raw: unknown): QuoteSummary {
     freightCost: num(row.freightCost ?? row.freight_cost, 0),
     taxCost: num(row.taxCost ?? row.tax_cost, 0),
     otherCost: num(row.otherCost ?? row.other_cost, 0),
+    taxIncluded:
+      typeof (row.taxIncluded ?? row.tax_included) === "boolean"
+        ? Boolean(row.taxIncluded ?? row.tax_included)
+        : null,
     status:
       status === "DRAFT" || status === "NORMALIZED" || status === "INVALID"
         ? status
@@ -257,6 +274,8 @@ export async function saveQuote(input: {
   taxCost: number;
   otherCost: number;
   quotedTotal?: number | null;
+  taxArrivalPrice?: number | null;
+  taxIncluded?: boolean | null;
   items?: QuoteItemInput[];
 }): Promise<ActionResult<{ id: string }>> {
   const result = await actionUpsertQuote({
@@ -267,6 +286,8 @@ export async function saveQuote(input: {
     taxCost: input.taxCost,
     otherCost: input.otherCost,
     quotedTotal: input.quotedTotal ?? null,
+    taxArrivalPrice: input.taxArrivalPrice ?? null,
+    taxIncluded: input.taxIncluded ?? null,
     items: input.items,
   });
   if (!result.ok) return result;

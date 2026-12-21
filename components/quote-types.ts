@@ -46,6 +46,10 @@ export interface QuoteItem {
   unit: string;
   qty: number;
   unitPrice: number;
+  taxFactoryPrice?: number | null;
+  taxFreightFee?: number | null;
+  taxArrivalPrice?: number | null;
+  taxIncluded?: boolean | null;
   basePrice: number | null;
   comprehensiveFee: number | null;
   taxRate: number | null;
@@ -59,19 +63,23 @@ export interface QuoteItem {
 }
 
 export interface QuoteItemInput {
-  lineNo: number;
+  lineNo?: number;
   name: string;
-  spec: string;
-  unit: string;
-  qty: number;
-  unitPrice: number;
-  basePrice: number | null;
-  comprehensiveFee: number | null;
-  taxRate: number | null;
-  amount: number;
-  remark: string;
-  brand: string;
-  deliveryDate: string;
+  spec?: string;
+  unit?: string;
+  qty?: number;
+  unitPrice?: number;
+  taxFactoryPrice?: number | null;
+  taxFreightFee?: number | null;
+  taxArrivalPrice?: number | null;
+  taxIncluded?: boolean | null;
+  basePrice?: number | null;
+  comprehensiveFee?: number | null;
+  taxRate?: number | null;
+  amount?: number;
+  remark?: string;
+  brand?: string;
+  deliveryDate?: string;
   groupId?: string | null;
   groupName?: string | null;
   rowIndex?: number | null;
@@ -96,6 +104,7 @@ export interface QuoteSummary {
   freightCost: number;
   taxCost: number;
   otherCost: number;
+  taxIncluded?: boolean | null;
   status: QuoteStatus;
   isSelected: boolean;
   items: QuoteItem[];

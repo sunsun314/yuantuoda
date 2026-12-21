@@ -94,17 +94,55 @@ function normalizeQuoteItems(
       return { ok: false, error: `第 ${index + 1} 行报价明细缺少名称` };
     }
     const qty = Number(raw.qty ?? 0);
-    const unitPrice = Number(raw.unitPrice ?? raw.unit_price ?? 0);
+    const parseOptionalPrice = (
+      value: unknown,
+      label: string,
+    ): { ok: true; value: number | null } | { ok: false; error: string } => {
+      if (value === null || value === undefined || value === "") {
+        return { ok: true, value: null };
+      }
+      const parsed = Number(value);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        return { ok: false, error: `第 ${index + 1} 行${label}不合法` };
+      }
+      return { ok: true, value: round2(parsed) };
+    };
+    const taxFactory = parseOptionalPrice(
+      raw.taxFactoryPrice ?? raw.tax_factory_price ?? raw.basePrice ?? raw.base_price,
+      "含税出厂价",
+    );
+    if (!taxFactory.ok) return taxFactory;
+    const taxFreight = parseOptionalPrice(
+      raw.taxFreightFee ?? raw.tax_freight_fee ?? raw.comprehensiveFee ?? raw.comprehensive_fee,
+      "含税运杂费",
+    );
+    if (!taxFreight.ok) return taxFreight;
+    const taxArrival = parseOptionalPrice(
+      raw.taxArrivalPrice ?? raw.tax_arrival_price,
+      "含税到站价",
+    );
+    if (!taxArrival.ok) return taxArrival;
+    const legacyUnitPrice = Number(raw.unitPrice ?? raw.unit_price ?? 0);
+    const unitPrice =
+      taxArrival.value !== null ? taxArrival.value : legacyUnitPrice;
     if (!Number.isFinite(qty) || qty < 0) {
       return { ok: false, error: `第 ${index + 1} 行数量不合法` };
     }
     if (!Number.isFinite(unitPrice) || unitPrice < 0) {
       return { ok: false, error: `第 ${index + 1} 行单价不合法` };
     }
-    const amountRaw = raw.amount === undefined ? qty * unitPrice : Number(raw.amount);
+    const amountRaw =
+      taxArrival.value !== null
+        ? qty * unitPrice
+        : raw.amount === undefined
+          ? qty * unitPrice
+          : Number(raw.amount);
     if (!Number.isFinite(amountRaw) || amountRaw < 0) {
       return { ok: false, error: `第 ${index + 1} 行金额不合法` };
     }
+    const taxIncludedRaw = raw.taxIncluded ?? raw.tax_included;
+    const taxIncluded =
+      typeof taxIncludedRaw === "boolean" ? taxIncludedRaw : null;
     const lineNo = Number(raw.lineNo ?? raw.line_no ?? index + 1);
     const leadDays = Number(raw.leadDays ?? raw.lead_days ?? 0);
     const taxRateRaw = Number(raw.taxRate ?? raw.tax_rate ?? 0);
@@ -118,6 +156,10 @@ function normalizeQuoteItems(
       unit: typeof raw.unit === "string" && raw.unit ? raw.unit : "批",
       qty,
       unit_price: round2(unitPrice),
+      tax_factory_price: taxFactory.value,
+      tax_freight_fee: taxFreight.value,
+      tax_arrival_price: taxArrival.value ?? round2(unitPrice),
+      tax_included: taxIncluded,
       base_price:
         raw.basePrice === null || raw.basePrice === undefined
           ? null
@@ -338,9 +380,22 @@ export async function upsertQuote(
     ),
   );
   const effectiveGoodsCost = itemCount > 0 ? itemsTotal : goodsCost;
-  const finalCost = round2(
-    effectiveGoodsCost + freightCost + taxCost + otherCost,
-  );
+  const quoteTaxArrival =
+    input.taxArrivalPrice === null || input.taxArrivalPrice === undefined
+      ? null
+      : parseCost(input.taxArrivalPrice);
+  if (
+    quoteTaxArrival === null &&
+    input.taxArrivalPrice !== null &&
+    input.taxArrivalPrice !== undefined
+  ) {
+    return { ok: false, code: "INVALID_INPUT", error: "含税到站价必须为非负数" };
+  }
+  const finalCost =
+    itemCount > 0
+      ? round2(effectiveGoodsCost + freightCost + taxCost + otherCost)
+      : quoteTaxArrival ??
+        round2(effectiveGoodsCost + freightCost + taxCost + otherCost);
   const quotedTotalInput =
     input.quotedTotal === null || input.quotedTotal === undefined
       ? null
@@ -387,7 +442,6 @@ export async function upsertQuote(
       const now = new Date();
       const data = {
         currency: "CNY",
-        taxIncluded: true,
         freightIncluded: true,
         goodsCost: effectiveGoodsCost,
         freightCost,
@@ -403,6 +457,15 @@ export async function upsertQuote(
           status ??
           (existing?.status === "DRAFT" ? "RECEIVED" : existing?.status) ??
           "RECEIVED",
+        taxIncluded:
+          typeof input.taxIncluded === "boolean"
+            ? input.taxIncluded
+            : normalizedItems.items.length > 0
+              ? normalizedItems.items.every(
+                  (item) =>
+                    (item as { tax_included?: boolean | null }).tax_included === true,
+                )
+              : existing?.taxIncluded ?? false,
         enteredBy: actor.id,
         updatedAt: now,
       };

@@ -12,7 +12,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/button";
 import { cn } from "@/components/cn";
 import { ImageLightbox } from "@/components/image-lightbox";
-import { CATEGORY_OPTIONS, REGION_OPTIONS } from "@/lib/dictionaries";
+import { RegionMultiSelect, RegionSelect } from "@/components/region-select";
+import { CATEGORY_OPTIONS } from "@/lib/dictionaries";
 import {
   SUPPLIER_TYPE_OPTIONS,
   type SupplierDetail,
@@ -398,18 +399,10 @@ export function SupplierFormDialog({
             </Field>
 
             <Field label="所在地区">
-              <select
-                className="select w-full"
+              <RegionSelect
                 value={form.regionCode}
-                onChange={(event) => update("regionCode", event.target.value)}
-              >
-                <option value="">未填写</option>
-                {REGION_OPTIONS.map((option) => (
-                  <option key={option.code} value={option.code}>
-                    {option.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(value) => update("regionCode", value)}
+              />
             </Field>
 
             <Field label="联系人">
@@ -468,19 +461,10 @@ export function SupplierFormDialog({
               />
             </Field>
 
-            <Field label="覆盖地区" className="col-span-2" hint="可多选，用于供应商匹配时判断是否覆盖目标地区。">
-              <ChipGroup
-                options={REGION_OPTIONS}
-                selected={form.regionCodes}
-                onToggle={(code) =>
-                  update(
-                    "regionCodes",
-                    form.regionCodes.includes(code)
-                      ? form.regionCodes.filter((item) => item !== code)
-                      : [...form.regionCodes, code],
-                  )
-                }
-                emptyHint="暂无地区字典"
+            <Field label="覆盖地区" className="col-span-2" hint="可多选省或市，用于供应商匹配时判断是否覆盖目标地区。">
+              <RegionMultiSelect
+                value={form.regionCodes}
+                onChange={(value) => update("regionCodes", value)}
               />
             </Field>
 

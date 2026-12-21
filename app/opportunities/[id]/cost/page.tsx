@@ -33,6 +33,7 @@ import type {
 } from "@/lib/types";
 import type { CostSheet, SaveCostInput } from "@/components/cost-types";
 import { SupplierPhotoGapDialog } from "@/components/supplier-photo-gap-dialog";
+import { SubmitApprovalConfirmDialog } from "@/components/submit-approval-confirm-dialog";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { approveApproval } from "@/lib/actions/approval";
@@ -133,14 +134,6 @@ function toNumber(value: string): number {
   return parsed === null ? 0 : Math.max(parsed, 0);
 }
 
-function money(value: number): string {
-  return new Intl.NumberFormat("zh-CN", {
-    style: "currency",
-    currency: "CNY",
-    maximumFractionDigits: 0,
-  }).format(value);
-}
-
 function rawInfoFromDetail(
   detail: OpportunityDetail,
   cost: CostSheet | null,
@@ -184,6 +177,10 @@ function rawInfoFromDetail(
             unit: item.unit,
             qty: item.qty,
             unitPrice: item.unitPrice,
+            taxFactoryPrice: item.taxFactoryPrice,
+            taxFreightFee: item.taxFreightFee,
+            taxArrivalPrice: item.taxArrivalPrice,
+            taxIncluded: item.taxIncluded,
             taxRate: item.taxRate,
             amount: item.amount,
             remark: item.remark,
@@ -269,6 +266,7 @@ export default function CostPage() {
   const [missingSuppliers, setMissingSuppliers] = useState<Array<{ id: string; name: string }>>([]);
   const [supplierConfirmed, setSupplierConfirmed] = useState(false);
   const [productConfirmed, setProductConfirmed] = useState(false);
+  const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
   const [advice, setAdvice] = useState<QuoteAdvice | null>(null);
   const [adviceLoading, setAdviceLoading] = useState(true);
   const [adviceError, setAdviceError] = useState<string | null>(null);
@@ -575,13 +573,6 @@ export default function CostPage() {
       show("请先修正表单中的错误再提交", "error");
       return;
     }
-
-    const confirmed = window.confirm(
-      `确认提交最终核价审批？\n供应商：${cost.supplierName ?? opportunity?.selectedSupplierName ?? "—"}\n落地成本：${money(
-        computed.landed,
-      )}\n建议报价：${money(computed.suggested)}\n提交后需由投标负责人审批，通过后才会定稿投标价。`,
-    );
-    if (!confirmed) return;
 
     setSigning(true);
     try {
@@ -1105,7 +1096,10 @@ export default function CostPage() {
                   <Button disabled>提交核价审批</Button>
                 </Tooltip>
               ) : (
-                <Button onClick={handleSign} disabled={signing || saving}>
+                <Button
+                  onClick={() => setSubmitConfirmOpen(true)}
+                  disabled={signing || saving}
+                >
                   {signing ? "提交中…" : "提交核价审批"}
                 </Button>
               )}
@@ -1127,6 +1121,20 @@ export default function CostPage() {
           <ApprovalRawInfoPanel info={rawInfoWithPrice} />
         </div>
       ) : null}
+      <SubmitApprovalConfirmDialog
+        open={submitConfirmOpen}
+        supplierName={cost.supplierName ?? opportunity?.selectedSupplierName ?? "未记录供应商"}
+        landedCost={computed.landed}
+        suggestedPrice={computed.suggested}
+        submitting={signing}
+        onClose={() => {
+          if (!signing) setSubmitConfirmOpen(false);
+        }}
+        onConfirm={() => {
+          setSubmitConfirmOpen(false);
+          void handleSign();
+        }}
+      />
       {missingSuppliers.length > 0 ? (
         <SupplierPhotoGapDialog
           suppliers={missingSuppliers}

@@ -46,7 +46,28 @@ export function isCoreNotice(externalId: string | null): boolean {
 }
 
 /** parsed_json 读取 + 结构兜底，保证 DTO 形状稳定。 */
-const LEGACY_PARSED_FIELD_KEYS = ["shippingBatch", "acceptance"];
+const LEGACY_PARSED_FIELD_KEYS = ["shippingBatch", "acceptance", "bidValidity"];
+const LEGACY_REMOVED_MISSING_LABELS = new Set(["验收方式", "投标有效性"]);
+const LEGACY_MISSING_LABEL_MAP: Record<string, string> = {
+  运输周期: "供货周期",
+  联系电话: "项目联系电话",
+};
+
+function normalizeMissingLabels(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || LEGACY_REMOVED_MISSING_LABELS.has(trimmed)) continue;
+    const label = LEGACY_MISSING_LABEL_MAP[trimmed] ?? trimmed;
+    if (seen.has(label)) continue;
+    seen.add(label);
+    result.push(label);
+  }
+  return result;
+}
 
 function normalizeParsedFields(raw: unknown): ParsedFields {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
@@ -90,9 +111,7 @@ export function readParsed(raw: string | null | undefined): ParsedNotice | null 
     model: value.model,
     parsedAt: value.parsedAt,
     fields: normalizeParsedFields(value.fields),
-    missing: Array.isArray(value.missing)
-      ? value.missing.filter((item): item is string => typeof item === "string")
-      : [],
+    missing: normalizeMissingLabels(value.missing),
     requirements: Array.isArray(value.requirements)
       ? normalizeRequirements(value.requirements)
       : undefined,
@@ -424,26 +443,55 @@ export function readQuoteItems(raw: string | null | undefined): QuoteItem[] {
         const num = Number(value);
         return Number.isFinite(num) ? num : 0;
       };
+      const toOptionalNumber = (value: unknown): number | null => {
+        if (value === null || value === undefined || value === "") return null;
+        const num = Number(value);
+        return Number.isFinite(num) ? num : null;
+      };
       const taxRateRaw = item.tax_rate ?? item.taxRate;
       const taxRate =
         taxRateRaw === null || taxRateRaw === undefined || taxRateRaw === ""
           ? null
           : toNumber(taxRateRaw);
+      const basePrice =
+        item.base_price === null || item.base_price === undefined
+          ? null
+          : toNumber(item.base_price);
+      const comprehensiveFee =
+        item.comprehensive_fee === null || item.comprehensive_fee === undefined
+          ? null
+          : toNumber(item.comprehensive_fee);
+      const unitPrice = toNumber(item.unit_price ?? item.unitPrice);
+      const rawTaxIncluded = item.tax_included ?? item.taxIncluded;
+      const taxIncluded =
+        typeof rawTaxIncluded === "boolean"
+          ? rawTaxIncluded
+          : rawTaxIncluded === "true"
+            ? true
+            : rawTaxIncluded === "false"
+              ? false
+              : null;
       return {
         lineNo: toNumber(item.line_no ?? item.lineNo) || 0,
         name: name || spec,
         spec,
         unit: typeof item.unit === "string" ? item.unit : "",
         qty: toNumber(item.qty),
-        unitPrice: toNumber(item.unit_price ?? item.unitPrice),
-        basePrice:
-          item.base_price === null || item.base_price === undefined
-            ? null
-            : toNumber(item.base_price),
-        comprehensiveFee:
-          item.comprehensive_fee === null || item.comprehensive_fee === undefined
-            ? null
-            : toNumber(item.comprehensive_fee),
+        unitPrice,
+        taxFactoryPrice:
+          toOptionalNumber(item.tax_factory_price ?? item.taxFactoryPrice) ??
+          basePrice ??
+          (unitPrice > 0 ? 0 : null),
+        taxFreightFee:
+          toOptionalNumber(item.tax_freight_fee ?? item.taxFreightFee) ??
+          comprehensiveFee ??
+          0,
+        taxArrivalPrice:
+          toOptionalNumber(item.tax_arrival_price ?? item.taxArrivalPrice) ??
+          unitPrice,
+        taxIncluded: taxIncluded ?? (unitPrice > 0 ? true : null),
+        basePrice,
+        comprehensiveFee,
         taxRate,
         amount: toNumber(item.amount),
         remark: typeof item.remark === "string" ? item.remark : "",
@@ -491,6 +539,7 @@ export function mapQuoteSummary(
     freightCost: decimalToNumber(row.freightCost) ?? 0,
     taxCost: decimalToNumber(row.taxCost) ?? 0,
     otherCost: decimalToNumber(row.otherCost) ?? 0,
+    taxIncluded: row.taxIncluded,
     status,
     isSelected: row.isSelected,
     items: readQuoteItems(row.items),

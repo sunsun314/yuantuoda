@@ -2,6 +2,14 @@
  * Demo 用到的地区 / 品类字典。
  * 前端筛选下拉、列表展示都可直接复用，避免各自硬编码。
  */
+import {
+  REGION_TREE,
+  type RegionCityOption,
+  type RegionProvinceOption,
+} from "./region-data";
+
+export type { RegionCityOption, RegionProvinceOption };
+export { REGION_TREE };
 
 export interface DictOption {
   code: string;
@@ -9,28 +17,22 @@ export interface DictOption {
   short?: string;
 }
 
-export const REGION_OPTIONS: DictOption[] = [
-  { code: "440000", name: "广东省", short: "广东" },
-  { code: "440100", name: "广东省广州市", short: "广州" },
-  { code: "440300", name: "广东省深圳市", short: "深圳" },
-  { code: "440600", name: "广东省佛山市", short: "佛山" },
-  { code: "441900", name: "广东省东莞市", short: "东莞" },
-  { code: "450000", name: "广西壮族自治区", short: "广西" },
-  { code: "450100", name: "广西壮族自治区南宁市", short: "南宁" },
-  { code: "430000", name: "湖南省", short: "湖南" },
-  { code: "430100", name: "湖南省长沙市", short: "长沙" },
-  { code: "210000", name: "辽宁省", short: "辽宁" },
-  { code: "210100", name: "辽宁省沈阳市", short: "沈阳" },
-  { code: "330000", name: "浙江省", short: "浙江" },
-  { code: "330900", name: "浙江省舟山市", short: "舟山" },
-  { code: "130000", name: "河北省", short: "河北" },
-  { code: "130600", name: "河北省保定市", short: "保定" },
-  { code: "350000", name: "福建省", short: "福建" },
-  { code: "350200", name: "福建省厦门市", short: "厦门" },
-  { code: "310000", name: "上海市", short: "上海" },
-  { code: "320000", name: "江苏省", short: "江苏" },
-  { code: "420000", name: "湖北省", short: "湖北" },
-];
+/** 省级选项（34 个省级行政区）。 */
+export const PROVINCE_OPTIONS: DictOption[] = REGION_TREE.map((item) => ({
+  code: item.code,
+  name: item.name,
+  short: item.short,
+}));
+
+/** 全部省 / 市选项的扁平列表，兼容原有地区下拉、导入和展示。 */
+export const REGION_OPTIONS: DictOption[] = REGION_TREE.flatMap((province) => [
+  { code: province.code, name: province.name, short: province.short },
+  ...province.cities.map((city) => ({
+    code: city.code,
+    name: `${province.name}${city.name}`,
+    short: city.short,
+  })),
+]);
 
 export const CATEGORY_OPTIONS: DictOption[] = [
   { code: "0101", name: "劳保用品", short: "劳保" },
@@ -81,22 +83,64 @@ export function noticeSourceName(code: string | null | undefined): string {
 }
 
 const regionByCode = new Map(REGION_OPTIONS.map((item) => [item.code, item]));
+const provinceByPrefix = new Map(
+  REGION_TREE.map((item) => [item.code.slice(0, 2), item]),
+);
+const provinceByCode = new Map(REGION_TREE.map((item) => [item.code, item]));
 
-/** 6 位码精确查，查不到按前 2 位省码回退。 */
-export function regionName(code: string | null | undefined): string | null {
+/** 根据 6 位地区码（省 / 市 / 区县）解析对应字典项。 */
+function resolveRegionOption(
+  code: string | null | undefined,
+): DictOption | null {
   if (!code) return null;
-  const exact = regionByCode.get(code);
-  if (exact) return exact.name;
-  const province = REGION_OPTIONS.find(
-    (item) => item.code.endsWith("0000") && item.code.slice(0, 2) === code.slice(0, 2),
-  );
-  return province?.name ?? null;
+  const normalized = code.trim();
+  if (!normalized) return null;
+  const exact = regionByCode.get(normalized);
+  if (exact) return exact;
+  if (normalized.length >= 4) {
+    const city = regionByCode.get(`${normalized.slice(0, 4)}00`);
+    if (city) return city;
+  }
+  const province = provinceByPrefix.get(normalized.slice(0, 2));
+  return province
+    ? { code: province.code, name: province.name, short: province.short }
+    : null;
+}
+
+export function regionName(code: string | null | undefined): string | null {
+  return resolveRegionOption(code)?.name ?? null;
 }
 
 export function regionShortName(code: string | null | undefined): string | null {
-  const name = regionName(code);
-  if (!name) return null;
-  return REGION_OPTIONS.find((item) => item.name === name)?.short ?? name;
+  const option = resolveRegionOption(code);
+  if (!option) return null;
+  return option.short ?? option.name ?? null;
+}
+
+export function provinceCodeOfRegion(code: string | null | undefined): string {
+  const normalized = (code ?? "").trim();
+  if (!normalized) return "";
+  return provinceByPrefix.get(normalized.slice(0, 2))?.code ?? "";
+}
+
+export function provinceOptionOfRegion(
+  code: string | null | undefined,
+): RegionProvinceOption | null {
+  const normalized = (code ?? "").trim();
+  if (!normalized) return null;
+  return provinceByPrefix.get(normalized.slice(0, 2)) ?? null;
+}
+
+export function citiesOfProvince(
+  provinceCode: string | null | undefined,
+): RegionCityOption[] {
+  const normalized = (provinceCode ?? "").trim();
+  if (!normalized) return [];
+  return (
+    provinceByCode.get(normalized)?.cities ??
+    provinceByPrefix.get(normalized.slice(0, 2))?.cities ??
+    []
+  );
 }
 
 export function categoryName(code: string | null | undefined): string | null {

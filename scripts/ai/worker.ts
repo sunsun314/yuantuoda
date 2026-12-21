@@ -41,7 +41,6 @@ function sleep(ms: number): Promise<void> {
 
 const FIELD_BY_LABEL: Record<string, keyof ParsedFields> = {
   投标截止时间: "bidDeadline",
-  投标有效性: "bidValidity",
   项目名称: "projectName",
   项目地点: "projectLocation",
   项目联系人: "contactName",

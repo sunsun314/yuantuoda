@@ -129,9 +129,10 @@ export function ApprovalRawInfoPanel({ info }: { info: ApprovalRawInfo }) {
                         <th className="px-2 py-1.5 font-medium">规格型号</th>
                         <th className="px-2 py-1.5 font-medium">单位</th>
                         <th className="px-2 py-1.5 text-right font-medium">数量</th>
-                        <th className="px-2 py-1.5 text-right font-medium">含税单价</th>
-                        <th className="px-2 py-1.5 text-right font-medium">税率</th>
-                        <th className="px-2 py-1.5 text-right font-medium">金额</th>
+                        <th className="px-2 py-1.5 text-right font-medium">含税出厂</th>
+                        <th className="px-2 py-1.5 text-right font-medium">含税运杂费</th>
+                        <th className="px-2 py-1.5 text-right font-medium">含税到站</th>
+                        <th className="px-2 py-1.5 text-left font-medium">是否含税</th>
                         <th className="px-2 py-1.5 font-medium">备注</th>
                       </tr>
                     </thead>
@@ -149,13 +150,22 @@ export function ApprovalRawInfoPanel({ info }: { info: ApprovalRawInfo }) {
                           <td className="px-2 py-1.5 text-ink-muted">{item.unit || "—"}</td>
                           <td className="px-2 py-1.5 text-right tabular-nums text-ink">{item.qty}</td>
                           <td className="px-2 py-1.5 text-right tabular-nums text-ink">
-                            {item.unitPrice.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}
-                          </td>
-                          <td className="px-2 py-1.5 text-right tabular-nums text-ink-muted">
-                            {item.taxRate === null ? "—" : `${item.taxRate}%`}
+                            {(item.taxFactoryPrice ?? 0).toLocaleString("zh-CN", {
+                              maximumFractionDigits: 2,
+                            })}
                           </td>
                           <td className="px-2 py-1.5 text-right tabular-nums text-ink">
-                            {item.amount.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}
+                            {(item.taxFreightFee ?? 0).toLocaleString("zh-CN", {
+                              maximumFractionDigits: 2,
+                            })}
+                          </td>
+                          <td className="px-2 py-1.5 text-right tabular-nums text-ink">
+                            {(item.taxArrivalPrice ?? item.unitPrice).toLocaleString("zh-CN", {
+                              maximumFractionDigits: 2,
+                            })}
+                          </td>
+                          <td className="px-2 py-1.5 text-ink-muted">
+                            {item.taxIncluded === false ? "否" : item.taxIncluded === true ? "是" : "—"}
                           </td>
                           <td className="max-w-[200px] break-words px-2 py-1.5 text-ink-muted">
                             {item.remark || "—"}

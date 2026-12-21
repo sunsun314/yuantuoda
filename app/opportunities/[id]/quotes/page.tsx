@@ -261,31 +261,74 @@ export default function QuotesPage() {
     },
     {
       key: "costs",
-      header: "成本构成",
-      width: "min-w-[150px]",
-      render: (quote) =>
-        quote.status === "DRAFT" ? (
-          <span className="text-[12px] text-ink-faint">待录入</span>
-        ) : (
+      header: "报价价格",
+      width: "min-w-[190px]",
+      render: (quote) => {
+        if (quote.status === "DRAFT") {
+          return <span className="text-[12px] text-ink-faint">待录入</span>;
+        }
+        const items = quote.items;
+        const factory = items.length
+          ? items.reduce(
+              (sum, item) =>
+                sum +
+                (item.qty || 0) *
+                  (item.taxFactoryPrice ?? item.basePrice ?? 0),
+              0,
+            )
+          : quote.goodsCost;
+        const freight = items.length
+          ? items.reduce(
+              (sum, item) =>
+                sum +
+                (item.qty || 0) *
+                  (item.taxFreightFee ?? item.comprehensiveFee ?? 0),
+              0,
+            )
+          : quote.freightCost;
+        const arrival = items.length
+          ? items.reduce(
+              (sum, item) =>
+                sum +
+                (item.qty || 0) *
+                  (item.taxArrivalPrice ?? item.unitPrice ?? 0),
+              0,
+            )
+          : quote.finalCost;
+        const includedValues = items.map((item) => item.taxIncluded);
+        const taxIncludedText =
+          includedValues.length === 0 || includedValues.every((value) => value == null)
+            ? quote.taxIncluded === null || quote.taxIncluded === undefined
+              ? "—"
+              : quote.taxIncluded
+                ? "是"
+                : "否"
+            : includedValues.every((value) => value === true)
+              ? "是"
+              : includedValues.every((value) => value === false)
+                ? "否"
+                : "混合";
+        return (
           <div className="space-y-0.5 text-[11px] leading-4 text-ink-muted">
             <div className="flex justify-between gap-2">
-              <span>货值</span>
-              <Money value={quote.goodsCost} className="text-[11px] text-ink" />
+              <span>含税出厂</span>
+              <Money value={Math.round(factory * 100) / 100} className="text-[11px] text-ink" />
             </div>
             <div className="flex justify-between gap-2">
-              <span>运费 / 税费</span>
-              <span className="tabular-nums text-ink">
-                {moneyText(quote.freightCost)} / {moneyText(quote.taxCost)}
-              </span>
+              <span>含税运杂费</span>
+              <Money value={Math.round(freight * 100) / 100} className="text-[11px] text-ink" />
             </div>
-            {quote.otherCost ? (
-              <div className="flex justify-between gap-2">
-                <span>其他</span>
-                <Money value={quote.otherCost} className="text-[11px] text-ink" />
-              </div>
-            ) : null}
+            <div className="flex justify-between gap-2">
+              <span>含税到站</span>
+              <Money value={Math.round(arrival * 100) / 100} className="text-[11px] text-ink" />
+            </div>
+            <div className="flex justify-between gap-2">
+              <span>是否含税</span>
+              <span className="text-ink">{taxIncludedText}</span>
+            </div>
           </div>
-        ),
+        );
+      },
     },
     {
       key: "quotedTotal",
@@ -380,7 +423,7 @@ export default function QuotesPage() {
                 : stage === "VERIFIED"
                   ? "已提交审批，等待投标负责人核实。"
                   : "先按物料组录入各家单价。采用组合后进入定商，再点页面上方的「提交审批」进入核实。"
-              : "比价口径：落地成本 = 货值 + 运费 + 税费 + 其他，按落地成本升序排列，最低价高亮；有效报价指已收到且已完成归一化的报价。"}
+              : "比价口径：按含税到站汇总报价排序，低价高亮；有效报价指已收到且已完成归一化的报价。"}
           </p>
           {selectedQuote ? (
             <p className="mt-1 text-[12px] leading-5 text-status-ok">

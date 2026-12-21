@@ -774,11 +774,6 @@ function displayLogValue(key: string, value: unknown): string {
     const label = CLASSIFICATION_LABELS[value as Classification];
     return label ?? String(value);
   }
-  if (key === "bidValidity") {
-    const text = canonicalLogValue(value);
-    if (text === "true") return "有效";
-    if (text === "false") return "无效";
-  }
   if (
     key === "completionAcceptanceMentioned" ||
     key === "depositRequired" ||

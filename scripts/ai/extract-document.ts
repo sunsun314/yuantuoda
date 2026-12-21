@@ -37,7 +37,6 @@ function booleanOrNull(value: unknown): boolean | null {
 const CLASSIFICATIONS: Classification[] = ["SIMPLE", "COMPLEX", "UNKNOWN"];
 const FIELD_LABELS = [
   "投标截止时间",
-  "投标有效性",
   "项目名称",
   "项目地点",
   "项目联系人",
@@ -55,7 +54,6 @@ export function parseExtraction(value: unknown): ParsedNotice {
 
   const fields: ParsedFields = {
     bidDeadline: stringOrNull(rawFields.bidDeadline),
-    bidValidity: booleanOrNull(rawFields.bidValidity),
     projectName: stringOrNull(rawFields.projectName),
     projectLocation: stringOrNull(rawFields.projectLocation),
     contactName: stringOrNull(rawFields.contactName),

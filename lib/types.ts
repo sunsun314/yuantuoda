@@ -63,8 +63,6 @@ export type BizType = "OPPORTUNITY" | "SUPPLIER" | "QUOTE" | "USER" | "SKILL" | 
 export interface ParsedFields {
   /** 投标/报价截止时间，ISO 8601 字符串 */
   bidDeadline?: string | null;
-  /** 投标是否有效：有效为 true，无效为 false，未提及/无法判断为 null */
-  bidValidity?: boolean | null;
   /** 项目名称 */
   projectName?: string | null;
   projectLocation?: string | null;
@@ -488,6 +486,14 @@ export interface QuoteItem {
   unit: string;
   qty: number;
   unitPrice: number;
+  /** 含税出厂价 */
+  taxFactoryPrice?: number | null;
+  /** 含税运杂费 */
+  taxFreightFee?: number | null;
+  /** 含税到站价 */
+  taxArrivalPrice?: number | null;
+  /** 是否含税 */
+  taxIncluded?: boolean | null;
   /** 招标报价表的基准价 */
   basePrice: number | null;
   /** 招标报价表的综合费 */
@@ -549,6 +555,7 @@ export interface QuoteSummary {
   freightCost: number;
   taxCost: number;
   otherCost: number;
+  taxIncluded?: boolean | null;
   status: QuoteStatus;
   isSelected: boolean;
   items: QuoteItem[];
@@ -564,6 +571,18 @@ export interface QuoteItemInput {
   qty?: number;
   unitPrice?: number;
   unit_price?: number;
+  /** 含税出厂价 */
+  taxFactoryPrice?: number | null;
+  tax_factory_price?: number | null;
+  /** 含税运杂费 */
+  taxFreightFee?: number | null;
+  tax_freight_fee?: number | null;
+  /** 含税到站价 */
+  taxArrivalPrice?: number | null;
+  tax_arrival_price?: number | null;
+  /** 是否含税 */
+  taxIncluded?: boolean | null;
+  tax_included?: boolean | null;
   basePrice?: number | null;
   base_price?: number | null;
   comprehensiveFee?: number | null;
@@ -1168,6 +1187,10 @@ export interface ApprovalRawInfo {
       unit: string;
       qty: number;
       unitPrice: number;
+      taxFactoryPrice?: number | null;
+      taxFreightFee?: number | null;
+      taxArrivalPrice?: number | null;
+      taxIncluded?: boolean | null;
       taxRate: number | null;
       amount: number;
       remark: string;
@@ -1356,6 +1379,10 @@ export interface UpsertQuoteInput {
   status?: QuoteStatus | null;
   /** 询价轮次，默认 1 */
   round?: number | null;
+  /** 无明细时的含税到站总价 */
+  taxArrivalPrice?: number | null;
+  /** 是否含税 */
+  taxIncluded?: boolean | null;
   actorId?: IdInput;
 }
 

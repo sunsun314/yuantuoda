@@ -7,7 +7,8 @@ import { Button, buttonClass } from "@/components/button";
 import { PageHeader } from "@/components/page-header";
 import { useToast } from "@/components/toast";
 import type { Classification } from "@/components/app-types";
-import { CATEGORY_OPTIONS, REGION_OPTIONS } from "@/lib/dictionaries";
+import { RegionSelect } from "@/components/region-select";
+import { CATEGORY_OPTIONS } from "@/lib/dictionaries";
 import { PARSE_FIELD_LABELS, readParsedField } from "@/lib/notice-display";
 import { createManualNotice } from "@/lib/actions/notice";
 
@@ -259,18 +260,10 @@ export default function ManualNoticePage() {
               />
             </Field>
             <Field label="项目地区">
-              <select
-                className="select w-full"
+              <RegionSelect
                 value={form.regionCode}
-                onChange={(event) => update("regionCode", event.target.value)}
-              >
-                <option value="">未填写</option>
-                {REGION_OPTIONS.map((item) => (
-                  <option key={item.code} value={item.code}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(value) => update("regionCode", value)}
+              />
             </Field>
             <Field label="品目">
               <select

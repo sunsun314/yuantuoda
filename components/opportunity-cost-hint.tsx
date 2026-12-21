@@ -7,6 +7,7 @@ import { Button } from "@/components/button";
 import { canViewCostModule, readDemoUser } from "@/components/demo-user";
 import { useToast } from "@/components/toast";
 import { useDemoUser } from "@/components/use-demo-user";
+import { SubmitApprovalConfirmDialog } from "@/components/submit-approval-confirm-dialog";
 import { SupplierPhotoGapDialog } from "@/components/supplier-photo-gap-dialog";
 import { submitCostForApproval } from "@/lib/actions/cost";
 
@@ -24,6 +25,7 @@ export function OpportunityCostHint({
   const canSee = user ? canViewCostModule(user.role) : false;
   const waiting = stage === "VERIFIED";
   const [submitting, setSubmitting] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [missingSuppliers, setMissingSuppliers] = useState<Array<{ id: string; name: string }>>([]);
 
   const submit = async () => {
@@ -65,10 +67,21 @@ export function OpportunityCostHint({
         </Link>
       ) : null}
       {waiting ? null : (
-        <Button size="sm" onClick={() => void submit()} disabled={submitting}>
+        <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={submitting}>
           {submitting ? "提交中…" : "提交审批"}
         </Button>
       )}
+      <SubmitApprovalConfirmDialog
+        open={confirmOpen}
+        submitting={submitting}
+        onClose={() => {
+          if (!submitting) setConfirmOpen(false);
+        }}
+        onConfirm={() => {
+          setConfirmOpen(false);
+          void submit();
+        }}
+      />
       {missingSuppliers.length > 0 ? (
         <SupplierPhotoGapDialog
           suppliers={missingSuppliers}

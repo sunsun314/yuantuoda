@@ -16,7 +16,8 @@ import type {
   RequirementLine,
 } from "@/components/app-types";
 import { useToast } from "@/components/toast";
-import { CATEGORY_OPTIONS, REGION_OPTIONS } from "@/lib/dictionaries";
+import { RegionSelect } from "@/components/region-select";
+import { CATEGORY_OPTIONS } from "@/lib/dictionaries";
 import { updateNotice } from "@/lib/actions/notice";
 
 type TabKey = "basic" | "parsed" | "requirements";
@@ -339,18 +340,10 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                     />
                   </Field>
                   <Field label="项目地区">
-                    <select
-                      className="select w-full"
+                    <RegionSelect
                       value={form.regionCode}
-                      onChange={(event) => update("regionCode", event.target.value)}
-                    >
-                      <option value="">未填写</option>
-                      {REGION_OPTIONS.map((item) => (
-                        <option key={item.code} value={item.code}>
-                          {item.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(value) => update("regionCode", value)}
+                    />
                   </Field>
                   <Field label="品目">
                     <select
