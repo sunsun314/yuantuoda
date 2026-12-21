@@ -35,12 +35,6 @@ function moneyText(value: number): string {
 
 function defaultRisk(candidate: QuoteAdviceCandidate): string | null {
   if (candidate.credentialExpired) return "供应商资质已过期，采用前需补充有效资质。";
-  if (candidate.validUntil) {
-    const until = new Date(candidate.validUntil);
-    if (Number.isFinite(until.getTime()) && until.getTime() < Date.now()) {
-      return "报价有效期已过，需要供应商重新确认价格。";
-    }
-  }
   return null;
 }
 
@@ -68,9 +62,9 @@ export function buildFallbackQuoteAdvice(
     opportunityId,
     recommendedQuoteId: top?.quoteId ?? null,
     summary: top
-      ? `按规则评分，推荐 ${top.supplierName}（${top.quoteNo ?? top.quoteId}）：落地成本 ${moneyText(
+      ? `按规则评分，推荐 ${top.supplierName}：落地成本 ${moneyText(
           top.finalCost,
-        )}，交期 ${top.leadDays === null ? "未填写" : `${top.leadDays} 天`}，综合分 ${top.ruleScore}。`
+        )}，综合分 ${top.ruleScore}。`
       : "暂无可推荐的报价。",
     items,
     source: "RULE",
@@ -126,7 +120,7 @@ export function normalizeQuoteAdvice(
   const summary =
     text(root.summary) ||
     (recommended
-      ? `综合价格、交期与资质，建议优先考虑 ${recommended.supplierName}。`
+      ? `综合价格与资质，建议优先考虑 ${recommended.supplierName}。`
       : "综合比较后给出推荐报价。");
 
   return {

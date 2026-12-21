@@ -29,7 +29,7 @@ CRAWLER_BROWSER=chrome     # 强制使用系统 Chrome
 - 账号、密码、平台地址、启用状态从数据库或 `.env` 读取；
 - 不写死本机路径、本机账号、本机代理；
 - 新增配置项必须同时接入脚本运行时，不能只在页面展示；
-- 页面上的 `enabled`、`scheduleEnabled`、`maxItemsPerRun`、`retryLimit` 如果暂未生效，需要在界面上明确标注。
+- 页面上的 `enabled`、`scheduleEnabled`、`maxItemsPerRun` 如果暂未生效，需要在界面上明确标注。
 
 ## 3. 文件与存储
 
@@ -98,13 +98,24 @@ npm run crawler:crecgec
 # 确认附件可通过 /files/... 访问
 ```
 
-## 9. 已知待补
+## 9. 调度器
 
-- 统一调度器尚未实现；
-- `retryLimit`、`maxItemsPerRun`、每日时段尚未完全接入脚本；
+统一调度入口：`npm run crawler:scheduler`（可加 `-- --dry-run` 查看到期任务）。
+
+服务器由 `${APP_NAME}-crawler.timer` 每分钟触发一次 `${APP_NAME}-crawler.service`：
+
+- 读取 `enabled + scheduleEnabled` 且 `nextRunAt` 到期的爬虫配置；
+- 校验每日运行时段（Asia/Shanghai）；
+- 同一来源存在运行中任务时跳过并 5 分钟后重试；
+- 原子推进 `nextRunAt` 后启动对应爬虫脚本；
+- 失败或未启动时写入操作日志 / 失败采集记录。
+
+## 10. 已知待补
+
+- 大企汇按产品设计不限制每轮总条数（仅支持 `DQH_LIMIT` 调试上限）；
 - 没有停止运行中的采集任务；
 - 页面没有日志查看入口；
-- `crecgec` 仍然每轮只处理 1 条；
-- `crccep` 已完成登录、筛选、零费用报名、详情和采购文件附件采集。
+- `crecgec` 已按 `maxItemsPerRun` 支持每轮采集多条；
+- `crccep` 已完成登录、筛选、零费用报名、详情和采购文件附件采集，并按 `maxItemsPerRun` 控制全局入库上限。
 
 这些属于后续迭代项，新增爬虫不得重复引入同样问题。

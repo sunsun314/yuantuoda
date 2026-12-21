@@ -9,7 +9,7 @@
  */
 import { prisma } from "../db";
 import { pickId, decimalToNumber } from "../convert";
-import { categoryName, regionName } from "../dictionaries";
+import { categoryName, noticeSourceName, regionName } from "../dictionaries";
 import { stringifyJson } from "../json";
 import { readFiles, readParsed } from "../mappers";
 import { loadNoticeDocumentText } from "../notice-document-text";
@@ -48,17 +48,17 @@ function ruleFallback(
   parsed: ParsedNotice | null,
   bidDeadline: Date | null,
   note?: string,
-): { status: "PASSED" | "FAILED"; reason: string; confidence: number } {
+): { status: "PASSED" | "FAILED" | "UNKNOWN"; reason: string; confidence: number } {
   const suffix = note ? `（${note}）` : "";
   if (bidDeadline && bidDeadline.getTime() < Date.now()) {
     return { status: "FAILED", reason: `投标截止已过${suffix}`, confidence: 0.9 };
   }
   if (!parsed) {
-    return { status: "FAILED", reason: `还没有 AI 解析结果${suffix}`, confidence: 0.8 };
+    return { status: "UNKNOWN", reason: `还没有 AI 解析结果${suffix}`, confidence: 0.8 };
   }
   if (parsed.classification === "UNKNOWN") {
     return {
-      status: "FAILED",
+      status: "UNKNOWN",
       reason: `分类为未知，信息不足${suffix}`,
       confidence: 0.6,
     };
@@ -101,7 +101,7 @@ export async function screenNotice(input: {
     const fields = mergeScreeningSignals(parsed?.fields ?? {}, signals);
     const ruleDecision = screeningRuleDecision(row.source, signals);
 
-    let status: "PASSED" | "FAILED";
+    let status: "PASSED" | "FAILED" | "UNKNOWN";
     let reason: string;
     let confidence: number;
     let source: "AI" | "RULE";
@@ -139,7 +139,7 @@ export async function screenNotice(input: {
         category: categoryName(row.categoryCode),
         budgetAmount: decimalToNumber(row.budgetAmount),
         bidDeadline: row.bidDeadline ? row.bidDeadline.toISOString() : null,
-        source: row.source,
+        source: noticeSourceName(row.source),
         classification: (parsed?.classification ?? "UNKNOWN") as Classification,
         classificationReason: parsed?.classificationReason ?? null,
         confidence: parsed?.confidence ?? null,
@@ -218,7 +218,9 @@ export async function screenNotice(input: {
         action: "notice.screen",
         bizType: "OPPORTUNITY",
         bizId: row.id,
-        summary: `AI 筛选：${status === "PASSED" ? "通过" : "不通过"} · ${reason.slice(0, 80)}`,
+        summary: `AI 筛选：${
+          status === "PASSED" ? "通过" : status === "FAILED" ? "未通过" : "未识别"
+        } · ${reason.slice(0, 80)}`,
         before: {
           aiScreening: parsed?.aiScreening ?? null,
           screeningReason: parsed?.screeningReason ?? null,

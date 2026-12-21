@@ -64,7 +64,7 @@ export async function POST(request: Request): Promise<Response> {
 
     const guard = await requireManager(actorId);
     if (!guard.ok) {
-      return errorResponse(guard.error, guard.code === "FORBIDDEN" ? 403 : 400);
+      return errorResponse(guard.error, guard.code === "UNAUTHENTICATED" ? 401 : guard.code === "FORBIDDEN" ? 403 : 400);
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());

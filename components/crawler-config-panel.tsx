@@ -62,7 +62,6 @@ interface FormState {
   dailyStart: string;
   dailyEnd: string;
   maxItemsPerRun: string;
-  retryLimit: string;
   note: string;
 }
 
@@ -78,7 +77,6 @@ function toFormState(config: CrawlerConfig): FormState {
     dailyStart: config.dailyStart ?? "",
     dailyEnd: config.dailyEnd ?? "",
     maxItemsPerRun: String(config.maxItemsPerRun),
-    retryLimit: String(config.retryLimit),
     note: config.note ?? "",
   };
 }
@@ -144,17 +142,12 @@ export function CrawlerConfigPanel({
     if (!user || !form) return;
     const intervalMinutes = Number(form.intervalMinutes);
     const maxItemsPerRun = Number(form.maxItemsPerRun);
-    const retryLimit = Number(form.retryLimit);
     if (!Number.isFinite(intervalMinutes) || intervalMinutes < 5 || intervalMinutes > 1440) {
       setError("调度间隔需在 5–1440 分钟之间");
       return;
     }
     if (!Number.isFinite(maxItemsPerRun) || maxItemsPerRun < 1 || maxItemsPerRun > 50) {
       setError("每轮最多入库条数需在 1–50 之间");
-      return;
-    }
-    if (!Number.isFinite(retryLimit) || retryLimit < 0 || retryLimit > 5) {
-      setError("失败重试次数需在 0–5 之间");
       return;
     }
 
@@ -174,7 +167,6 @@ export function CrawlerConfigPanel({
         dailyStart: form.dailyStart || null,
         dailyEnd: form.dailyEnd || null,
         maxItemsPerRun,
-        retryLimit,
         note: form.note,
       });
       if (result.ok) {
@@ -349,7 +341,7 @@ export function CrawlerConfigPanel({
                 label="调度间隔（分钟）"
                 hint={
                   source === "crecgec"
-                    ? "中铁鲁班最少 30 分钟，最大 1440 分钟。"
+                    ? "鲁班网最少 30 分钟，最大 1440 分钟。"
                     : "最小 5 分钟，最大 1440 分钟。"
                 }
               >
@@ -397,15 +389,6 @@ export function CrawlerConfigPanel({
                   className="input"
                   value={form.dailyEnd}
                   onChange={(event) => update("dailyEnd", event.target.value)}
-                />
-              </Field>
-              <Field label="失败重试次数" hint="单轮失败后的重试次数，0–5。" className="col-span-2">
-                <input
-                  className="input"
-                  inputMode="numeric"
-                  value={form.retryLimit}
-                  onChange={(event) => update("retryLimit", event.target.value)}
-                  placeholder="1"
                 />
               </Field>
             </div>

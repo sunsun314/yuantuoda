@@ -60,7 +60,6 @@ export function CrawlRunList({
   useEffect(() => {
     if (!currentUser || !allowed) return;
     let alive = true;
-    setLoading(true);
     setError(null);
 
     listCrawlRuns({
@@ -93,6 +92,17 @@ export function CrawlRunList({
     };
   }, [allowed, currentUser, page, reloadToken, source, status]);
 
+  // 列表里存在运行中的任务时，每 5 秒静默刷新进度。
+  useEffect(() => {
+    if (!allowed) return;
+    const anyRunning = items.some((run) => run.status === "RUNNING");
+    if (!anyRunning) return;
+    const timer = window.setInterval(() => {
+      setReloadToken((token) => token + 1);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [allowed, items]);
+
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
 
   const reset = () => {
@@ -106,7 +116,7 @@ export function CrawlRunList({
       header: "开始时间",
       width: "min-w-[140px]",
       render: (run) => (
-        <span className="whitespace-nowrap text-[12px] tabular-nums text-ink">
+        <span className="whitespace-nowrap text-[13px] tabular-nums text-ink">
           {formatDateTime(run.startedAt)}
         </span>
       ),
@@ -122,7 +132,7 @@ export function CrawlRunList({
       header: "结束时间",
       width: "min-w-[140px]",
       render: (run) => (
-        <span className="text-[12px] tabular-nums text-ink-muted">
+        <span className="text-[13px] tabular-nums text-ink-muted">
           {formatDateTime(run.finishedAt)}
         </span>
       ),
@@ -132,7 +142,7 @@ export function CrawlRunList({
       header: "耗时",
       width: "min-w-[80px]",
       render: (run) => (
-        <span className="text-[12px] tabular-nums text-ink-muted">
+        <span className="text-[13px] tabular-nums text-ink-muted">
           {formatDuration(run.durationSeconds)}
         </span>
       ),
@@ -143,7 +153,7 @@ export function CrawlRunList({
       width: "min-w-[60px]",
       align: "right",
       render: (run) => (
-        <span className="text-[12px] tabular-nums text-ink-muted">{run.scannedCount}</span>
+        <span className="text-[13px] tabular-nums text-ink-muted">{run.scannedCount}</span>
       ),
     },
     {
@@ -152,7 +162,7 @@ export function CrawlRunList({
       width: "min-w-[60px]",
       align: "right",
       render: (run) => (
-        <span className="text-[12px] font-medium tabular-nums text-ink">{run.newCount}</span>
+        <span className="text-[13px] font-medium tabular-nums text-ink">{run.newCount}</span>
       ),
     },
     {
@@ -162,13 +172,13 @@ export function CrawlRunList({
       render: (run) =>
         run.errorMessage ? (
           <span
-            className="block max-w-[220px] truncate text-[12px] text-status-danger"
+            className="block max-w-[220px] truncate text-[13px] text-status-danger"
             title={run.errorMessage}
           >
             {run.errorMessage}
           </span>
         ) : (
-          <span className="text-[12px] text-ink-faint">—</span>
+          <span className="text-[13px] text-ink-faint">—</span>
         ),
     },
     {
@@ -199,7 +209,7 @@ export function CrawlRunList({
           title="没有访问权限"
           description="爬虫管理仅负责人/管理员可查看，请使用 manager 账号登录。"
           action={
-            <Link href="/login" className="text-[13px] text-brand hover:underline">
+            <Link href="/login" className="text-[14px] text-brand hover:underline">
               去登录
             </Link>
           }
@@ -238,13 +248,13 @@ export function CrawlRunList({
             ))}
           </select>
         </FilterField>
-        <div className="flex items-end pb-2 text-[12px] text-ink-faint">
+        <div className="flex items-end pb-2 text-[13px] text-ink-faint">
           当前来源：{sourceLabel}
         </div>
       </FilterBar>
 
       {error ? (
-        <div className="card mb-4 px-4 py-3 text-[13px] text-status-danger">{error}</div>
+        <div className="card mb-4 px-4 py-3 text-[14px] text-status-danger">{error}</div>
       ) : null}
 
       <DataTable
@@ -261,7 +271,7 @@ export function CrawlRunList({
       />
 
       {total > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-3 text-[13px] text-ink-muted">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-3 text-[14px] text-ink-muted">
           <span>
             共 <span className="tabular-nums text-ink">{total}</span> 轮 · 每页 {PAGE_SIZE} 轮 · 第{" "}
             <span className="tabular-nums text-ink">{page}</span> /{" "}
@@ -294,7 +304,7 @@ export function CrawlRunList({
             <div className="flex h-14 items-center justify-between border-b border-line px-5">
               <div>
                 <h2 className="text-[15px] font-semibold text-ink">本轮新增标讯</h2>
-                <p className="text-[11px] text-ink-faint">
+                <p className="text-[12px] text-ink-faint">
                   {detail.sourceLabel} · {formatDateTime(detail.startedAt)} · 新增{" "}
                   {detail.newCount} 条
                 </p>
@@ -311,7 +321,7 @@ export function CrawlRunList({
 
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
               {detail.items.length === 0 ? (
-                <p className="py-8 text-center text-[13px] text-ink-muted">
+                <p className="py-8 text-center text-[14px] text-ink-muted">
                   本轮没有新增标讯
                   {detail.errorMessage ? `：${detail.errorMessage}` : "。"}
                 </p>
@@ -323,11 +333,8 @@ export function CrawlRunList({
                       className="flex items-center justify-between gap-3 py-2.5"
                     >
                       <div className="min-w-0">
-                        <div className="truncate text-[13px] font-medium text-ink">
+                        <div className="truncate text-[14px] font-medium text-ink">
                           {item.title}
-                        </div>
-                        <div className="text-[11px] text-ink-faint">
-                          {item.externalId ?? "—"}
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-3">
@@ -336,7 +343,7 @@ export function CrawlRunList({
                             href={item.sourceUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-[12px] text-ink-muted hover:underline"
+                            className="text-[13px] text-ink-muted hover:underline"
                           >
                             原文 ↗
                           </a>
@@ -344,13 +351,13 @@ export function CrawlRunList({
                         {item.noticeId ? (
                           <Link
                             href={`/notices/${item.noticeId}`}
-                            className="text-[12px] text-brand hover:underline"
+                            className="text-[13px] text-brand hover:underline"
                             onClick={() => setDetail(null)}
                           >
                             查看标讯
                           </Link>
                         ) : (
-                          <span className="text-[12px] text-ink-faint">—</span>
+                          <span className="text-[13px] text-ink-faint">—</span>
                         )}
                       </div>
                     </li>

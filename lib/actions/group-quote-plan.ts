@@ -91,7 +91,6 @@ export async function generateGroupQuotePlans(input: {
         freightCost: decimalToNumber(row.freightCost) ?? 0,
         taxCost: decimalToNumber(row.taxCost) ?? 0,
         otherCost: decimalToNumber(row.otherCost) ?? 0,
-        leadDays: row.leadDays,
         credentialExpired: isCredentialExpired(row.supplier.qualifications),
         items: readQuoteItems(row.items),
       }));
@@ -105,7 +104,6 @@ export async function generateGroupQuotePlans(input: {
           supplierId: quote.supplierId,
           supplierName: quote.supplierName,
           amount: groupLineAmount(quote.items, group.groupId),
-          leadDays: quote.leadDays,
           credentialExpired: quote.credentialExpired,
         }))
         .filter((option) => option.amount > 0)
@@ -149,7 +147,6 @@ export async function generateGroupQuotePlans(input: {
                 quoteId: option.quoteId,
                 supplierName: option.supplierName,
                 amount: option.amount,
-                leadDays: option.leadDays,
                 credentialExpired: option.credentialExpired,
               })),
             })),

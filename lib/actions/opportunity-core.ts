@@ -30,7 +30,7 @@ export type ActorRef = { id: number | null; name: string };
  * 按目标阶段收集门禁数据（5 表模型下能算的都在这里算）。
  * - PRICED：成本卡已签署；
  * - DOC_READY：报价文件已生成；
- * - SUBMITTED：自检是否通过由 document.ts 先行校验，这里按 0 缺项处理。
+ * - SUBMITTED：由 document.ts 校验当前阶段与报价文件后推进。
  */
 export async function buildGateContext(
   client: DbClient,
@@ -158,7 +158,7 @@ export async function applyTransition(
   return { ok: true, data: { stage: to } };
 }
 
-/** 读取成本卡里的签署时间（供门禁 / 自检复用）。 */
+/** 读取成本卡里的签署时间（供门禁复用）。 */
 export function readCostSignedAt(costJson: string | null | undefined): string | null {
   const cost = readCostJson(costJson);
   return cost?.signedAt ?? null;

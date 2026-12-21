@@ -130,7 +130,6 @@ export function toQuoteSummary(raw: unknown): QuoteSummary {
   const status = text(row.status, "RECEIVED");
   return {
     id: text(row.id ?? row.quoteId ?? row.quote_id, ""),
-    quoteNo: textOrNull(row.quoteNo ?? row.quote_no),
     supplierId: text(row.supplierId ?? row.supplier_id, ""),
     supplierName: text(row.supplierName ?? row.supplier_name, "未知供应商"),
     finalCost: num(row.finalCost ?? row.final_cost, 0),
@@ -142,8 +141,6 @@ export function toQuoteSummary(raw: unknown): QuoteSummary {
     freightCost: num(row.freightCost ?? row.freight_cost, 0),
     taxCost: num(row.taxCost ?? row.tax_cost, 0),
     otherCost: num(row.otherCost ?? row.other_cost, 0),
-    leadDays: numOrNull(row.leadDays ?? row.lead_days),
-    validUntil: textOrNull(row.validUntil ?? row.valid_until),
     status:
       status === "DRAFT" || status === "NORMALIZED" || status === "INVALID"
         ? status
@@ -261,9 +258,6 @@ export async function saveQuote(input: {
   otherCost: number;
   quotedTotal?: number | null;
   items?: QuoteItemInput[];
-  leadDays?: number | null;
-  validUntil?: string | null;
-  paymentTerms?: string | null;
 }): Promise<ActionResult<{ id: string }>> {
   const result = await actionUpsertQuote({
     opportunityId: input.opportunityId,
@@ -274,9 +268,6 @@ export async function saveQuote(input: {
     otherCost: input.otherCost,
     quotedTotal: input.quotedTotal ?? null,
     items: input.items,
-    leadDays: input.leadDays ?? null,
-    validUntil: input.validUntil ?? null,
-    paymentTerms: input.paymentTerms ?? null,
   });
   if (!result.ok) return result;
   return { ok: true, data: { id: result.data.quoteId } };

@@ -38,33 +38,33 @@ function firstParam(value: string | string[] | undefined): string {
 
 function Diff({ log }: { log: OperationLogItem }) {
   if (!log.beforeJson && !log.afterJson) {
-    return <span className="text-[12px] text-ink-faint">—</span>;
+    return <span className="text-[13px] text-ink-faint">—</span>;
   }
 
   return (
     <details className="group">
-      <summary className="cursor-pointer list-none text-[12px] text-brand hover:text-brand-dark">
+      <summary className="cursor-pointer list-none text-[13px] text-brand hover:text-brand-dark">
         查看变更
       </summary>
       {hasScalarFieldDiff(log) ? (
         <LogFieldDiff
           log={log}
-          className="mt-2 space-y-1 rounded-md bg-surface px-2 py-2 text-[11px] leading-5 text-ink-muted"
+          className="mt-2 space-y-1 rounded-md bg-surface px-2 py-2 text-[12px] leading-5 text-ink-muted"
         />
       ) : (
         <div className="mt-2 grid max-w-[460px] gap-2">
           {log.beforeJson ? (
             <div>
-              <div className="mb-1 text-[11px] text-ink-faint">改前</div>
-              <pre className="max-h-[160px] overflow-auto whitespace-pre-wrap rounded-md bg-surface p-2 text-[11px] leading-5 text-ink-muted">
+              <div className="mb-1 text-[12px] text-ink-faint">改前</div>
+              <pre className="max-h-[160px] overflow-auto whitespace-pre-wrap rounded-md bg-surface p-2 text-[12px] leading-5 text-ink-muted">
                 {JSON.stringify(log.beforeJson, null, 2)}
               </pre>
             </div>
           ) : null}
           {log.afterJson ? (
             <div>
-              <div className="mb-1 text-[11px] text-ink-faint">改后</div>
-              <pre className="max-h-[160px] overflow-auto whitespace-pre-wrap rounded-md bg-surface p-2 text-[11px] leading-5 text-ink-muted">
+              <div className="mb-1 text-[12px] text-ink-faint">改后</div>
+              <pre className="max-h-[160px] overflow-auto whitespace-pre-wrap rounded-md bg-surface p-2 text-[12px] leading-5 text-ink-muted">
                 {JSON.stringify(log.afterJson, null, 2)}
               </pre>
             </div>
@@ -113,7 +113,7 @@ export default async function LogsPage({
       header: "时间",
       width: "min-w-[140px]",
       render: (log) => (
-        <span className="whitespace-nowrap text-[12px] tabular-nums text-ink-muted">
+        <span className="whitespace-nowrap text-[13px] tabular-nums text-ink-muted">
           {formatDateTime(log.createdAt)}
         </span>
       ),
@@ -122,20 +122,20 @@ export default async function LogsPage({
       key: "user",
       header: "操作人",
       width: "min-w-[80px]",
-      render: (log) => <span className="text-[13px] text-ink">{log.userName}</span>,
+      render: (log) => <span className="text-[14px] text-ink">{log.userName}</span>,
     },
     {
       key: "action",
       header: "动作",
       width: "min-w-[110px]",
-      render: (log) => <span className="text-[13px] text-ink">{log.actionLabel}</span>,
+      render: (log) => <span className="text-[14px] text-ink">{log.actionLabel}</span>,
     },
     {
       key: "biz",
       header: "对象",
       width: "min-w-[110px]",
       render: (log) => (
-        <span className="text-[12px] text-ink-muted">
+        <span className="text-[13px] text-ink-muted">
           {BIZ_LABELS[log.bizType] ?? log.bizType}
           {log.bizId !== "0" ? (
             <span className="ml-1 tabular-nums text-ink-faint">#{log.bizId}</span>
@@ -147,7 +147,7 @@ export default async function LogsPage({
       key: "summary",
       header: "摘要",
       width: "min-w-[320px]",
-      render: (log) => <span className="text-[13px] leading-5 text-ink">{log.summary}</span>,
+      render: (log) => <span className="text-[14px] leading-5 text-ink">{log.summary}</span>,
     },
     {
       key: "diff",

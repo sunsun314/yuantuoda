@@ -6,7 +6,7 @@
  * 物料级报价：
  * - 默认从招标需求带出物料、规格、单位、数量；
  * - 支持手工逐行录入单价；
- * - 支持 Excel 导入（物料名称/规格/单位/数量/单价/税率/备注）；
+ * - 支持 Excel 导入/导出（物料名称/规格/单位/数量/单价或基准价+综合费/税率/备注）；
  * - 分项合计自动计算，报价总额默认等于分项合计，也允许人工修改。
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -17,13 +17,18 @@ import type { SupplierOption } from "@/components/quote-data";
 import { saveQuote } from "@/components/quote-data";
 import { createSupplier, getSupplier } from "@/components/supplier-data";
 import { SupplierFormDialog } from "@/components/supplier-form-dialog";
-import type { SupplierInput } from "@/components/supplier-types";
+import type { SupplierDetail, SupplierInput } from "@/components/supplier-types";
 import type {
   QuoteItemInput,
   QuoteSummary,
 } from "@/components/quote-types";
 import type { MaterialTable } from "@/lib/types";
-import { quoteColumnByRole, usesBaseAndFee } from "@/lib/quote-columns";
+import {
+  quoteColumnByRole,
+  quoteColumnRole,
+  usesBaseAndFee,
+  type QuoteColumnRole,
+} from "@/lib/quote-columns";
 
 interface QuoteRequirement {
   lineNo: number;
@@ -77,10 +82,6 @@ function nextKey(): string {
   return `item-${Date.now()}-${itemSeed}`;
 }
 
-function toDateInput(value: string | null | undefined): string {
-  if (!value) return "";
-  return value.slice(0, 10);
-}
 
 function toNumber(value: string): number {
   const parsed = Number(value);
@@ -193,11 +194,19 @@ const HEADER_PATTERNS: Array<{
     patterns: [/物料名称/, /材料名称/, /产品名称/, /服务名称/, /名称/, /品名/],
   },
   { field: "spec", patterns: [/规格型号/, /规格/, /型号/, /服务明细/] },
-  { field: "unit", patterns: [/^单位$/] },
+  { field: "unit", patterns: [/^单位$/, /计量单位/] },
   { field: "qty", patterns: [/数量/, /采购数量/] },
-  { field: "unitPrice", patterns: [/含税单价/, /单价/, /报价/] },
+  { field: "basePrice", patterns: [/基准价/, /信息价/, /网价/] },
+  { field: "comprehensiveFee", patterns: [/综合费/, /加工费/, /服务费/, /浮动价/] },
+  {
+    field: "unitPrice",
+    patterns: [/^(?!.*不含税).*含税.*单价/, /^(?!.*不含税).*到站.*单价/, /^(?!.*不含税).*单价/, /报价/],
+  },
   { field: "taxRate", patterns: [/税率/] },
-  { field: "amount", patterns: [/含税金额/, /金额/, /总价/, /合价/] },
+  {
+    field: "amount",
+    patterns: [/^(?!.*不含税).*含税.*(金额|合价|总价)/, /^(?!.*不含税).*(合价|金额|总价)/],
+  },
   { field: "remark", patterns: [/备注/, /说明/] },
   { field: "brand", patterns: [/品牌/] },
   { field: "deliveryDate", patterns: [/交货日期/, /到货时间/, /交付时间/, /交货期/] },
@@ -239,6 +248,8 @@ interface ImportedRow {
   unit: string;
   qty: string;
   unitPrice: string;
+  basePrice: string;
+  comprehensiveFee: string;
   taxRate: string;
   remark: string;
   brand: string;
@@ -271,6 +282,8 @@ function parseWorkbookRows(rows: unknown[][]): ImportedRow[] {
     const spec = String(get(row, "spec") ?? "").trim();
     const amount = parseNumberCell(get(row, "amount"));
     const qty = parseNumberCell(get(row, "qty"));
+    const basePrice = parseNumberCell(get(row, "basePrice"));
+    const comprehensiveFee = parseNumberCell(get(row, "comprehensiveFee"));
     let unitPrice = parseNumberCell(get(row, "unitPrice"));
     if (!unitPrice && amount > 0 && qty > 0) unitPrice = amount / qty;
     if (!name && !spec) continue;
@@ -282,6 +295,8 @@ function parseWorkbookRows(rows: unknown[][]): ImportedRow[] {
       unit: String(get(row, "unit") ?? "").trim(),
       qty: qty ? String(qty) : "",
       unitPrice: unitPrice ? String(round2(unitPrice)) : "",
+      basePrice: basePrice ? String(round2(basePrice)) : "",
+      comprehensiveFee: comprehensiveFee ? String(round2(comprehensiveFee)) : "",
       taxRate: taxRate === null ? "" : String(taxRate),
       remark: String(get(row, "remark") ?? "").trim(),
       brand: String(get(row, "brand") ?? "").trim(),
@@ -606,6 +621,8 @@ export function QuoteEntryDialog({
     initial?.supplierId ?? suppliers[0]?.id ?? "",
   );
   const [addedSuppliers, setAddedSuppliers] = useState<SupplierOption[]>([]);
+  const [supplierDetail, setSupplierDetail] = useState<SupplierDetail | null>(null);
+  const [supplierDetailLoading, setSupplierDetailLoading] = useState(false);
   const [supplierFormOpen, setSupplierFormOpen] = useState(false);
   const [supplierSaving, setSupplierSaving] = useState(false);
   const [supplierError, setSupplierError] = useState<string | null>(null);
@@ -613,6 +630,30 @@ export function QuoteEntryDialog({
     const seen = new Set(suppliers.map((item) => item.id));
     return [...suppliers, ...addedSuppliers.filter((item) => !seen.has(item.id))];
   }, [addedSuppliers, suppliers]);
+  useEffect(() => {
+    let alive = true;
+    if (!supplierId) {
+      setSupplierDetail(null);
+      setSupplierDetailLoading(false);
+      return;
+    }
+    setSupplierDetailLoading(true);
+    getSupplier({ id: supplierId })
+      .then((result) => {
+        if (!alive) return;
+        setSupplierDetail(result.ok ? result.data : null);
+      })
+      .catch(() => {
+        if (alive) setSupplierDetail(null);
+      })
+      .finally(() => {
+        if (alive) setSupplierDetailLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [supplierId, addedSuppliers]);
+
   const [items, setItems] = useState<EditableItem[]>(initialItems);
   const materialOptions = useMemo(() => {
     if (!materialTable || materialTable.rows.length === 0) return [];
@@ -666,13 +707,6 @@ export function QuoteEntryDialog({
   const [other, setOther] = useState(
     isDraft ? "" : initial ? String(initial.otherCost) : "",
   );
-  const [leadDays, setLeadDays] = useState(
-    initial?.leadDays === null || initial?.leadDays === undefined
-      ? ""
-      : String(initial.leadDays),
-  );
-  const [validUntil, setValidUntil] = useState(toDateInput(initial?.validUntil));
-  const [paymentTerms, setPaymentTerms] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -796,14 +830,43 @@ export function QuoteEntryDialog({
   };
 
   const applyImportedRows = (rows: ImportedRow[]) => {
-    const byName = new Map(
+    const byKey = new Map(
       requirements.map((item) => [
         `${item.name.trim()}||${item.spec.trim()}`.toLowerCase(),
         item,
       ]),
     );
+    const byNameOnly = new Map(
+      requirements.map((item) => [item.name.trim().toLowerCase(), item]),
+    );
+    const existingByKey = new Map(
+      items.map((item) => [
+        `${item.name.trim()}||${item.spec.trim()}`.toLowerCase(),
+        item,
+      ]),
+    );
+    const existingByName = new Map(
+      items.map((item) => [item.name.trim().toLowerCase(), item]),
+    );
     const next = rows.map((row, index) => {
-      const matched = byName.get(`${row.name.trim()}||${row.spec.trim()}`.toLowerCase());
+      const rowName = row.name.trim().toLowerCase();
+      const rowKey = `${rowName}||${row.spec.trim().toLowerCase()}`;
+      const matched =
+        byKey.get(`${row.name.trim()}||${row.spec.trim()}`.toLowerCase()) ??
+        byNameOnly.get(rowName);
+      const existing = existingByKey.get(rowKey) ?? existingByName.get(rowName);
+      const baseFeePrice = baseFeeMode
+        ? {
+            basePrice: row.basePrice,
+            // 只导入含税单价时，放入综合费，保证 基准价 + 综合费 = 导入单价
+            comprehensiveFee: row.comprehensiveFee || (row.basePrice ? "" : row.unitPrice),
+            unitPrice: "",
+          }
+        : {
+            basePrice: "",
+            comprehensiveFee: "",
+            unitPrice: row.unitPrice,
+          };
       return {
         key: nextKey(),
         lineNo: row.lineNo || String(matched?.lineNo ?? index + 1),
@@ -811,9 +874,7 @@ export function QuoteEntryDialog({
         spec: row.spec || matched?.spec || "",
         unit: row.unit || matched?.unit || "",
         qty: row.qty || (matched?.qty !== undefined ? String(matched.qty) : ""),
-        unitPrice: row.unitPrice,
-        basePrice: "",
-        comprehensiveFee: "",
+        ...baseFeePrice,
         taxRate: row.taxRate,
         remark: row.remark || matched?.remark || "",
         brand: /必填/.test(row.brand) ? "" : row.brand,
@@ -822,12 +883,295 @@ export function QuoteEntryDialog({
         deliveryDate: row.deliveryDate,
         deliveryRequired: false,
         deliveryHint: "",
+        // 分组报价导入时保留已有行对应的分组信息，避免保存后丢失物料组。
+        groupId: existing?.groupId,
+        groupName: existing?.groupName,
+        rowIndex: existing?.rowIndex ?? null,
       };
     });
     setItems(next);
     setManualTotal(false);
     setQuotedTotal("");
     show(`已导入 ${next.length} 行物料`);
+  };
+
+  const handleExport = async () => {
+    try {
+      const XLSX = await import("xlsx");
+
+      type ExportField =
+        | "lineNo"
+        | "name"
+        | "spec"
+        | "unit"
+        | "qty"
+        | "basePrice"
+        | "comprehensiveFee"
+        | "unitPrice"
+        | "unitPriceExclTax"
+        | "taxRate"
+        | "amount"
+        | "amountExclTax"
+        | "taxAmount"
+        | "deliveryDate"
+        | "location"
+        | "brand"
+        | "remark"
+        | "groupName";
+      const FIELD_PHASE: Record<ExportField, number> = {
+        lineNo: 10,
+        name: 20,
+        spec: 30,
+        unit: 40,
+        qty: 50,
+        basePrice: 60,
+        comprehensiveFee: 65,
+        unitPrice: 70,
+        unitPriceExclTax: 75,
+        taxRate: 80,
+        amount: 82,
+        amountExclTax: 83,
+        taxAmount: 84,
+        deliveryDate: 90,
+        location: 95,
+        brand: 100,
+        remark: 110,
+        groupName: 120,
+      };
+      const FIELD_LABEL: Record<ExportField, string> = {
+        lineNo: "序号",
+        name: "物料名称",
+        spec: "规格型号",
+        unit: "单位",
+        qty: "数量",
+        basePrice: "基准价",
+        comprehensiveFee: "综合费",
+        unitPrice: "含税单价",
+        unitPriceExclTax: "不含税单价",
+        taxRate: "税率",
+        amount: "含税金额",
+        amountExclTax: "不含税金额",
+        taxAmount: "税额",
+        deliveryDate: "交货日期（YYYY-MM-DD）",
+        location: "交货地点",
+        brand: "品牌",
+        remark: "备注",
+        groupName: "物料组",
+      };
+      const ROLE_FIELD: Record<QuoteColumnRole, ExportField | null> = {
+        lineNo: "lineNo",
+        name: "name",
+        spec: "spec",
+        unit: "unit",
+        qty: "qty",
+        basePrice: "basePrice",
+        comprehensiveFee: "comprehensiveFee",
+        unitPrice: "unitPrice",
+        unitPriceExclTax: "unitPriceExclTax",
+        taxRate: "taxRate",
+        amount: "amount",
+        amountExclTax: "amountExclTax",
+        taxAmount: "taxAmount",
+        delivery: "deliveryDate",
+        location: "location",
+        brand: "brand",
+        remark: "remark",
+        static: null,
+      };
+
+      // 每个标讯按实际报价表/物料表组织列；没有时退回标准列。
+      const caseLabels = (
+        quoteColumns.length > 0 ? quoteColumns : materialTable?.columns ?? []
+      )
+        .map((label) => String(label ?? "").trim())
+        .filter(Boolean);
+      const columns: Array<{
+        label: string;
+        field: ExportField | null;
+        phase: number;
+        order: number;
+      }> = [];
+      let order = 0;
+      for (const label of caseLabels) {
+        const normalized = normalizeHeader(label);
+        const groupField: ExportField | null =
+          /^(物料组|分组|分组名称)$/.test(normalized) ? "groupName" : null;
+        const role = quoteColumnRole(label);
+        const mapped: ExportField | null =
+          groupField ?? ROLE_FIELD[role] ?? (role === "static" ? (headerField(label) as ExportField | null) : null);
+        columns.push({
+          label,
+          field: mapped,
+          phase: mapped ? FIELD_PHASE[mapped] : 105,
+          order: order++,
+        });
+      }
+
+      const usedFields = new Set(
+        columns
+          .map((column) => column.field)
+          .filter((field): field is ExportField => Boolean(field)),
+      );
+      const ensureField = (field: ExportField, label = FIELD_LABEL[field]) => {
+        if (usedFields.has(field)) return;
+        usedFields.add(field);
+        columns.push({
+          label,
+          field,
+          phase: FIELD_PHASE[field],
+          order: order++,
+        });
+      };
+
+      // 补齐当前标讯实际需要填写/展示的核心列。
+      ensureField("lineNo");
+      ensureField("name");
+      ensureField("spec");
+      ensureField("unit");
+      ensureField("qty");
+      if (baseFeeMode) {
+        ensureField("basePrice");
+        ensureField("comprehensiveFee");
+      } else {
+        ensureField("unitPrice");
+      }
+      ensureField("taxRate");
+      if (showDelivery) ensureField("deliveryDate");
+      if (showBrand) ensureField("brand");
+      ensureField("remark");
+      if (items.some((item) => item.groupId)) ensureField("groupName");
+
+      columns.sort((a, b) => a.phase - b.phase || a.order - b.order);
+
+      const materialNameIndex = materialTable
+        ? materialColumnIndex(materialTable.columns, [
+            /物资名称/,
+            /物料名称/,
+            /标的名称/,
+            /材料名称/,
+            /名称/,
+            /品名/,
+          ])
+        : -1;
+      const materialSpecIndex = materialTable
+        ? materialColumnIndex(materialTable.columns, [/规格型号/, /规格/, /型号/])
+        : -1;
+      const findMaterialRow = (item: EditableItem): string[] | null => {
+        if (!materialTable || materialTable.rows.length === 0) return null;
+        if (materialNameIndex < 0) return null;
+        const name = item.name.trim();
+        const spec = item.spec.trim();
+        return (
+          materialTable.rows.find((row) => {
+            const rowName = String(row[materialNameIndex] ?? "").trim();
+            if (rowName !== name) return false;
+            if (materialSpecIndex < 0) return true;
+            return String(row[materialSpecIndex] ?? "").trim() === spec;
+          }) ??
+          materialTable.rows.find(
+            (row) => String(row[materialNameIndex] ?? "").trim() === name,
+          ) ??
+          null
+        );
+      };
+      const sourceValueFor = (item: EditableItem, label: string): string => {
+        if (!materialTable) return "";
+        const columnIndex = materialTable.columns.findIndex(
+          (column) => normalizeHeader(column) === normalizeHeader(label),
+        );
+        if (columnIndex < 0) return "";
+        const row = findMaterialRow(item);
+        return row ? String(row[columnIndex] ?? "").trim() : "";
+      };
+      const fieldValue = (item: EditableItem, field: ExportField | null, label: string): string => {
+        switch (field) {
+          case "lineNo":
+          case "name":
+          case "spec":
+          case "unit":
+          case "qty":
+          case "basePrice":
+          case "comprehensiveFee":
+          case "taxRate":
+          case "deliveryDate":
+            return String(item[field] ?? "");
+          case "unitPrice":
+            return baseFeeMode
+              ? effectiveUnitPrice(item) > 0
+                ? String(round2(effectiveUnitPrice(item)))
+                : ""
+              : item.unitPrice;
+          case "brand":
+            return item.brand || (item.brandRequired ? "必填" : "") || sourceValueFor(item, label);
+          case "remark":
+            return item.remark || sourceValueFor(item, label);
+          case "groupName":
+            return item.groupName ?? "";
+          case "unitPriceExclTax":
+          case "amount":
+          case "amountExclTax":
+          case "taxAmount":
+          case "location":
+            return "";
+          default:
+            return sourceValueFor(item, label);
+        }
+      };
+
+      const headers = columns.map((column) => column.label);
+      const rows = items.map((item, index) =>
+        columns.map((column) => {
+          if (column.field === "lineNo" && !item.lineNo) {
+            return String(index + 1);
+          }
+          return fieldValue(item, column.field, column.label);
+        }),
+      );
+      const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+      sheet["!cols"] = headers.map((header) => ({
+        wch: /规格型号|物料名称|标的名称|备注|技术标准|交货信息/.test(header)
+          ? 26
+          : /交货日期|交货期|物料组/.test(header)
+            ? 20
+            : 13,
+      }));
+      const groupNames = [
+        ...new Set(items.map((item) => item.groupName).filter(Boolean)),
+      ];
+      const notes: string[][] = [
+        ["填写说明"],
+        [`1. 本表按当前标讯实际报价表结构生成，共 ${headers.length} 列：${headers.join("、")}`],
+        ["2. 请在「报价单」工作表填写，不要修改表头名称、顺序或删除列。"],
+        [
+          baseFeeMode
+            ? "3. 当前标讯按「基准价 + 综合费」计算含税单价，请填写这两列。"
+            : "3. 请在「含税单价」列填写大于 0 的数字，未填写单价的物料不会保存。",
+        ],
+        ["4. 税率为百分比，例如 13% 或 13。"],
+        ["5. 日期格式为 YYYY-MM-DD，例如 2026-12-31。"],
+        ...(showBrand
+          ? [["6. 品牌列标注「必填」的物料，必须填写实际报价品牌。"]]
+          : []),
+        ...(groupNames.length > 0
+          ? [[`当前物料组：${groupNames.join("、")}`]]
+          : []),
+        ["含税金额等自动计算列可留空，系统会按单价和数量自动计算。"],
+        ["导入会替换当前产品明细，请在导入前确认表格内容。"],
+      ];
+      const noteSheet = XLSX.utils.aoa_to_sheet(notes);
+      noteSheet["!cols"] = [{ wch: 96 }];
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, sheet, "报价单");
+      XLSX.utils.book_append_sheet(workbook, noteSheet, "填写说明");
+      const safeId = String(opportunityId).replace(/[\\/:*?"<>|]+/g, "-") || "case";
+      XLSX.writeFile(
+        workbook,
+        `报价单填写模板-${safeId}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      );
+      show(`已按当前标讯导出 ${items.length} 行物料模板`);
+    } catch {
+      setError("Excel 导出失败，请稍后重试");
+    }
   };
 
   const handleImport = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -964,9 +1308,6 @@ export function QuoteEntryDialog({
             : totalValue
           : null,
         items: showItems ? pricedItems : undefined,
-        leadDays: leadDays.trim() === "" ? null : toNumber(leadDays),
-        validUntil: validUntil ? new Date(`${validUntil}T00:00:00`).toISOString() : null,
-        paymentTerms: paymentTerms.trim() || null,
       });
       if (!result.ok) {
         setError(result.error);
@@ -1013,8 +1354,8 @@ export function QuoteEntryDialog({
             </p>
           ) : null}
 
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            <div className="flex flex-col gap-1">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)]">
+            <div className="flex flex-col gap-2">
               <label className="flex flex-col gap-1">
                 <span className="text-[12px] text-ink-muted">供应商</span>
                 <select
@@ -1043,51 +1384,95 @@ export function QuoteEntryDialog({
               ) : null}
             </div>
 
-            <label className="flex flex-col gap-1">
-              <span className="text-[12px] text-ink-muted">报价单号</span>
-              <input
-                className="input bg-surface"
-                value={initial?.quoteNo ?? "保存后自动生成"}
-                readOnly
-              />
-            </label>
-
-            <label className="flex flex-col gap-1">
-              <span className="text-[12px] text-ink-muted">交期（天）</span>
-              <input
-                className="input"
-                inputMode="numeric"
-                value={leadDays}
-                onChange={(event) => setLeadDays(event.target.value)}
-                placeholder="例如 7"
-              />
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[12px] text-ink-muted">报价有效期</span>
-              <input
-                type="date"
-                className="input"
-                value={validUntil}
-                onChange={(event) => setValidUntil(event.target.value)}
-              />
-            </label>
+            <div className="rounded-md border border-line bg-surface/60 px-3.5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[12px] font-medium text-ink">供应商基础信息</div>
+                {supplier?.supplierCode ? (
+                  <span className="rounded bg-white px-2 py-0.5 text-[11px] tabular-nums text-ink-muted ring-1 ring-line">
+                    {supplier.supplierCode}
+                  </span>
+                ) : null}
+              </div>
+              {!supplierId ? (
+                <p className="mt-2 text-[12px] text-ink-faint">选择供应商后展示基础信息</p>
+              ) : supplierDetailLoading && !supplierDetail ? (
+                <p className="mt-2 text-[12px] text-ink-faint">正在加载供应商信息…</p>
+              ) : supplierDetail ? (
+                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-[12px] sm:grid-cols-3">
+                  <div className="col-span-2 min-w-0 sm:col-span-3">
+                    <dt className="text-ink-faint">供应商名称</dt>
+                    <dd className="mt-0.5 break-words text-[13px] font-medium text-ink">
+                      {supplierDetail.name}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-faint">联系人</dt>
+                    <dd className="mt-0.5 truncate text-ink">
+                      {supplierDetail.contactName || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-faint">联系电话</dt>
+                    <dd className="mt-0.5 truncate tabular-nums text-ink">
+                      {supplierDetail.contactPhone || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-faint">地区</dt>
+                    <dd className="mt-0.5 truncate text-ink">
+                      {supplierDetail.regionName ||
+                        [supplierDetail.province, supplierDetail.city]
+                          .filter(Boolean)
+                          .join(" / ") ||
+                        "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-faint">类型</dt>
+                    <dd className="mt-0.5 truncate text-ink">
+                      {{
+                        MANUFACTURER: "制造商",
+                        TRADER: "贸易商",
+                        AGENT: "代理",
+                        OTHER: "其他",
+                      }[supplierDetail.supplierType] ?? supplierDetail.supplierType}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-faint">评分</dt>
+                    <dd className="mt-0.5 tabular-nums text-ink">
+                      {supplierDetail.rating === null
+                        ? "—"
+                        : `${supplierDetail.rating.toFixed(1)} / 5`}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-faint">历史报价 / 成交</dt>
+                    <dd className="mt-0.5 tabular-nums text-ink">
+                      {supplierDetail.quoteCount} 次 / {supplierDetail.dealCount} 次
+                    </dd>
+                  </div>
+                  <div className="col-span-2 min-w-0 sm:col-span-3">
+                    <dt className="text-ink-faint">主营产品</dt>
+                    <dd className="mt-0.5 break-words text-ink">
+                      {supplierDetail.mainProducts ||
+                        supplierDetail.primaryCategory ||
+                        supplierDetail.categories.map((item) => item.name).join("、") ||
+                        "—"}
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <p className="mt-2 text-[12px] text-ink-faint">暂无供应商基础信息</p>
+              )}
+            </div>
           </div>
-
-          <label className="flex flex-col gap-1">
-            <span className="text-[12px] text-ink-muted">付款方式</span>
-            <input
-              className="input"
-              value={paymentTerms}
-              onChange={(event) => setPaymentTerms(event.target.value)}
-              placeholder="例如 验收后 30 日付款"
-            />
-          </label>
 
           {showItems ? (
             <section>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-[13px] font-semibold text-ink">物料明细</h3>
+                  <h3 className="text-[13px] font-semibold text-ink">产品明细</h3>
                   <span className="rounded-full bg-surface px-2 text-[11px] leading-5 text-ink-muted">
                     {items.length} 行
                   </span>
@@ -1111,7 +1496,7 @@ export function QuoteEntryDialog({
                       }}
                       disabled={saving}
                     >
-                      <option value="">从物料明细添加…</option>
+                      <option value="">从产品明细添加…</option>
                       {materialOptions.map((option) => (
                         <option key={option.key} value={option.key}>
                           {option.lineNo} · {option.name} · {option.spec}
@@ -1126,6 +1511,14 @@ export function QuoteEntryDialog({
                     className="hidden"
                     onChange={handleImport}
                   />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleExport()}
+                    disabled={saving}
+                  >
+                    导出 Excel
+                  </Button>
                   <Button
                     variant="secondary"
                     size="sm"

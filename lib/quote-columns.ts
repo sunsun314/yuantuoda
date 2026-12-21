@@ -34,7 +34,7 @@ function normalize(value: string): string {
 export function quoteColumnRole(label: string): QuoteColumnRole {
   const value = normalize(label);
   if (/物资序号|^序号$|^行号$/.test(value)) return "lineNo";
-  if (/物资名称|物料名称|产品名称|^名称$|品名/.test(value)) return "name";
+  if (/物资名称|物料名称|标的名称|材料名称|货物名称|设备名称|产品名称|^名称$|品名/.test(value)) return "name";
   if (/规格型号|^规格$|^型号$/.test(value)) return "spec";
   if (/计量单位|^单位$/.test(value)) return "unit";
   if (/需求数量|^数量$|采购数量/.test(value)) return "qty";

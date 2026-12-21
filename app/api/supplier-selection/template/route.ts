@@ -1,9 +1,13 @@
 import * as XLSX from "xlsx";
 
+import { getSessionUser } from "@/lib/auth-session";
+
 export const runtime = "nodejs";
 
 /** 下载供应商选择依据导入模板。 */
 export async function GET(): Promise<Response> {
+  const user = await getSessionUser();
+  if (!user) return Response.json({ ok: false, error: "请先登录" }, { status: 401 });
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
     ["类型", "市场", "所在地", "主营产品"],

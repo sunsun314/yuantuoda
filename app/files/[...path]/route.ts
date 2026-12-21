@@ -1,3 +1,4 @@
+import { getSessionUser } from "@/lib/auth-session";
 import { contentTypeFor, keyFromSegments, readStorageFile } from "@/lib/storage";
 
 export const runtime = "nodejs";
@@ -8,6 +9,8 @@ export async function GET(
   context: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
   try {
+    const user = await getSessionUser();
+    if (!user) return new Response("Unauthorized", { status: 401 });
     const { path: segments } = await context.params;
     const key = keyFromSegments(segments);
     if (!key) return new Response("Forbidden", { status: 403 });

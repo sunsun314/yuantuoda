@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import * as XLSX from "xlsx";
 
+import { getSessionUser } from "@/lib/auth-session";
 import { prisma } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -47,6 +48,8 @@ function errorResponse(message: string, status: number): Response {
 /** Excel 导入供应商选择依据：POST /api/supplier-selection/import */
 export async function POST(request: Request): Promise<Response> {
   try {
+    const user = await getSessionUser();
+    if (!user) return errorResponse("请先登录", 401);
     const formData = await request.formData();
     const file = formData.get("file");
 

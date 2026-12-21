@@ -92,7 +92,7 @@ export function StatusTag({
   return (
     <span
       className={cn(
-        "inline-flex h-6 items-center rounded-md px-2 text-[12px] font-medium leading-none",
+        "inline-flex h-7 items-center rounded-md px-2 text-[13px] font-medium leading-none",
         TONE_CLASS[entry.tone],
         className,
       )}

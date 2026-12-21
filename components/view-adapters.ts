@@ -103,7 +103,9 @@ function toParsedJson(parsed: ApiParsedNotice | null): ParsedJson {
     classificationReason: text(parsed.classificationReason, "AI 未给出分类理由"),
     confidence: number(parsed.confidence, 0),
     aiScreening:
-      parsed.aiScreening === "PASSED" || parsed.aiScreening === "FAILED"
+      parsed.aiScreening === "PASSED" ||
+      parsed.aiScreening === "FAILED" ||
+      parsed.aiScreening === "UNKNOWN"
         ? parsed.aiScreening
         : undefined,
     screeningReason: parsed.screeningReason,
@@ -154,6 +156,7 @@ export function toNoticeListItem(item: ApiNoticeListItem): ViewNoticeListItem {
     source: item.source,
     sourceLabel: item.sourceLabel,
     projectCode: item.projectCode ?? "",
+    tenderCode: item.tenderCode ?? null,
     title: item.title,
     purchaser: item.purchaser ?? "—",
     agency: item.agency ?? "—",
@@ -172,6 +175,7 @@ export function toNoticeListItem(item: ApiNoticeListItem): ViewNoticeListItem {
     confidence: item.confidence ?? null,
     aiScreening: item.aiScreening,
     hasFiles: item.hasFiles,
+    createdAt: item.createdAt ?? item.updatedAt,
   };
 }
 
@@ -201,6 +205,7 @@ export function toOpportunityDetail(
     id: item.id,
     externalId: item.externalId ?? item.projectCode ?? item.id,
     projectCode: item.projectCode ?? "",
+    tenderCode: item.tenderCode ?? null,
     title: item.title,
     purchaser: item.purchaser ?? "—",
     agency: item.agency ?? "—",

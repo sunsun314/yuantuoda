@@ -7,8 +7,8 @@ export const SKILL_TYPES = [
   {
     type: "NOTICE_CLASSIFY",
     slug: "notice-classify",
-    label: "招标内容识别划分Skill管理",
-    shortLabel: "招标识别",
+    label: "分类规则",
+    shortLabel: "分类",
     description:
       "解析招标文件，识别项目信息、采购内容与标的明细，并划分简单 / 复杂 / 未知；同时为 AI 筛选提供业务规则。",
     defaultDescription:
@@ -18,8 +18,8 @@ export const SKILL_TYPES = [
   {
     type: "NOTICE_SCREENING",
     slug: "notice-screening",
-    label: "标讯筛选规则Skill管理",
-    shortLabel: "标讯筛选",
+    label: "筛选规则",
+    shortLabel: "筛选",
     description:
       "按业务规则判断标讯是否通过 AI 筛选（通过 / 不通过），与招标识别分类分开维护。",
     defaultDescription:
@@ -29,10 +29,10 @@ export const SKILL_TYPES = [
   {
     type: "MATERIAL_GROUP",
     slug: "material-group",
-    label: "物料明细分组Skill管理",
-    shortLabel: "物料分组",
+    label: "产品明细分组规则",
+    shortLabel: "产品分组",
     description:
-      "立项前对附件物料明细做 AI 预分组：按品类/用途拆组，便于后续按组询价；可上传公司自定义分组规则。",
+      "立项前对附件产品明细做 AI 预分组：按品类/用途拆组，便于后续按组询价；可上传公司自定义分组规则。",
     defaultDescription:
       "系统内置提示词：按名称/规格体现的品类拆组；简单清单可整表一组，复杂清单拆多组，失败时回落规则聚类。",
     defaultVersion: "1.0.0",
@@ -40,8 +40,8 @@ export const SKILL_TYPES = [
   {
     type: "SUPPLIER_MATCH",
     slug: "supplier-match",
-    label: "供应商匹配选择Skill管理",
-    shortLabel: "供应商匹配",
+    label: "潜在供应商推荐",
+    shortLabel: "潜在供应商",
     description:
       "按品类、地区、资质、评分与历史合作筛选候选供应商，并标记缺失能力与资质风险。",
     defaultDescription:
@@ -49,10 +49,21 @@ export const SKILL_TYPES = [
     defaultVersion: "1.0.0",
   },
   {
+    type: "SUPPLIER_SOURCE_MATCH",
+    slug: "supplier-source-match",
+    label: "商品来源匹配规则",
+    shortLabel: "商品来源匹配",
+    description:
+      "在供应商匹配前，根据商品、项目地区和供应商选择依据匹配货品来源地；规则会追加到供应商匹配 AI 提示词。",
+    defaultDescription:
+      "系统内置规则：优先匹配同类商品的主营来源；附近有集散地优先集散地，否则优先产地或厂家。",
+    defaultVersion: "1.0.0",
+  },
+  {
     type: "INQUIRY_CHECKLIST",
     slug: "inquiry-checklist",
-    label: "询价沟通清单生成Skill管理",
-    shortLabel: "询价清单",
+    label: "产品规则",
+    shortLabel: "产品规则",
     description:
       "根据标讯解析结果和采购清单，生成询价前需要确认的细节与可直接复制的话术。",
     defaultDescription:
@@ -62,19 +73,19 @@ export const SKILL_TYPES = [
   {
     type: "QUOTE_ADVICE",
     slug: "quote-advice",
-    label: "报价推荐Skill管理",
-    shortLabel: "报价推荐",
+    label: "供应商推荐规则",
+    shortLabel: "供应商推荐",
     description:
       "对有效报价做综合比较，给出推荐报价、核心取舍和需要确认的风险。",
     defaultDescription:
-      "系统内置提示词：规则评分先排序，再结合价格、交期、评分、资质与报价有效期给出建议。",
+      "系统内置提示词：规则评分先排序，再结合价格、供应商评分与资质给出建议。",
     defaultVersion: "1.0.0",
   },
   {
     type: "MARGIN_ADVICE",
     slug: "margin-advice",
-    label: "目标毛利率推荐Skill管理",
-    shortLabel: "毛利率推荐",
+    label: "利润点建议规则",
+    shortLabel: "利润点建议",
     description:
       "按招标方、付款周期、商品类型、地点和已选供应商，结合毛利率规则推荐目标毛利率并说明理由。",
     defaultDescription:
@@ -82,16 +93,6 @@ export const SKILL_TYPES = [
     defaultVersion: "1.0.0",
     defaultRules:
       "目标毛利率推荐规则（当前为默认规则，尚无细分业务条款）：\n1. 基准目标毛利率为 12%。\n2. 必须结合本次招标的招标方、付款周期、商品类型、项目地点和已选供应商写出推荐理由。\n3. 上述信息有缺失时仍取 12%，并在理由中标明缺失项，不得编造付款周期、地点、商品或供应商。\n4. 在未配置更细的账期、品类、地区或客户加成规则前，不要因为主观判断偏离 12%。\n5. 若后续启用的规则给出明确比例、区间或加减点，以该规则为准，结果仍须落在 0%–90%。",
-  },
-  {
-    type: "DOCUMENT_GENERATE",
-    slug: "document-generate",
-    label: "报价文件生成Skill管理",
-    shortLabel: "文件生成",
-    description: "管理报价文件的生成规则、版本和启用状态。",
-    defaultDescription:
-      "系统内置规则：优先按招标文件解析出的章节、表格和固定模板文字生成报价文件，再填充公司、报价和资质数据。",
-    defaultVersion: "1.0.0",
   },
 ] as const;
 

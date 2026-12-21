@@ -257,7 +257,7 @@ fi
 if [ "$RESTART" = "yes" ]; then
   log "重启服务：$SERVICE"
   systemctl restart "$SERVICE"
-  if systemctl list-unit-files 2>/dev/null | grep -q "^${SERVICE}-ai-worker\.service"; then
+  if systemctl cat "${SERVICE}-ai-worker.service" >/dev/null 2>&1; then
     log "重启服务：${SERVICE}-ai-worker"
     systemctl restart "${SERVICE}-ai-worker"
   fi

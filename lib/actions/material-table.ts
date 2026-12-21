@@ -11,7 +11,7 @@
 import { prisma } from "../db";
 import { pickId } from "../convert";
 import { stringifyJson } from "../json";
-import { readFiles } from "../mappers";
+import { normalizeRequirements, readFiles, readParsed } from "../mappers";
 import type {
   ActionResult,
   IdInput,
@@ -24,6 +24,11 @@ import {
   readMaterialTable,
 } from "../material-table";
 import {
+  crawlerMaterialTable,
+  isCrawlerMaterialSource,
+  mergeDaqihuiMaterialTables,
+} from "../crawler-material";
+import {
   normalizeMaterialGroups,
   ruleGroupMaterialTable,
   summarizeMaterialGroups,
@@ -34,6 +39,19 @@ import { reconcileMaterialExtraction } from "../extract/reconcile";
 import { groupMaterialTable } from "../extract/group-material";
 import { looksGarbledFileName } from "../material-source";
 import { resolveActor, writeLog } from "./log";
+
+function sameTableRows(a: MaterialTable, b: MaterialTable): boolean {
+  if (a.rows.length !== b.rows.length || a.rows.length === 0) return false;
+  return a.rows.every((row, rowIndex) => {
+    const other = b.rows[rowIndex] ?? [];
+    if (row.length !== other.length) return false;
+    return row.every((cell, cellIndex) => {
+      const left = String(cell ?? "").replace(/\s+/g, "").trim();
+      const right = String(other[cellIndex] ?? "").replace(/\s+/g, "").trim();
+      return left === right;
+    });
+  });
+}
 
 async function ensureTableGroups(table: MaterialTable): Promise<MaterialTable> {
   if (table.groups && table.groups.length > 0) return table;
@@ -67,7 +85,10 @@ export async function ensureOpportunityMaterialTable(input: {
       where: { id: opportunityId },
       select: {
         id: true,
+        source: true,
         files: true,
+        rawText: true,
+        parsedJson: true,
         materialTableJson: true,
         materialExtractionJson: true,
       },
@@ -75,6 +96,26 @@ export async function ensureOpportunityMaterialTable(input: {
     if (!opportunity) {
       return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
     }
+
+    const parsed = readParsed(opportunity.parsedJson);
+    const webFallbackTable = crawlerMaterialTable({
+      source: opportunity.source,
+      parsedRequirements: parsed?.requirements ?? [],
+      rawText: opportunity.rawText,
+    });
+    const webFallbackFile =
+      webFallbackTable && isCrawlerMaterialSource(opportunity.source)
+        ? {
+            name: webFallbackTable.sourceFile,
+            type: "html",
+            pages: 1,
+            tables: 1,
+            textLength: (opportunity.rawText ?? "").length,
+            textPreview: (opportunity.rawText ?? "").slice(0, 4000),
+            warnings: [] as string[],
+            error: null as string | null,
+          }
+        : null;
 
     const cached = readMaterialTable(opportunity.materialTableJson);
     const cachedExtraction = readMaterialExtraction(
@@ -87,9 +128,23 @@ export async function ensureOpportunityMaterialTable(input: {
           looksGarbledFileName(table.sourceFile),
         ),
       );
+    const cachedMissingWebFallback =
+      Boolean(webFallbackTable) &&
+      !cachedExtraction?.tables.some(
+        (table) => table.id === webFallbackTable?.id,
+      );
+    const cachedNeedsDaqihuiMerge =
+      opportunity.source === "daqihui" &&
+      (cachedExtraction?.tables.length ?? 0) > 1;
 
-    // ZIP 内 GBK 文件名曾被误读成乱码：丢弃缓存并重解析以修复来源展示
-    if (cached && !hasGarbledSource) {
+    // ZIP 内 GBK 文件名曾被误读成乱码、旧缓存缺少网页明细兜底表，
+    // 或大企汇旧缓存存在多张产品表时：重解析一次
+    if (
+      cached &&
+      !hasGarbledSource &&
+      !cachedMissingWebFallback &&
+      !cachedNeedsDaqihuiMerge
+    ) {
       const grouped = await ensureTableGroups(cached);
       const extraction = cachedExtraction;
       const extractionTable = extraction?.tables.find(
@@ -117,7 +172,42 @@ export async function ensureOpportunityMaterialTable(input: {
     }
 
     const result = await extractMaterialBundle(readFiles(opportunity.files));
-    const extraction = await reconcileMaterialExtraction(result.extraction);
+    let extraction = await reconcileMaterialExtraction(result.extraction);
+    if (
+      webFallbackTable &&
+      !extraction.tables.some(
+        (table) =>
+          table.id === webFallbackTable.id ||
+          sameTableRows(table, webFallbackTable),
+      )
+    ) {
+      extraction = {
+        ...extraction,
+        sourceType:
+          extraction.tables.length > 0 ? "mixed" : extraction.sourceType,
+        files: webFallbackFile
+          ? [...extraction.files, webFallbackFile]
+          : extraction.files,
+        tables: [...extraction.tables, webFallbackTable],
+        warnings: extraction.warnings.filter(
+          (warning) => warning !== "没有识别到可用的物料/报价表",
+        ),
+      };
+    }
+    // 大企汇：多文件/网页明细合并去重为一个版本，附件优先，按名称+规格去重
+    if (opportunity.source === "daqihui") {
+      const merged = mergeDaqihuiMaterialTables(
+        extraction.tables,
+        webFallbackTable?.id ?? null,
+      );
+      if (merged) {
+        extraction = {
+          ...extraction,
+          tables: [merged],
+          selectedTableId: merged.id,
+        };
+      }
+    }
     // 表格选择以代码评分为主，避免 AI 误选成“需求表”。
     const selectedBase =
       [...extraction.tables].sort((a, b) => b.score - a.score)[0] ?? null;
@@ -395,5 +485,168 @@ export async function regenerateMaterialGroups(input: {
   } catch (error) {
     console.error("[regenerateMaterialGroups] 失败", error);
     return { ok: false, error: "重新分组失败，请稍后重试" };
+  }
+}
+
+const DEFAULT_MANUAL_COLUMNS = ["序号", "物料名称", "规格型号", "单位", "数量", "备注"];
+const MAX_MANUAL_ROWS = 500;
+const MAX_MANUAL_COLUMNS = 30;
+
+/**
+ * 手动维护产品明细表（极端情况下附件完全解析失败，或解析结果需要增删改）。
+ * 同时保存行数据和分组，首次保存会创建手工物料表并设为当前物料表。
+ */
+export async function saveManualMaterialTable(input: {
+  opportunityId: IdInput;
+  tableId?: string | null;
+  columns?: string[];
+  rows: string[][];
+  groups?: MaterialGroup[];
+  actorId?: IdInput;
+}): Promise<ActionResult<{ table: MaterialTable }>> {
+  const opportunityId = pickId(input, "opportunityId");
+  if (opportunityId === null) {
+    return { ok: false, code: "INVALID_ID", error: "商机 ID 不合法" };
+  }
+
+  try {
+    const actor = await resolveActor(input.actorId);
+    const opportunity = await prisma.opportunity.findUnique({
+      where: { id: opportunityId },
+      select: {
+        id: true,
+        title: true,
+        materialTableJson: true,
+        materialExtractionJson: true,
+      },
+    });
+    if (!opportunity) {
+      return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
+    }
+
+    const extraction = readMaterialExtraction(opportunity.materialExtractionJson);
+    const selected = readMaterialTable(opportunity.materialTableJson);
+    const targetId = typeof input.tableId === "string" ? input.tableId.trim() : "";
+    const target = targetId
+      ? extraction?.tables.find((table) => table.id === targetId) ??
+        (selected?.id === targetId ? selected : null)
+      : selected;
+    const baseColumns = Array.isArray(input.columns)
+      ? input.columns
+          .map((column) => String(column ?? "").trim())
+          .filter(Boolean)
+          .slice(0, MAX_MANUAL_COLUMNS)
+      : [];
+    const columns =
+      baseColumns.length > 0
+        ? baseColumns
+        : target?.columns?.length
+          ? [...target.columns]
+          : [...DEFAULT_MANUAL_COLUMNS];
+
+    const rawRows = Array.isArray(input.rows) ? input.rows.slice(0, MAX_MANUAL_ROWS) : [];
+    const rows = rawRows.map((row) => {
+      const cells = Array.isArray(row) ? row : [];
+      return Array.from({ length: columns.length }, (_, index) =>
+        String(cells[index] ?? "").trim().slice(0, 2000),
+      );
+    });
+    if (rows.length === 0) {
+      return { ok: false, code: "INVALID_INPUT", error: "请至少录入一行产品明细" };
+    }
+    const hasContent = rows.some((row) =>
+      row.some((cell, index) => {
+        if (!cell) return false;
+        // 只有序号没有其它内容的空行不算有效内容
+        return !(index === 0 && /^[\d.]+$/.test(cell));
+      }),
+    );
+    if (!hasContent) {
+      return { ok: false, code: "INVALID_INPUT", error: "请至少填写一项物料名称或规格" };
+    }
+
+    const groups = normalizeMaterialGroups(
+      input.groups !== undefined ? input.groups : target?.groups ?? [],
+      rows.length,
+    );
+    const savedAt = new Date().toISOString();
+    const nextId =
+      target?.id ??
+      (selected?.id && targetId === selected.id ? selected.id : null) ??
+      `manual:${opportunityId}#0`;
+    const nextTable: MaterialTable = {
+      id: nextId,
+      columns,
+      rows,
+      summaryRow: target?.summaryRow ?? null,
+      sourceFile: target?.sourceFile ?? "手工录入",
+      tableIndex: target?.tableIndex ?? extraction?.tables.length ?? 0,
+      page: target?.page ?? null,
+      score: target?.score ?? 0,
+      extractedAt: target?.extractedAt ?? savedAt,
+      groups,
+      groupsSource: groups.length > 0 ? "USER" : target?.groupsSource ?? null,
+      groupsSavedAt: savedAt,
+      groupsModel: target?.groupsModel ?? null,
+    };
+
+    const baseExtraction: MaterialExtraction = extraction ?? {
+      sourceType: "mixed",
+      files: [],
+      tables: [],
+      selectedTableId: null,
+      warnings: [],
+      extractedAt: savedAt,
+      reconciledAt: null,
+      reconcileModel: null,
+      reconcileConfidence: null,
+      conflicts: [],
+    };
+    const nextExtraction: MaterialExtraction = {
+      ...baseExtraction,
+      tables: baseExtraction.tables.some((table) => table.id === nextTable.id)
+        ? baseExtraction.tables.map((table) =>
+            table.id === nextTable.id ? nextTable : table,
+          )
+        : [...baseExtraction.tables, nextTable],
+      selectedTableId: nextTable.id,
+    };
+
+    await prisma.$transaction(async (tx) => {
+      await tx.opportunity.update({
+        where: { id: opportunity.id },
+        data: {
+          materialTableJson: stringifyJson(nextTable),
+          materialExtractionJson: stringifyJson(nextExtraction),
+          materialTableAt: new Date(),
+        },
+      });
+      await writeLog(
+        {
+          userId: actor.id,
+          userName: actor.name,
+          action: "material.table_manual_save",
+          bizType: "OPPORTUNITY",
+          bizId: opportunity.id,
+          summary: `手工维护产品明细：${rows.length} 行，${groups.length} 组（${summarizeMaterialGroups(groups)}）· ${opportunity.title}`,
+          before: {
+            tableId: target?.id ?? null,
+            rows: target?.rows.length ?? 0,
+            groups: target?.groups ?? [],
+          },
+          after: {
+            tableId: nextTable.id,
+            rows: nextTable.rows.length,
+            groups: nextTable.groups ?? [],
+          },
+        },
+        tx,
+      );
+    });
+
+    return { ok: true, data: { table: nextTable } };
+  } catch (error) {
+    console.error("[saveManualMaterialTable] 保存失败", error);
+    return { ok: false, error: "产品明细保存失败，请稍后重试" };
   }
 }

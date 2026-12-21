@@ -1,6 +1,7 @@
 "use server";
 
 import { prisma } from "../db";
+import { effectiveTenderCode } from "../tender-title";
 import { daysLeft, decimalToNumber, idToString, pickId } from "../convert";
 import { isEffectiveQuote, isTerminal, stageLabel } from "../flow";
 import { categoryName, regionName } from "../dictionaries";
@@ -17,6 +18,7 @@ import {
   readNoticeStatus,
   readParsed,
   readQuoteItems,
+  withDeadlineFallback,
 } from "../mappers";
 import type {
   ActionResult,
@@ -74,7 +76,7 @@ export async function getOpportunity(
       return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
     }
 
-    const parsed = readParsed(row.parsedJson);
+    const parsed = withDeadlineFallback(readParsed(row.parsedJson), row.bidDeadline);
     const noticeStatus = readNoticeStatus(row.parsedJson);
     const validQuoteCount = row.quotes.filter((quote) =>
       isEffectiveQuote(quote.status),
@@ -102,18 +104,15 @@ export async function getOpportunity(
     const selectedQuote: SelectedQuoteBrief | null = groupedCost
       ? {
           id: groupedCost.quoteId,
-          quoteNo: selectedRow?.quoteNo ?? null,
           supplierId: groupedCost.supplierId,
           supplierName: groupedCost.supplierName,
           finalCost: groupedCost.landedCost,
           quotedTotal: groupedCost.goodsCost,
-          leadDays: selectedRow?.leadDays ?? null,
           items: stitchSelectedItems(inquiryGroups, groupSelections, selectionQuotes),
         }
       : selectedRow
         ? {
             id: selectedRow.id.toString(),
-            quoteNo: selectedRow.quoteNo,
             supplierId: selectedRow.supplierId.toString(),
             supplierName: selectedRow.supplier.name,
             finalCost: decimalToNumber(selectedRow.finalCost) ?? 0,
@@ -121,7 +120,6 @@ export async function getOpportunity(
               decimalToNumber(selectedRow.quotedTotal) ??
               decimalToNumber(selectedRow.finalCost) ??
               0,
-            leadDays: selectedRow.leadDays,
             items: readQuoteItems(selectedRow.items),
           }
         : null;
@@ -136,6 +134,7 @@ export async function getOpportunity(
       id: row.id.toString(),
       title: row.title,
       projectCode: row.projectCode,
+      tenderCode: effectiveTenderCode(row),
       caseNo,
       externalId: row.externalId,
       source: row.source,

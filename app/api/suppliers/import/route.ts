@@ -1,6 +1,7 @@
 import * as XLSX from "xlsx";
 
 import { resolveActor, writeLog } from "@/lib/actions/log";
+import { getSessionUser } from "@/lib/auth-session";
 import { CATEGORY_OPTIONS, REGION_OPTIONS } from "@/lib/dictionaries";
 import { prisma } from "@/lib/db";
 import { stringifyJson } from "@/lib/json";
@@ -87,6 +88,8 @@ function errorResponse(message: string, status: number): Response {
 /** Excel 批量导入供应商：POST /api/suppliers/import（file, actorId） */
 export async function POST(request: Request): Promise<Response> {
   try {
+    const user = await getSessionUser();
+    if (!user) return errorResponse("请先登录", 401);
     const formData = await request.formData();
     const file = formData.get("file");
     const actorId = formData.get("actorId");

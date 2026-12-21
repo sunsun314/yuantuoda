@@ -4,6 +4,7 @@
  * 招标公告正文通常只有栏目和倒计时，真正的保证金、CA 要求往往写在附件里。
  * 这里从“已经提取出的招标文件文本”中做确定性识别，作为 AI 筛选的输入和兜底。
  */
+import { noticeSourceName } from "./dictionaries";
 import type { ParsedFields } from "./types";
 
 export interface ScreeningSignals {
@@ -20,12 +21,6 @@ export interface ScreeningRuleDecision {
   status: "PASSED" | "FAILED";
   reason: string;
 }
-
-const SOURCE_LABELS: Record<string, string> = {
-  daqihui: "大企汇",
-  crecgec: "中铁鲁班网",
-  crccep: "中建云采",
-};
 
 const NON_DEPOSIT_CONTEXT =
   /标的额|预算|合同额|合同价|注册资金|注册资本|最高限价|控制价|报价|总价|概算|投资额/;
@@ -239,7 +234,7 @@ export function screeningRuleDecision(
   source: string,
   signals: ScreeningSignals,
 ): ScreeningRuleDecision | null {
-  const label = SOURCE_LABELS[source] ?? source;
+  const label = noticeSourceName(source);
   const depositPositive =
     (signals.depositAmount ?? 0) > 0 || signals.depositRequired === true;
   const amountText =
@@ -263,11 +258,11 @@ export function screeningRuleDecision(
     if (depositPositive) {
       return {
         status: "FAILED",
-        reason: `中建云采：有保证金${amountText}`,
+        reason: `${label}：有保证金${amountText}`,
       };
     }
     if (signals.caRequired === true) {
-      return { status: "FAILED", reason: "中建云采：有 CA 要求" };
+      return { status: "FAILED", reason: `${label}：有 CA 要求` };
     }
   }
 
@@ -275,5 +270,5 @@ export function screeningRuleDecision(
 }
 
 export function sourceLabel(source: string): string {
-  return SOURCE_LABELS[source] ?? source;
+  return noticeSourceName(source);
 }

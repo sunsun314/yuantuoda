@@ -56,8 +56,9 @@ const AI_CANDIDATE_LIMIT = 30;
 /** AI 推荐超时，比询价/报价略长，候选更多。 */
 const AI_TIMEOUT_MS = 45_000;
 
-/** 第二阶段加载的 Skill 类型；第一阶段来源选择不使用 Skill。 */
+/** 供应商匹配 AI 调用使用的 Skill：规则1（供应商匹配）+ 规则2（商品来源匹配）。 */
 const SUPPLIER_MATCH_SKILL = "SUPPLIER_MATCH" as const;
+const SUPPLIER_SOURCE_MATCH_SKILL = "SUPPLIER_SOURCE_MATCH" as const;
 
 /** 手机号 / 座机脱敏：保留前 3 位与后 4 位，中间用 ****。 */
 function maskPhone(raw: string | null | undefined): string | null {
@@ -338,7 +339,7 @@ function isPlaceholderGroupName(name: string): boolean {
   return /^第\s*\d+\s*组$/.test(name.trim());
 }
 
-/** 只使用物料明细里已保存的分组，不再把需求行或总推荐拆成组。 */
+/** 只使用产品明细里已保存的分组，不再把需求行或总推荐拆成组。 */
 function groupsFromMaterialTable(
   materialTableJson: string | null,
 ): SupplierRecommendGroup[] {
@@ -457,7 +458,7 @@ async function prepareRecommendContext(opportunityId: number): Promise<
 
   const recommendGroups = groupsFromMaterialTable(opportunity.materialTableJson);
   if (recommendGroups.length === 0) {
-    return { ok: false, code: "NO_GROUPS", error: "请先在物料明细中保存分组" };
+    return { ok: false, code: "NO_GROUPS", error: "请先在产品明细中保存分组" };
   }
 
   const suppliers = await prisma.supplier.findMany({
@@ -537,9 +538,13 @@ export async function recommendSuppliersWithAi(
 
     if (config) {
       try {
-        const systemPrompt = await systemPromptWithSkillRules(
+        const matchPrompt = await systemPromptWithSkillRules(
           SUPPLIER_RECOMMEND_SYSTEM_PROMPT,
           SUPPLIER_MATCH_SKILL,
+        );
+        const systemPrompt = await systemPromptWithSkillRules(
+          matchPrompt,
+          SUPPLIER_SOURCE_MATCH_SKILL,
         );
         const result = await chatJson({
           config,
@@ -627,7 +632,7 @@ export interface GroupSupplierBoard {
 
 /**
  * 按当前物料分组组织推荐名单。
- * 分组以物料明细里已保存的组为准；每组返回多家供应商，第一家为当前推荐。
+ * 分组以产品明细里已保存的组为准；每组返回多家供应商，第一家为当前推荐。
  */
 export async function getGroupSupplierBoard(input: {
   opportunityId: IdInput;

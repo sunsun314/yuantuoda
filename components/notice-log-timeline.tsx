@@ -9,9 +9,14 @@ import type { OperationLogItem } from "@/components/app-types";
 import { toLogItem } from "@/components/view-adapters";
 import { listLogs } from "@/lib/actions/log";
 
-function statusValue(value: unknown): string {
+function screeningValue(value: unknown): string {
   if (value === "PASSED") return "通过";
   if (value === "FAILED") return "未通过";
+  if (value === "UNKNOWN") return "未识别";
+  return "未识别";
+}
+
+function classificationValue(value: unknown): string {
   if (value === "SIMPLE") return "简单";
   if (value === "COMPLEX") return "复杂";
   if (value === "UNKNOWN") return "未知";
@@ -24,12 +29,12 @@ function AiStatusDiff({ log }: { log: OperationLogItem }) {
   return (
     <div className="mt-2 grid gap-1 rounded-md bg-surface px-3 py-2 text-[11px] leading-5 text-ink-muted">
       <div>
-        AI筛选：{statusValue(before.aiScreening)} →{" "}
-        {statusValue(after.aiScreening)}
+        AI筛选：{screeningValue(before.aiScreening)} →{" "}
+        {screeningValue(after.aiScreening)}
       </div>
       <div>
-        AI分类：{statusValue(before.classification)} →{" "}
-        {statusValue(after.classification)}
+        AI分类：{classificationValue(before.classification)} →{" "}
+        {classificationValue(after.classification)}
       </div>
     </div>
   );

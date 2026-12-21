@@ -32,7 +32,7 @@ function CompanyImageThumb({
 }) {
   return (
     <div className="min-w-0">
-      <div className="text-[10px] leading-4 text-ink-faint">{label}</div>
+      <div className="text-[11px] leading-4 text-ink-faint">{label}</div>
       {url ? (
         <a href={url} target="_blank" rel="noreferrer" title={`查看${label}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -43,7 +43,7 @@ function CompanyImageThumb({
           />
         </a>
       ) : (
-        <div className="mt-1 flex h-12 items-center justify-center rounded border border-dashed border-line text-[10px] text-ink-faint">
+        <div className="mt-1 flex h-12 items-center justify-center rounded border border-dashed border-line text-[11px] text-ink-faint">
           未上传
         </div>
       )}
@@ -246,7 +246,7 @@ export default function CompanyQualificationsPage() {
       </FilterBar>
 
       {error ? (
-        <div className="card mb-4 px-4 py-3 text-[13px] text-status-danger">{error}</div>
+        <div className="card mb-4 px-4 py-3 text-[14px] text-status-danger">{error}</div>
       ) : null}
 
       {loading ? (
@@ -285,7 +285,7 @@ export default function CompanyQualificationsPage() {
                     className="h-16 w-16 shrink-0 rounded-md border border-line bg-white object-contain"
                   />
                 ) : (
-                  <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md border border-dashed border-line text-[11px] text-ink-faint">
+                  <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md border border-dashed border-line text-[12px] text-ink-faint">
                     无公章
                   </span>
                 )}
@@ -298,21 +298,21 @@ export default function CompanyQualificationsPage() {
                       >
                         {company.name}
                       </div>
-                      <div className="mt-0.5 truncate text-[12px] text-ink-muted">
+                      <div className="mt-0.5 truncate text-[13px] text-ink-muted">
                         {company.shortName ?? "—"}
                       </div>
                     </div>
                     {company.status === "INACTIVE" ? (
-                      <span className="shrink-0 rounded bg-line px-1.5 py-0.5 text-[10px] text-ink-muted">
+                      <span className="shrink-0 rounded bg-line px-1.5 py-0.5 text-[11px] text-ink-muted">
                         停用
                       </span>
                     ) : (
-                      <span className="shrink-0 rounded bg-status-ok/10 px-1.5 py-0.5 text-[10px] text-status-ok">
+                      <span className="shrink-0 rounded bg-status-ok/10 px-1.5 py-0.5 text-[11px] text-status-ok">
                         启用
                       </span>
                     )}
                   </div>
-                  <dl className="mt-2 space-y-1 text-[12px] leading-5">
+                  <dl className="mt-2 space-y-1 text-[13px] leading-5">
                     <div className="flex gap-1.5">
                       <dt className="shrink-0 text-ink-faint">信用代码</dt>
                       <dd className="truncate text-ink-muted">{company.creditCode ?? "—"}</dd>
@@ -346,13 +346,13 @@ export default function CompanyQualificationsPage() {
               </div>
 
               <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5">
-                <span className="truncate text-[11px] text-ink-faint" title={company.legalPerson ?? ""}>
+                <span className="truncate text-[12px] text-ink-faint" title={company.legalPerson ?? ""}>
                   法定代表人 {company.legalPerson ?? "—"}
                 </span>
                 <div className="flex shrink-0 items-center gap-3">
                   <button
                     type="button"
-                    className="text-[12px] text-brand hover:text-brand-dark"
+                    className="text-[13px] text-brand hover:text-brand-dark"
                     onClick={() => {
                       setFormError(null);
                       setDialog({ mode: "edit", item: company });
@@ -362,7 +362,7 @@ export default function CompanyQualificationsPage() {
                   </button>
                   <button
                     type="button"
-                    className="text-[12px] text-status-danger hover:underline"
+                    className="text-[13px] text-status-danger hover:underline"
                     onClick={() => handleDelete(company)}
                   >
                     删除
@@ -375,7 +375,7 @@ export default function CompanyQualificationsPage() {
       )}
 
       {total > PAGE_SIZE ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-3 text-[13px] text-ink-muted">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-3 text-[14px] text-ink-muted">
           <span>
             共 <span className="tabular-nums text-ink">{total}</span> 家 · 每页 {PAGE_SIZE} 家 · 第{" "}
             <span className="tabular-nums text-ink">{page}</span> / {totalPages} 页

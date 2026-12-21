@@ -207,11 +207,12 @@ export function parseSkillZip(
 
 /** 数据库行 → 前端 DTO。 */
 export function skillPackageToSummary(row: SkillPackage): SkillPackageSummary {
+  const meta = skillTypeMeta(row.type as SkillType);
   return {
     id: row.id.toString(),
     type: row.type as SkillType,
-    typeLabel: skillTypeMeta(row.type as SkillType).label,
-    name: row.name,
+    typeLabel: meta.label,
+    name: row.isBuiltin ? `系统内置 · ${meta.shortLabel}` : row.name,
     version: row.version,
     description: row.description,
     fileName: row.fileName,

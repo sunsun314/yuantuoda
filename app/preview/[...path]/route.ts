@@ -13,6 +13,7 @@ import mammoth from "mammoth";
 import WordExtractor from "word-extractor";
 import * as XLSX from "xlsx";
 
+import { getSessionUser } from "@/lib/auth-session";
 import {
   contentTypeFor,
   keyFromSegments,
@@ -76,6 +77,8 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ path: string[] }> },
 ): Promise<Response> {
+  const user = await getSessionUser();
+  if (!user) return new Response("Unauthorized", { status: 401 });
   const { path: segments } = await context.params;
   const key = keyFromSegments(segments);
   if (!key) return new Response("Forbidden", { status: 403 });
@@ -85,11 +88,21 @@ export async function GET(
   const fileHref = `/files/${segments.map(encodeURIComponent).join("/")}`;
 
   try {
-    if ([".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"].includes(extension)) {
-      return Response.redirect(new URL(fileHref, request.url), 302);
-    }
-
     const data = await readStorageFile(key);
+
+    // PDF / 图片直接返回文件流，避免经过 302 重定向：
+    // 反向代理后 request.url 可能变成 http://127.0.0.1:3000，HTTPS 页面 iframe 跳转会被浏览器拦截；
+    // 直接返回同源内联内容可兼容 HTTPS/HTTP 部署。
+    if ([".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"].includes(extension)) {
+      return new Response(new Uint8Array(data), {
+        headers: {
+          "Content-Type": contentTypeFor(name),
+          "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(name)}`,
+          "Content-Length": String(data.length),
+          "Cache-Control": "private, max-age=0, must-revalidate",
+        },
+      });
+    }
 
     if (extension === ".doc") {
       const document = await new WordExtractor().extract(data);

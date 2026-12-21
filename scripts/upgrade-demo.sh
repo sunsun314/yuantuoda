@@ -68,7 +68,7 @@ fi
 # --- 5. 重启 -------------------------------------------------
 log "重启服务"
 systemctl restart "$APP_NAME"
-if systemctl list-unit-files 2>/dev/null | grep -q '^bidops-ai-worker'; then
+if systemctl cat 'bidops-ai-worker.service' >/dev/null 2>&1; then
   systemctl restart bidops-ai-worker || true
 fi
 

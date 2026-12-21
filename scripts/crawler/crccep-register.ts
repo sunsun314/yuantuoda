@@ -156,7 +156,7 @@ async function waitForRegistrationDialog(page: Page): Promise<Locator | null> {
     .first();
 
   try {
-    await dialog.waitFor({ state: "visible", timeout: 5_000 });
+    await dialog.waitFor({ state: "visible", timeout: 4_000 });
     return dialog;
   } catch {
     return null;
@@ -440,13 +440,92 @@ async function closeDialog(page: Page, dialog: Locator): Promise<void> {
   await page.waitForTimeout(500);
 }
 
+/**
+ * 等待 Element UI 全屏 loading 遮罩消失。
+ * 报名/刷新列表期间遮罩会盖住整个页面，阿里云网络较慢时如果立刻点下一条会被遮罩拦截。
+ * 极端情况下遮罩可能残留，等待较长时间后清理残留节点，避免整轮任务被卡死。
+ */
+async function waitForLoadingMaskGone(
+  page: Page,
+  timeoutMs = 45_000,
+): Promise<void> {
+  const mask = page.locator(".el-loading-mask:visible").first();
+  try {
+    await mask.waitFor({ state: "hidden", timeout: timeoutMs });
+  } catch {
+    // 遮罩长时间不消失：如果确实已无加载动作，移除残留遮罩防止后续点击被永久拦截
+    const stillVisible = await mask.isVisible().catch(() => false);
+    if (stillVisible) {
+      console.warn(
+        "[crawler:crccep] 全屏 loading 遮罩超过等待时间仍未消失，尝试清理残留遮罩",
+      );
+      await page
+        .locator(".el-loading-mask")
+        .evaluateAll((nodes) => {
+          for (const node of nodes) node.remove();
+        })
+        .catch(() => undefined);
+    }
+  }
+  await page.waitForTimeout(150);
+}
+
+/** 点击前清理提示框与 loading 遮罩；被遮罩拦截时重试。 */
+async function clickRegistrationButton(
+  page: Page,
+  button: Locator,
+): Promise<void> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await waitForLoadingMaskGone(page);
+    await dismissMessageBoxes(page);
+    try {
+      await button.click({ timeout: 10_000 });
+      return;
+    } catch (error) {
+      lastError = error;
+      await page.waitForTimeout(500);
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("点击报名按钮失败");
+}
+
+/**
+ * 关闭遗留的 Element UI 提示框（如「您已报名成功，是否确认进入项目详情页？」）。
+ * 优先点「取消」/关闭，避免被带入详情页或继续遮挡列表操作。
+ */
+async function dismissMessageBoxes(page: Page): Promise<void> {
+  for (let round = 0; round < 5; round += 1) {
+    const box = page.locator(".el-message-box__wrapper:visible").first();
+    if (!(await box.count().catch(() => 0))) return;
+    const cancel = box
+      .locator("button")
+      .filter({ hasText: /^(取消|关闭|我知道了|好的)$/ })
+      .first();
+    const confirm = box
+      .locator("button")
+      .filter({ hasText: /^(确定|确认)$/ })
+      .first();
+    if (await cancel.count().catch(() => 0)) {
+      await cancel.click({ timeout: 5_000 }).catch(() => undefined);
+    } else if (await confirm.count().catch(() => 0)) {
+      await confirm.click({ timeout: 5_000 }).catch(() => undefined);
+    } else {
+      await page.keyboard.press("Escape").catch(() => undefined);
+    }
+    await box.waitFor({ state: "hidden", timeout: 3_000 }).catch(() => undefined);
+  }
+}
+
 async function waitForRegistrationResult(
   page: Page,
   dialog: Locator,
 ): Promise<boolean> {
   const deadline = Date.now() + 12_000;
   while (Date.now() < deadline) {
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(300);
     if (!(await isVisible(dialog))) return true;
     const body = await page.locator("body").innerText().catch(() => "");
     if (/报名成功|响应成功|提交成功|操作成功/.test(body)) return true;
@@ -460,7 +539,7 @@ async function waitForRegistrationResult(
  */
 export async function registerZeroFeeTenders(
   page: Page,
-  options: { dryRun?: boolean; limit?: number } = {},
+  options: { dryRun?: boolean; limit?: number; maxRegistrations?: number } = {},
 ): Promise<CrccepRegisterResult> {
   const dryRun =
     options.dryRun ?? process.env.CRCCEP_REGISTER_DRY_RUN === "1";
@@ -468,6 +547,12 @@ export async function registerZeroFeeTenders(
   const envLimit = Number(process.env.CRCCEP_REGISTER_LIMIT ?? "");
   const limit =
     options.limit ?? (Number.isFinite(envLimit) && envLimit > 0 ? envLimit : Infinity);
+  const maxRegistrationsRaw =
+    options.maxRegistrations ?? Number.POSITIVE_INFINITY;
+  const maxRegistrations =
+    maxRegistrationsRaw === Number.POSITIVE_INFINITY
+      ? Number.POSITIVE_INFINITY
+      : Math.max(0, Math.trunc(Number(maxRegistrationsRaw)));
   const result: CrccepRegisterResult = {
     scanned: 0,
     registered: 0,
@@ -484,6 +569,14 @@ export async function registerZeroFeeTenders(
 
   for (let round = 0; round < maxRounds; round += 1) {
     if (result.scanned >= limit) break;
+    if (result.registered >= maxRegistrations) {
+      console.log(
+        `[crawler:crccep] 本轮报名已达上限 ${maxRegistrations} 条，停止继续扫描`,
+      );
+      break;
+    }
+    await waitForLoadingMaskGone(page);
+    await dismissMessageBoxes(page);
     const buttons = page.getByText(REGISTER_BUTTON_PATTERN);
     const count = await buttons.count().catch(() => 0);
     let target: { button: Locator; row: Locator; title: string } | null = null;
@@ -491,6 +584,14 @@ export async function registerZeroFeeTenders(
     for (let index = 0; index < count; index += 1) {
       const button = buttons.nth(index);
       if (!(await isVisible(button))) continue;
+      if (
+        await button
+          .getAttribute("data-crccep-reg-processed")
+          .then((value) => value === "1")
+          .catch(() => false)
+      ) {
+        continue;
+      }
       if (await isInsideDialog(button)) continue;
       const row = await findRowRoot(button);
       const title = await rowTitle(row);
@@ -505,6 +606,9 @@ export async function registerZeroFeeTenders(
 
     if (!target) break;
     processed.add(target.title);
+    await target.button
+      .evaluate((element) => element.setAttribute("data-crccep-reg-processed", "1"))
+      .catch(() => undefined);
     result.scanned += 1;
 
     const rowText = await target.row.innerText().catch(() => "");
@@ -535,7 +639,25 @@ export async function registerZeroFeeTenders(
       continue;
     }
 
-    await target.button.click();
+    try {
+      await clickRegistrationButton(page, target.button);
+    } catch (error) {
+      result.failed += 1;
+      result.details.push({
+        title: target.title,
+        bidFee: null,
+        deposit: null,
+        status: "FAILED",
+        message: `点击报名按钮失败：${
+          error instanceof Error ? error.message.slice(0, 120) : "未知错误"
+        }`,
+      });
+      console.log(
+        `[crawler:crccep] 点击报名按钮失败，跳过：${target.title}`,
+        error instanceof Error ? error.message.split("\n")[0] : error,
+      );
+      continue;
+    }
     const dialog = await waitForRegistrationDialog(page);
 
     if (!dialog) {
@@ -641,7 +763,7 @@ export async function registerZeroFeeTenders(
         continue;
       }
 
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(300);
       const submitted = await clickDialogSubmit(dialog);
       if (!submitted) {
         result.failed += 1;
@@ -660,6 +782,9 @@ export async function registerZeroFeeTenders(
       }
 
       const success = await waitForRegistrationResult(page, dialog);
+      await page.waitForTimeout(150);
+      await dismissMessageBoxes(page);
+      await waitForLoadingMaskGone(page);
       if (success) {
         result.registered += 1;
         result.details.push({

@@ -17,7 +17,9 @@
 #   DATA_DIR=/data/bidops-storage
 #   BACKUP_ROOT=/opt/bidops-backups
 #   SKIP_DB_BACKUP=yes
-#   SKIP_BROWSER_INSTALL=yes
+#   SKIP_BROWSER_INSTALL=yes       跳过全部 Chromium 安装
+#   SKIP_BROWSER_DEPS=yes          跳过 Chromium 系统依赖安装
+#   FORCE_BROWSER_DEPS=yes         强制重新安装 Chromium 系统依赖
 # ============================================================
 set -euo pipefail
 
@@ -27,6 +29,8 @@ APP_USER="${APP_USER:-bidops}"
 PORT="${PORT:-3000}"
 DATA_DIR="${DATA_DIR:-/data/bidops-storage}"
 BACKUP_ROOT="${BACKUP_ROOT:-/opt/bidops-backups}"
+ENV_PLAYWRIGHT_PATH="$(grep -E '^PLAYWRIGHT_BROWSERS_PATH=' "$APP_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true)"
+BROWSER_CACHE_DIR="${PLAYWRIGHT_BROWSERS_PATH:-${ENV_PLAYWRIGHT_PATH:-/opt/bidops-browsers}}"
 TARBALL="${1:-/opt/bidops-deploy.tar.gz}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 STAGE="${APP_DIR}-release-${STAMP}"
@@ -42,6 +46,58 @@ run_as_app() {
   else
     sudo -u "$APP_USER" bash -lc "$*"
   fi
+}
+
+ensure_env_value() {
+  local file="$1" key="$2" value="$3" escaped
+  [ -f "$file" ] || touch "$file"
+  escaped="${value//\\/\\\\}"
+  escaped="${escaped//&/\\&}"
+  escaped="${escaped//|/\\|}"
+  if grep -q "^${key}=" "$file"; then
+    sed -i "s|^${key}=.*|${key}=\"${escaped}\"|" "$file"
+  else
+    printf '%s="%s"\n' "$key" "$value" >> "$file"
+  fi
+}
+
+
+install_crawler_scheduler() {
+  log "安装爬虫定时调度器（systemd timer）"
+  local npm_bin
+  npm_bin="$(command -v npm)"
+  cat >"/etc/systemd/system/${APP_NAME}-crawler.service" <<EOF
+[Unit]
+Description=BidOps Crawler Scheduler
+After=network.target
+
+[Service]
+Type=oneshot
+User=${APP_USER}
+Group=${APP_USER}
+WorkingDirectory=${APP_DIR}
+EnvironmentFile=${APP_DIR}/.env
+Environment=NODE_ENV=production
+ExecStart=${npm_bin} run crawler:scheduler
+TimeoutStartSec=120
+KillMode=process
+EOF
+  cat >"/etc/systemd/system/${APP_NAME}-crawler.timer" <<EOF
+[Unit]
+Description=BidOps Crawler Scheduler Timer
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=10s
+Persistent=true
+Unit=${APP_NAME}-crawler.service
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable "${APP_NAME}-crawler.timer"
+  systemctl restart "${APP_NAME}-crawler.timer"
 }
 
 install_chromium_deps() {
@@ -86,7 +142,7 @@ if ! id -u "$APP_USER" >/dev/null 2>&1; then
   fi
 fi
 
-if ! systemctl list-unit-files 2>/dev/null | grep -q "^${APP_NAME}\.service"; then
+if ! systemctl cat "${APP_NAME}.service" >/dev/null 2>&1; then
   die "未找到 systemd 服务 ${APP_NAME}.service。
 当前脚本要求旧版本由 scripts/deploy-aliyun.sh 以 systemd 方式安装。
 如旧服务名不同，请用 APP_NAME=旧服务名 重试，例如：
@@ -221,6 +277,13 @@ fi
 if [ -d "$APP_DIR/storage" ]; then
   cp -a "$APP_DIR/storage" "$STAGE/storage" || warn "旧 storage 复制失败，请检查"
 fi
+# 复用旧版本已安装的 Playwright 浏览器缓存到数据盘持久目录，避免升级切换目录后丢失
+if [ -d "$APP_DIR/.cache/ms-playwright" ]; then
+  mkdir -p "$BROWSER_CACHE_DIR"
+  cp -a "$APP_DIR/.cache/ms-playwright/." "$BROWSER_CACHE_DIR/" 2>/dev/null || \
+    warn "旧 Playwright 浏览器缓存复制失败，稍后将重新安装"
+fi
+ensure_env_value "$STAGE/.env" PLAYWRIGHT_BROWSERS_PATH "$BROWSER_CACHE_DIR"
 
 chown -R "$APP_USER:$APP_USER" "$STAGE"
 
@@ -248,8 +311,20 @@ fi
 # Chromium（PDF / 爬虫）
 if [ "${SKIP_BROWSER_INSTALL:-no}" != "yes" ]; then
   log "安装 Chromium 系统依赖与浏览器（可能较慢）"
-  install_chromium_deps "$STAGE"
-  run_as_app "cd '$STAGE' && npx playwright install chromium chromium-headless-shell" || \
+  DEPS_MARKER="/var/lib/${APP_NAME}-playwright-deps.ok"
+  if [ "${FORCE_BROWSER_DEPS:-no}" != "yes" ] && [ -f "$DEPS_MARKER" ]; then
+    log "检测到 Chromium 系统依赖已安装，跳过 install-deps（如需重装：FORCE_BROWSER_DEPS=yes）"
+  elif [ "${SKIP_BROWSER_DEPS:-no}" = "yes" ]; then
+    log "SKIP_BROWSER_DEPS=yes，跳过 Chromium 系统依赖安装"
+  else
+    if install_chromium_deps "$STAGE"; then
+      mkdir -p "$(dirname "$DEPS_MARKER")" 2>/dev/null || true
+      touch "$DEPS_MARKER" 2>/dev/null || true
+    fi
+  fi
+  mkdir -p "$BROWSER_CACHE_DIR"
+  chown -R "$APP_USER:$APP_USER" "$BROWSER_CACHE_DIR" 2>/dev/null || true
+  run_as_app "cd '$STAGE' && HOME='$STAGE' PLAYWRIGHT_BROWSERS_PATH='$BROWSER_CACHE_DIR' npx playwright install chromium chromium-headless-shell" || \
     warn "Chromium 浏览器安装失败，报价 PDF 可能不可用"
 
   if command -v apt-get >/dev/null 2>&1; then
@@ -266,6 +341,7 @@ fi
 # 5. 停服务、切换目录
 # ------------------------------------------------------------
 log "停止服务"
+systemctl stop "${APP_NAME}-crawler.timer" 2>/dev/null || true
 systemctl stop "$APP_NAME" 2>/dev/null || true
 systemctl stop "${APP_NAME}-ai-worker" 2>/dev/null || true
 
@@ -299,7 +375,7 @@ chown -R "$APP_USER:$APP_USER" "$DATA_DIR/.venv-docx" 2>/dev/null || true
 log "启动服务"
 systemctl daemon-reload
 systemctl start "$APP_NAME"
-if systemctl list-unit-files 2>/dev/null | grep -q "^${APP_NAME}-ai-worker"; then
+if systemctl cat "${APP_NAME}-ai-worker.service" >/dev/null 2>&1; then
   systemctl start "${APP_NAME}-ai-worker"
 else
   warn "未发现 ${APP_NAME}-ai-worker 服务；如需要 PDF 自动解析，请重新运行 deploy-aliyun.sh"
@@ -317,6 +393,7 @@ for _ in $(seq 1 30); do
 done
 
 if [ "$healthy" = "yes" ]; then
+  install_crawler_scheduler
   log "升级完成，应用已正常响应"
   echo
   echo "备份位置："
@@ -339,7 +416,7 @@ mv "$APP_DIR" "${APP_DIR}.failed-${STAMP}"
 mv "$BACKUP" "$APP_DIR"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 systemctl start "$APP_NAME" 2>/dev/null || true
-if systemctl list-unit-files 2>/dev/null | grep -q "^${APP_NAME}-ai-worker"; then
+if systemctl cat "${APP_NAME}-ai-worker.service" >/dev/null 2>&1; then
   systemctl start "${APP_NAME}-ai-worker" 2>/dev/null || true
 fi
 nginx -t >/dev/null 2>&1 && systemctl reload nginx || true

@@ -60,7 +60,7 @@ export function NoticeVoidAction({
     return (
       <button
         type="button"
-        className="text-[11px] text-status-danger hover:underline disabled:cursor-not-allowed disabled:text-ink-faint disabled:no-underline"
+        className="text-[12px] text-status-danger hover:underline disabled:cursor-not-allowed disabled:text-ink-faint disabled:no-underline"
         onClick={handleVoid}
         disabled={pending}
       >

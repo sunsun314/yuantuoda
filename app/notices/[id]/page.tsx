@@ -4,12 +4,13 @@ import { cn } from "@/components/cn";
 import { EmptyState } from "@/components/empty-state";
 import {
   formatDate,
+  formatDateHour,
   formatDateTime,
   remainingLabel,
   remainingToneClass,
 } from "@/components/format";
 import { CLASSIFICATION_LABELS } from "@/lib/notice-display";
-import type { Classification, NoticeDetail } from "@/components/app-types";
+import type { Classification } from "@/components/app-types";
 import { NoticeAiStatusBadges } from "@/components/notice-ai-status";
 import { NoticeCaseAction } from "@/components/notice-case-action";
 import { NoticeVoidAction } from "@/components/notice-void-action";
@@ -37,23 +38,6 @@ const CLASSIFICATION_CLASS: Record<Classification, string> = {
 function fileSizeLabel(size: number): string {
   if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(size / 1024))} KB`;
-}
-
-function depositLabel(notice: NoticeDetail): string {
-  const amount = Number(notice.parsedJson.fields.depositAmount ?? "");
-  if (notice.depositRequired === true) {
-    return Number.isFinite(amount) && amount > 0
-      ? `需要 · ${amount.toLocaleString("zh-CN")} 元`
-      : "需要";
-  }
-  if (notice.depositRequired === false) return "不需要";
-  return "未识别";
-}
-
-function caLabel(notice: NoticeDetail): string {
-  if (notice.caRequired === true) return "需要";
-  if (notice.caRequired === false) return "不需要";
-  return "未识别";
 }
 
 export default async function NoticeDetailPage({
@@ -117,8 +101,6 @@ export default async function NoticeDetailPage({
         title={notice.title}
         subtitle={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>{notice.externalId}</span>
-            <span className="text-ink-faint">·</span>
             <span>{notice.purchaser}</span>
             <span className="text-ink-faint">·</span>
             <span>{notice.region}</span>
@@ -162,21 +144,19 @@ export default async function NoticeDetailPage({
 
       <SummaryGrid
         items={[
+          { label: "招标编号", value: notice.tenderCode || "—" },
           { label: "采购人", value: notice.purchaser },
           {
             label: "投标截止",
             value: (
               <span className="flex flex-wrap items-baseline gap-2">
-                <span className="tabular-nums">{formatDate(notice.bidDeadline)}</span>
+                <span className="tabular-nums">{formatDateHour(notice.bidDeadline)}</span>
                 <span className={cn("text-[12px]", remainingToneClass(notice.bidDeadline))}>
                   {remainingLabel(notice.bidDeadline)}
                 </span>
               </span>
             ),
           },
-          { label: "采购方式", value: notice.procurementMethod },
-          { label: "保证金", value: depositLabel(notice) },
-          { label: "CA要求", value: caLabel(notice) },
           { label: "标讯来源", value: notice.sourceLabel },
           {
             label: "原文链接",
@@ -234,7 +214,7 @@ export default async function NoticeDetailPage({
           {tenderFile && previewSrc ? (
             <iframe
               src={previewSrc}
-              title={`${notice.externalId} 招标文件`}
+              title={`${notice.title} 招标文件`}
               className="h-[720px] w-full bg-surface"
             />
           ) : (
@@ -293,10 +273,16 @@ export default async function NoticeDetailPage({
                     "inline-flex h-6 items-center rounded-md px-2 text-[12px] font-medium",
                     parsed.aiScreening === "PASSED"
                       ? "bg-status-ok/10 text-status-ok"
-                      : "bg-status-danger/10 text-status-danger",
+                      : parsed.aiScreening === "FAILED"
+                        ? "bg-status-danger/10 text-status-danger"
+                        : "bg-surface text-ink-muted",
                   )}
                 >
-                  {parsed.aiScreening === "PASSED" ? "通过" : "不通过"}
+                  {parsed.aiScreening === "PASSED"
+                    ? "通过"
+                    : parsed.aiScreening === "FAILED"
+                      ? "未通过"
+                      : "未识别"}
                 </span>
                 {parsed.screeningSource ? (
                   <span className="text-[11px] text-ink-faint">
@@ -319,39 +305,19 @@ export default async function NoticeDetailPage({
               noticeId={notice.id}
               fields={parsed.fields}
               missing={parsed.missing}
-              fieldSources={parsed.fieldSources}
               parsedAt={notice.parsedAt}
               parseModel={notice.parseModel}
+              layout="single"
             />
           </div>
         </section>
       </div>
 
-      {materialTables.length > 0 ? (
-        <OpportunityMaterialTable
-          opportunityId={notice.id}
-          tables={materialTables}
-          selectedId={materialTable?.id ?? materialTables[0]?.id ?? null}
-        />
-      ) : (
-        <section className="card mt-4 overflow-hidden">
-          <div className="flex h-12 items-center justify-between border-b border-line px-4">
-            <div className="flex items-center gap-2">
-              <h2 className="text-[14px] font-semibold text-ink">物料明细</h2>
-              <span className="rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-medium text-brand">
-                附件解析
-              </span>
-            </div>
-            <span className="text-[11px] text-ink-faint">只读展示</span>
-          </div>
-          <div className="px-4 py-8">
-            <EmptyState
-              title="暂无物料明细"
-              description="当前标讯附件中尚未解析出可用的物料或报价表。"
-            />
-          </div>
-        </section>
-      )}
+      <OpportunityMaterialTable
+        opportunityId={notice.id}
+        tables={materialTables}
+        selectedId={materialTable?.id ?? materialTables[0]?.id ?? null}
+      />
     </>
   );
 }

@@ -86,7 +86,6 @@ export interface QuoteRecommendationItem extends QuoteSummary {
 
 export interface QuoteSummary {
   id: string;
-  quoteNo: string | null;
   supplierId: string;
   supplierName: string;
   /** 比价只看这个 */
@@ -97,8 +96,6 @@ export interface QuoteSummary {
   freightCost: number;
   taxCost: number;
   otherCost: number;
-  leadDays: number | null;
-  validUntil: string | null;
   status: QuoteStatus;
   isSelected: boolean;
   items: QuoteItem[];

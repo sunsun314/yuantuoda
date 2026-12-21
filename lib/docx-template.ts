@@ -44,6 +44,8 @@ export interface DocxBidInput {
     license: string | null;
     bankAccount: string | null;
   };
+  /** 可选模板占位符：{{key}} */
+  placeholders?: Record<string, string>;
   generatedAt: Date;
 }
 
@@ -385,6 +387,7 @@ export async function renderBidFromDocx(input: DocxBidInput): Promise<DocxBidRes
         company: input.company,
         quote: input.quote,
         images: imagePaths,
+        placeholders: input.placeholders ?? {},
       }),
       "utf8",
     );

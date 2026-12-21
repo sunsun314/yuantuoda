@@ -1,3 +1,4 @@
+import { getSessionUser } from "@/lib/auth-session";
 import {
   isAllowedFile,
   normalizeStorageKey,
@@ -17,6 +18,8 @@ function errorResponse(message: string, status: number): Response {
 /** 团队共享文件上传：POST /api/files（multipart/form-data: file, category）。 */
 export async function POST(request: Request): Promise<Response> {
   try {
+    const user = await getSessionUser();
+    if (!user) return errorResponse("请先登录", 401);
     const formData = await request.formData();
     const file = formData.get("file");
     const categoryValue = String(formData.get("category") ?? "other");
@@ -59,6 +62,8 @@ export async function POST(request: Request): Promise<Response> {
 /** 已上传文件列表：GET /api/files?prefix=team/quote */
 export async function GET(request: Request): Promise<Response> {
   try {
+    const user = await getSessionUser();
+    if (!user) return errorResponse("请先登录", 401);
     const url = new URL(request.url);
     const rawPrefix = url.searchParams.get("prefix") ?? "team";
     const prefix = normalizeStorageKey(rawPrefix);

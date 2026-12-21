@@ -94,7 +94,7 @@ export default function LoginPage() {
           </div>
 
           <p className="mt-8 text-[12px] text-ink-faint">
-            演示环境 · 数据为种子数据 · 不做真实鉴权
+            演示账号自动填入 · 登录与权限由服务端校验
           </p>
         </div>
 
@@ -113,7 +113,7 @@ export default function LoginPage() {
 
           {currentUser ? (
             <div className="mt-4 rounded-md border border-brand/20 bg-brand-soft px-3 py-2 text-[12px] leading-5 text-brand">
-              当前本地已登录为 {currentUser.name}，可直接登录覆盖。
+              当前浏览器上次登录为 {currentUser.name}，可直接登录覆盖。
             </div>
           ) : null}
 
@@ -185,7 +185,7 @@ export default function LoginPage() {
           </div>
 
           <p className="mt-5 text-[11px] leading-5 text-ink-faint">
-            本 Demo 不做真实鉴权，仅用于演示流程；密码统一为 demo123。
+            演示账号自动填入仅用于测试；用户被停用或删除后，服务端会话会立即失效。
           </p>
         </div>
       </div>

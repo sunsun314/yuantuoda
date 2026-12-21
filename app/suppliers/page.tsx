@@ -55,7 +55,7 @@ const STATUS_OPTIONS: { value: "ALL" | SupplierStatus; label: string }[] = [
 ];
 
 const ACTION_CLASS =
-  "text-[12px] transition-colors disabled:cursor-not-allowed disabled:opacity-40";
+  "text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-40";
 
 function SuppliersFallback() {
   return (
@@ -415,14 +415,14 @@ function SuppliersContent() {
       width: "min-w-[180px]",
       render: (row) => (
         <div className="min-w-0">
-          <div className="truncate text-[13px] font-medium text-ink" title={row.name}>
+          <div className="truncate text-[14px] font-medium text-ink" title={row.name}>
             {row.name}
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-ink-faint">
+          <div className="mt-0.5 flex items-center gap-1.5 text-[12px] leading-4 text-ink-faint">
             <span className="tabular-nums">{row.supplierCode ?? "—"}</span>
             {row.shortName ? <span className="truncate">· {row.shortName}</span> : null}
             {row.credentialExpired ? (
-              <span className="inline-flex h-4 items-center rounded bg-status-danger/10 px-1 text-[10px] font-medium leading-none text-status-danger">
+              <span className="inline-flex h-4 items-center rounded bg-status-danger/10 px-1 text-[11px] font-medium leading-none text-status-danger">
                 资质过期
               </span>
             ) : null}
@@ -445,7 +445,7 @@ function SuppliersContent() {
                 </button>
               ))}
               {row.photos.length > 3 ? (
-                <span className="text-[10px] text-ink-faint">
+                <span className="text-[11px] text-ink-faint">
                   +{row.photos.length - 3}
                 </span>
               ) : null}
@@ -459,7 +459,7 @@ function SuppliersContent() {
       header: "类型",
       width: "min-w-[64px]",
       render: (row) => (
-        <span className="text-[12px] text-ink-muted">{SUPPLIER_TYPE_LABELS[row.supplierType]}</span>
+        <span className="text-[13px] text-ink-muted">{SUPPLIER_TYPE_LABELS[row.supplierType]}</span>
       ),
     },
     {
@@ -470,16 +470,16 @@ function SuppliersContent() {
         const names = row.categories.map((item) => item.name);
         if (names.length === 0 && row.primaryCategory) {
           return (
-            <span className="block max-w-[130px] truncate text-[12px] text-ink-muted" title={row.primaryCategory}>
+            <span className="block max-w-[130px] truncate text-[13px] text-ink-muted" title={row.primaryCategory}>
               {row.primaryCategory}
             </span>
           );
         }
         return names.length === 0 ? (
-          <span className="text-[12px] text-ink-faint">—</span>
+          <span className="text-[13px] text-ink-faint">—</span>
         ) : (
           <span
-            className="block max-w-[130px] truncate text-[12px] text-ink-muted"
+            className="block max-w-[130px] truncate text-[13px] text-ink-muted"
             title={names.join("、")}
           >
             {names.slice(0, 2).join("、")}
@@ -497,16 +497,16 @@ function SuppliersContent() {
         if (labels.length === 0 && (row.province || row.city)) {
           const location = [row.province, row.city].filter(Boolean).join(" ");
           return (
-            <span className="block max-w-[120px] truncate text-[12px] text-ink-muted" title={location}>
+            <span className="block max-w-[120px] truncate text-[13px] text-ink-muted" title={location}>
               {location}
             </span>
           );
         }
         return labels.length === 0 ? (
-          <span className="text-[12px] text-ink-faint">—</span>
+          <span className="text-[13px] text-ink-faint">—</span>
         ) : (
           <span
-            className="block max-w-[120px] truncate text-[12px] text-ink-muted"
+            className="block max-w-[120px] truncate text-[13px] text-ink-muted"
             title={labels.join("、")}
           >
             {labels.slice(0, 2).join("、")}
@@ -520,7 +520,7 @@ function SuppliersContent() {
       header: "联系人 / 电话 / 微信",
       width: "w-[190px]",
       render: (row) => (
-        <div className="w-[180px] max-w-[180px] min-w-0 text-[12px] leading-4">
+        <div className="w-[180px] max-w-[180px] min-w-0 text-[13px] leading-4">
           <div className="truncate text-ink" title={row.contactName ?? undefined}>
             {row.contactName ?? "—"}
           </div>
@@ -544,7 +544,7 @@ function SuppliersContent() {
       header: "报价次数",
       align: "right",
       width: "min-w-[68px]",
-      render: (row) => <span className="tabular-nums text-[12px] text-ink">{row.quoteCount}</span>,
+      render: (row) => <span className="tabular-nums text-[13px] text-ink">{row.quoteCount}</span>,
     },
     {
       key: "dealCount",
@@ -554,7 +554,7 @@ function SuppliersContent() {
       render: (row) => (
         <span
           className={cn(
-            "tabular-nums text-[12px]",
+            "tabular-nums text-[13px]",
             row.dealCount > 0 ? "font-medium text-status-ok" : "text-ink-muted",
           )}
         >
@@ -569,9 +569,9 @@ function SuppliersContent() {
       width: "min-w-[56px]",
       render: (row) =>
         row.rating === null ? (
-          <span className="text-[12px] text-ink-faint">—</span>
+          <span className="text-[13px] text-ink-faint">—</span>
         ) : (
-          <span className="tabular-nums text-[12px] text-ink">{row.rating.toFixed(1)}</span>
+          <span className="tabular-nums text-[13px] text-ink">{row.rating.toFixed(1)}</span>
         ),
     },
     {
@@ -586,11 +586,11 @@ function SuppliersContent() {
       width: "min-w-[120px]",
       render: (row) =>
         row.remark ? (
-          <span className="block max-w-[150px] truncate text-[12px] text-ink-muted" title={row.remark}>
+          <span className="block max-w-[150px] truncate text-[13px] text-ink-muted" title={row.remark}>
             {row.remark}
           </span>
         ) : (
-          <span className="text-[12px] text-ink-faint">—</span>
+          <span className="text-[13px] text-ink-faint">—</span>
         ),
     },
     {

@@ -3,10 +3,12 @@
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "../db";
-import { decimalToNumber, pickId, shanghaiYmd } from "../convert";
+import { decimalToNumber, parseShanghaiDayRange, pickId, shanghaiYmd } from "../convert";
 import { stringifyJson } from "../json";
+import { CRAWLER_SOURCE_OPTIONS } from "../dictionaries";
 import { CLASSIFICATION_LABELS, PARSE_FIELD_LABELS } from "../notice-display";
 import { nextDueFor } from "../flow";
+import { splitTenderTitle } from "../tender-title";
 import { mapNoticeDetail, mapNoticeListItem, normalizeRequirements, readParsed } from "../mappers";
 import type {
   ActionResult,
@@ -50,8 +52,17 @@ export async function listNotices(
     }
     if (deadline === "ACTIVE") {
       and.push({ OR: [{ bidDeadline: null }, { bidDeadline: { gt: now } }] });
-    } else if (deadline === "EXPIRED") {
-      where.bidDeadline = { lte: now };
+    }
+
+    const dayRange = parseShanghaiDayRange(filters.deadlineFrom, filters.deadlineTo);
+    if (!dayRange.ok) {
+      return { ok: false, code: "INVALID_INPUT", error: dayRange.error };
+    }
+
+    const deadlineFilter: Prisma.DateTimeFilter = { ...dayRange.filter };
+    if (deadline === "EXPIRED") deadlineFilter.lte = now;
+    if (Object.keys(deadlineFilter).length > 0) {
+      where.bidDeadline = deadlineFilter;
     }
 
     const keyword = filters.keyword?.trim();
@@ -60,6 +71,7 @@ export async function listNotices(
         { title: { contains: keyword } },
         { externalId: { contains: keyword } },
         { projectCode: { contains: keyword } },
+        { tenderCode: { contains: keyword } },
         { purchaser: { contains: keyword } },
       ];
     }
@@ -81,6 +93,19 @@ export async function listNotices(
       where.stage = filters.stage;
     }
 
+    if (filters.unassignedOnly) {
+      // 与主看板「可报名未跟进」口径保持一致
+      and.push({ source: { in: CRAWLER_SOURCE_OPTIONS.map((item) => item.code) } });
+      and.push({ stage: "NEW" });
+      and.push({ ownerId: null });
+      and.push({
+        OR: [
+          { signupDeadline: { gt: now } },
+          { signupDeadline: null, bidDeadline: { gt: now } },
+        ],
+      });
+    }
+
     if (filters.classification && filters.classification !== "ALL") {
       const classification = filters.classification;
       if (!["SIMPLE", "COMPLEX", "UNKNOWN"].includes(classification)) {
@@ -95,12 +120,22 @@ export async function listNotices(
 
     const screening = filters.screening ?? "ALL";
     if (screening !== "ALL") {
-      if (!["PASSED", "FAILED"].includes(screening)) {
+      if (!["PASSED", "FAILED", "UNKNOWN"].includes(screening)) {
         return { ok: false, code: "INVALID_INPUT", error: "AI 筛选结果取值不合法" };
       }
-      and.push({
-        parsedJson: { contains: `"aiScreening":"${screening}"` },
-      });
+      if (screening === "UNKNOWN") {
+        and.push({
+          OR: [
+            { parsedJson: { contains: `"aiScreening":"UNKNOWN"` } },
+            { parsedJson: null },
+            { NOT: { parsedJson: { contains: `"aiScreening":"` } } },
+          ],
+        });
+      } else {
+        and.push({
+          parsedJson: { contains: `"aiScreening":"${screening}"` },
+        });
+      }
     }
 
     // 立项前作废会把阶段改为 ABANDONED，这些记录改到 AI成交反馈查看。
@@ -130,7 +165,7 @@ export async function listNotices(
       prisma.opportunity.count({ where }),
       prisma.opportunity.findMany({
         where,
-        orderBy: [{ isCore: "desc" }, { bidDeadline: "asc" }, { id: "asc" }],
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -228,7 +263,7 @@ export async function ignoreNotice(
           action: "notice.ignore",
           bizType: "OPPORTUNITY",
           bizId: row.id,
-          summary: `忽略标讯 ${row.externalId ?? row.id}：${row.title}`,
+          summary: `忽略标讯：${row.title}`,
           before: { noticeStatus: parsed?.notice?.status ?? "NEW" },
           after: { noticeStatus: "IGNORED" },
         },
@@ -252,7 +287,7 @@ const AI_CLASSIFICATION_LABEL: Record<Classification, string> = {
 /** 人工修改 AI 筛选结论与分类，并写入操作日志。 */
 export async function updateNoticeAiStatus(input: {
   noticeId: IdInput;
-  aiScreening: "PASSED" | "FAILED";
+  aiScreening: "PASSED" | "FAILED" | "UNKNOWN";
   classification: Classification;
   actorId?: IdInput;
 }): Promise<ActionResult<{ noticeId: string }>> {
@@ -260,7 +295,7 @@ export async function updateNoticeAiStatus(input: {
   if (noticeId === null) {
     return { ok: false, code: "INVALID_ID", error: "标讯 ID 不合法" };
   }
-  if (!["PASSED", "FAILED"].includes(input.aiScreening)) {
+  if (!["PASSED", "FAILED", "UNKNOWN"].includes(input.aiScreening)) {
     return { ok: false, code: "INVALID_INPUT", error: "AI 筛选状态不合法" };
   }
   if (!["SIMPLE", "COMPLEX", "UNKNOWN"].includes(input.classification)) {
@@ -282,11 +317,7 @@ export async function updateNoticeAiStatus(input: {
 
       const parsed = readParsed(row.parsedJson);
       const beforeClassification = parsed?.classification ?? "UNKNOWN";
-      const beforeScreening =
-        parsed?.aiScreening ??
-        (beforeClassification !== "UNKNOWN" && (parsed?.confidence ?? 0) >= 0.7
-          ? "PASSED"
-          : "FAILED");
+      const beforeScreening = parsed?.aiScreening ?? "UNKNOWN";
       const classificationChanged =
         beforeClassification !== input.classification;
 
@@ -544,13 +575,13 @@ export async function createCaseFromNotice(
 const CLASSIFICATION_VALUES: Classification[] = ["SIMPLE", "COMPLEX", "UNKNOWN"];
 
 const BASIC_FIELD_LABELS: Array<{ key: string; label: string }> = [
-  { key: "title", label: "标讯标题" },
+  { key: "title", label: "标讯名称" },
+  { key: "tenderCode", label: "招标编号" },
   { key: "projectCode", label: "项目编号" },
   { key: "purchaser", label: "采购人" },
   { key: "agency", label: "代理机构" },
   { key: "regionCode", label: "项目地区" },
   { key: "categoryCode", label: "品目" },
-  { key: "budgetAmount", label: "预算金额" },
   { key: "publishAt", label: "发布时间" },
   { key: "signupDeadline", label: "报名截止" },
   { key: "bidDeadline", label: "投标截止" },
@@ -581,6 +612,11 @@ function displayLogValue(key: string, value: unknown): string {
   if (key === "classification") {
     const label = CLASSIFICATION_LABELS[value as Classification];
     return label ?? String(value);
+  }
+  if (key === "bidValidity") {
+    const text = canonicalLogValue(value);
+    if (text === "true") return "有效";
+    if (text === "false") return "无效";
   }
   if (
     key === "completionAcceptanceMentioned" ||
@@ -629,7 +665,7 @@ export async function updateNotice(
     return { ok: false, code: "INVALID_ID", error: "标讯 ID 不合法" };
   }
   if (input.title !== undefined && !input.title.trim()) {
-    return { ok: false, code: "INVALID_INPUT", error: "标讯标题不能为空" };
+    return { ok: false, code: "INVALID_INPUT", error: "标讯名称不能为空" };
   }
   if (
     input.budgetAmount !== undefined &&
@@ -744,7 +780,22 @@ export async function updateNotice(
         updatedAt: now,
       };
 
-      if (input.title !== undefined) data.title = input.title.trim();
+      const nextTenderCode =
+        input.tenderCode !== undefined
+          ? input.tenderCode?.trim() || null
+          : row.tenderCode;
+      let nextTitle = input.title !== undefined ? input.title.trim() : row.title;
+      let resolvedTenderCode = nextTenderCode;
+      if (input.title !== undefined) {
+        const parts = splitTenderTitle(nextTitle, nextTenderCode);
+        nextTitle = parts.title;
+        resolvedTenderCode = parts.tenderCode;
+      }
+
+      if (input.title !== undefined) data.title = nextTitle;
+      if (input.tenderCode !== undefined || resolvedTenderCode !== row.tenderCode) {
+        data.tenderCode = resolvedTenderCode;
+      }
       if (input.projectCode !== undefined) {
         data.projectCode = input.projectCode?.trim() || null;
       }
@@ -782,6 +833,7 @@ export async function updateNotice(
 
       const beforeBasic: Record<string, unknown> = {
         title: row.title,
+        tenderCode: row.tenderCode,
         projectCode: row.projectCode,
         purchaser: row.purchaser,
         agency: row.agency,
@@ -797,7 +849,8 @@ export async function updateNotice(
       };
       const afterBasic: Record<string, unknown> = {
         ...beforeBasic,
-        title: input.title !== undefined ? input.title.trim() : row.title,
+        title: nextTitle,
+        tenderCode: resolvedTenderCode,
         projectCode:
           input.projectCode !== undefined
             ? input.projectCode?.trim() || null
@@ -871,15 +924,13 @@ export async function updateNotice(
       for (const field of PARSE_FIELD_LABELS) {
         const beforeFields = (baseParsed.fields ?? {}) as Record<string, unknown>;
         const afterFields = nextFields;
-        const beforeValue =
-          field.key === "batch"
-            ? (beforeFields.batch ?? beforeFields.shippingBatch)
-            : beforeFields[field.key];
-        const afterValue =
-          field.key === "batch"
-            ? (afterFields.batch ?? afterFields.shippingBatch)
-            : afterFields[field.key];
-        pushChange(changes, field.label, field.key, beforeValue, afterValue);
+        pushChange(
+          changes,
+          field.label,
+          field.key,
+          beforeFields[field.key],
+          afterFields[field.key],
+        );
       }
       pushChange(
         changes,

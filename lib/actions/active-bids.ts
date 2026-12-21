@@ -10,13 +10,17 @@
  */
 import type { Prisma } from "@prisma/client";
 
+import { roleLabel } from "@/components/demo-user";
+
 import { prisma } from "../db";
-import { decimalToNumber, daysLeft } from "../convert";
+import { decimalToNumber, daysLeft, parseShanghaiDayRange, pickId } from "../convert";
 import { isEffectiveQuote, stageLabel } from "../flow";
 import { regionName } from "../dictionaries";
+import { effectiveTenderCode } from "../tender-title";
 import type {
   ActionResult,
   ActiveBidListItem,
+  HistoryPersonOption,
   ListActiveBidsParams,
   ListResult,
   Stage,
@@ -38,6 +42,30 @@ const ACTIVE_BID_STAGES: Stage[] = [
   "PRICED",
   "DOC_READY",
 ];
+
+/** AI执行筛选：当前跟进人下拉选项（启用用户）。 */
+export async function listActiveBidOwners(): Promise<
+  ActionResult<HistoryPersonOption[]>
+> {
+  try {
+    const users = await prisma.user.findMany({
+      where: { status: 1 },
+      select: { id: true, displayName: true, role: true },
+      orderBy: [{ id: "asc" }],
+    });
+    return {
+      ok: true,
+      data: users.map((user) => ({
+        id: user.id.toString(),
+        name: user.displayName,
+        roleLabel: roleLabel(user.role),
+      })),
+    };
+  } catch (error) {
+    console.error("[listActiveBidOwners] 查询跟进人失败", error);
+    return { ok: false, error: "跟进人选项加载失败，请稍后重试" };
+  }
+}
 
 export async function listActiveBids(
   filters: ListActiveBidsParams = {},
@@ -70,6 +98,7 @@ export async function listActiveBids(
       const keywordOr: Prisma.OpportunityWhereInput[] = [
         { title: { contains: keyword } },
         { projectCode: { contains: keyword } },
+        { tenderCode: { contains: keyword } },
         { externalId: { contains: keyword } },
         { purchaser: { contains: keyword } },
       ];
@@ -78,6 +107,26 @@ export async function listActiveBids(
       }
       and.push({ OR: keywordOr });
     }
+
+    const ownerRaw = filters.ownerId?.toString().trim();
+    if (ownerRaw === "UNASSIGNED") {
+      and.push({ ownerId: null });
+    } else if (ownerRaw) {
+      const ownerId = pickId(ownerRaw, "ownerId");
+      if (ownerId === null) {
+        return { ok: false, code: "INVALID_INPUT", error: "当前跟进人取值不合法" };
+      }
+      and.push({ ownerId });
+    }
+
+    const dayRange = parseShanghaiDayRange(filters.deadlineFrom, filters.deadlineTo);
+    if (!dayRange.ok) {
+      return { ok: false, code: "INVALID_INPUT", error: dayRange.error };
+    }
+    if (Object.keys(dayRange.filter).length > 0) {
+      where.bidDeadline = dayRange.filter;
+    }
+
     where.AND = and;
 
     const [total, rows] = await prisma.$transaction([
@@ -107,6 +156,7 @@ export async function listActiveBids(
         id: row.id.toString(),
         title: row.title,
         projectCode: row.projectCode,
+        tenderCode: effectiveTenderCode(row),
         externalId: row.externalId,
         purchaser: row.purchaser,
         regionCode: row.regionCode,

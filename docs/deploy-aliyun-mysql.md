@@ -321,6 +321,22 @@ xvfb-run -a npm run crawler:crecgec
 */30 * * * * cd /opt/bidops && xvfb-run -a npm run crawler:crecgec >> /var/log/bidops/crawler.log 2>&1
 ```
 
+### 爬虫定时调度
+
+部署脚本会安装 `${APP_NAME}-crawler.timer`，每分钟执行一次：
+
+```bash
+npm run crawler:scheduler
+```
+
+调度器读取数据库 `crawler_config` 的启用状态、调度开关、间隔、每日时段和 `nextRunAt`，到期的来源会自动启动对应爬虫脚本。可用下面命令检查：
+
+```bash
+systemctl list-timers | grep bidops-crawler
+systemctl status bidops-crawler.timer
+journalctl -u bidops-crawler.service -n 50 --no-pager
+```
+
 ### AI worker
 
 ```bash

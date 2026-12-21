@@ -38,7 +38,7 @@
 | 6 | `/opportunities/[id]/match` | 供应商匹配 | 候选、理由、缺失能力、AI 询价沟通清单 |
 | 7 | `/opportunities/[id]/quotes` | 询价与报价 | 发送、录入、比价、沟通清单复用 |
 | 8 | `/opportunities/[id]/cost` | 推荐与成本 | 规则评分 + AI 综合建议、成本卡 |
-| 9 | `/opportunities/[id]/documents` | 报价文件 | 生成、自检 |
+| 9 | `/opportunities/[id]/documents` | 报价文件 | 生成、下载、递交 |
 | 10 | `/logs` | 操作日志 | 查询、改前改后 |
 | 11 | `/suppliers` | 供应商管理 | 列表 + 新增/编辑弹窗 + 拉黑 |
 | 12 | `/opportunities` | 进行中投标 | 入围→文件就绪且未过截止的项目 |
@@ -334,7 +334,7 @@ SQLite 适配要求：
 ### 文件类型与投标递交
 
 - `DemoFile.type`：`QUOTE` 报价文件、`BID_DOC` 标书文件，前端按类型分栏展示，不能混排；
-- 完成条件：阶段 `DOC_READY` 且 7 项合规自检全部通过；
+- 完成条件：阶段 `DOC_READY` 且已生成报价文件；
 - `submitBid` 成功后阶段变 `SUBMITTED`、写入 `bidAt` 与 `bid.submit` 日志；
 - 已投标项目从「进行中投标」移除，进入「历史投标」。
 
@@ -390,7 +390,7 @@ type ActionResult<T> =
 | `generateDocument` | `{ opportunityId }` | `{ fileUrl, fileName, generatedAt }`（报价文件） |
 | `generateBidDocument` | `{ opportunityId }` | `{ fileUrl, fileName, generatedAt }`（标书文件） |
 | `runCompliance` | `{ opportunityId }` | `{ items: ComplianceItem[], passed: boolean }` |
-| `getDocuments` | `{ opportunityId }` | `{ files: DemoFile[], compliance: ComplianceItem[], passed: boolean }` |
+| `getDocuments` | `{ opportunityId }` | `{ files: DemoFile[], documentCompanyId }` |
 | `submitBid` | `{ opportunityId, actorId? }` | `{ stage: "SUBMITTED" }` |
 | `getCost` | `{ opportunityId }` | `CostSheet` |
 | `saveCost` | `{ opportunityId, ... }` | `{ opportunityId }` |
@@ -446,7 +446,7 @@ NEW → SHORTLISTED → SOURCING → QUOTED → SUPPLIER_SELECTED
 | `SUPPLIER_SELECTED → VERIFIED` | 一致性核对通过 |
 | `VERIFIED → PRICED` | 成本卡已保存，且投标负责人核价审批通过（签署记入成本卡） |
 | `PRICED → DOC_READY` | 报价文件已生成 |
-| `DOC_READY → SUBMITTED` | 合规自检全部通过 |
+| `DOC_READY → SUBMITTED` | 已生成报价文件 |
 
 不满足时：按钮置灰，hover 显示缺项。
 
@@ -500,7 +500,6 @@ NEW → SHORTLISTED → SOURCING → QUOTED → SUPPLIER_SELECTED
 | `Money` | `{ value, currency? }` | 金额格式化 |
 | `StageBar` | `{ stage }` | 阶段进度条 |
 | `ScoreBreakdown` | `{ items: { label, score, max }[] }` | 评分明细 |
-| `ComplianceList` | `{ items: { label, pass, hint? }[] }` | 自检清单 |
 
 ## 8. 种子数据
 

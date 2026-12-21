@@ -9,8 +9,10 @@ import {
   DEFAULT_DEMO_USER,
   readDemoUser,
   roleLabel,
+  writeDemoUser,
   type DemoUser,
 } from "@/components/demo-user";
+import { getCurrentUser, logout } from "@/lib/actions/auth";
 import { ToastProvider } from "@/components/toast";
 import { CRAWLER_SOURCE_OPTIONS } from "@/lib/dictionaries";
 import { skillTypeBySlug } from "@/lib/skills";
@@ -49,7 +51,8 @@ const NAV_ITEMS = [
     match: (pathname: string) =>
       pathname.startsWith("/users") ||
       pathname.startsWith("/crawl-runs") ||
-      pathname.startsWith("/company-qualifications"),
+      pathname.startsWith("/company-qualifications") ||
+      pathname.startsWith("/quote-templates"),
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="9" cy="8.2" r="3.2" stroke="currentColor" strokeWidth="1.5" />
@@ -132,6 +135,7 @@ function breadcrumb(pathname: string): string {
   if (pathname === "/users") return "管理智能仓";
   if (pathname === "/crawl-runs") return "管理智能仓 · 爬虫管理";
   if (pathname === "/company-qualifications") return "管理智能仓 · 公司资质管理";
+  if (pathname === "/quote-templates") return "管理智能仓 · 报价文件模板";
   if (pathname.startsWith("/crawl-runs/")) {
     const source = pathname.split("/")[2] ?? "";
     const short =
@@ -150,9 +154,9 @@ function breadcrumb(pathname: string): string {
   if (pathname === "/logs") return "操作日志";
   if (pathname.startsWith("/opportunities/")) {
     if (pathname.endsWith("/match")) return "供应商匹配";
-    if (pathname.endsWith("/quotes")) return "询价与报价";
-    if (pathname.endsWith("/cost")) return "推荐与成本";
-    if (pathname.endsWith("/documents")) return "报价文件";
+    if (pathname.endsWith("/quotes")) return "询价";
+    if (pathname.endsWith("/cost")) return "核实";
+    if (pathname.endsWith("/documents")) return "投递";
     return "商机详情";
   }
   return "";
@@ -166,7 +170,30 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const stored = readDemoUser();
     setUser(stored ?? DEFAULT_DEMO_USER);
-  }, [pathname]);
+    if (pathname === "/login") return;
+    let alive = true;
+    getCurrentUser()
+      .then((result) => {
+        if (!alive || !result.ok) return;
+        if (!result.data) {
+          clearDemoUser();
+          router.replace("/login");
+          return;
+        }
+        const next: DemoUser = {
+          id: result.data.id,
+          username: result.data.username,
+          name: result.data.displayName,
+          role: result.data.role,
+        };
+        writeDemoUser(next);
+        setUser(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [pathname, router]);
 
   const visibleNav = NAV_ITEMS.filter((item) => {
     if ("roles" in item && Array.isArray(item.roles)) {
@@ -178,7 +205,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     return true;
   });
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await logout().catch(() => undefined);
     clearDemoUser();
     router.push("/login");
   };
@@ -261,7 +289,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
               <button
                 type="button"
-                onClick={handleLogout}
+                onClick={() => void handleLogout()}
                 className="h-8 rounded-md px-2 text-[12px] text-ink-muted transition-colors hover:bg-surface hover:text-ink"
               >
                 退出

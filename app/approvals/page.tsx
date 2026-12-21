@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { ApprovalRawInfoPanel } from "@/components/approval-raw-info";
 import { Button, buttonClass } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
 import { readDemoUser, type DemoUser } from "@/components/demo-user";
-import { formatDateTime } from "@/components/format";
+import { formatDateHour, formatDateTime } from "@/components/format";
 import { Money } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
 import { useToast } from "@/components/toast";
@@ -132,7 +133,7 @@ export default function ApprovalsPage() {
       />
 
       {error ? (
-        <div className="card mb-4 px-4 py-3 text-[13px] text-status-danger">{error}</div>
+        <div className="card mb-4 px-4 py-3 text-[14px] text-status-danger">{error}</div>
       ) : null}
 
       {loading ? (
@@ -164,8 +165,8 @@ export default function ApprovalsPage() {
                       <span
                         className={
                           item.type === "PROJECT_CREATE"
-                            ? "rounded bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand"
-                            : "rounded bg-status-warn/10 px-2 py-0.5 text-[11px] font-medium text-status-warn"
+                            ? "rounded bg-brand-soft px-2 py-0.5 text-[12px] font-medium text-brand"
+                            : "rounded bg-status-warn/10 px-2 py-0.5 text-[12px] font-medium text-status-warn"
                         }
                       >
                         {item.type === "PROJECT_CREATE" ? "立项审批" : "最终核价"}
@@ -177,31 +178,40 @@ export default function ApprovalsPage() {
                         {item.title}
                       </Link>
                     </div>
-                    <div className="mt-1 text-[12px] text-ink-muted">
+                    <div className="mt-1 text-[13px] text-ink-muted">
                       {item.purchaser ?? "—"} · 提交人 {item.requestedByName ?? "—"} ·{" "}
                       {formatDateTime(item.createdAt)}
                     </div>
 
                     {item.type === "PROJECT_CREATE" ? (
-                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-muted">
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-ink-muted">
                         <span>
-                          预算 <Money value={Number(payload.budgetAmount) || 0} className="text-[12px] text-ink" />
+                          截止{" "}
+                          {formatDateHour(
+                            typeof payload.bidDeadline === "string"
+                              ? payload.bidDeadline
+                              : null,
+                          )}
                         </span>
-                        <span>截止 {String(payload.bidDeadline ?? "—").slice(0, 10)}</span>
                         <span>需求行 {String(payload.requirements ?? 0)} 条</span>
                       </div>
                     ) : cost ? (
-                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-muted">
+                      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-ink-muted">
                         <span>供应商 {String(payload.supplierName ?? "—")}</span>
                         <span>
-                          落地成本 <Money value={Number(cost.landedCost) || 0} className="text-[12px] text-ink" />
+                          落地成本 <Money value={Number(cost.landedCost) || 0} className="text-[13px] text-ink" />
                         </span>
                         <span>
-                          建议报价 <Money value={Number(cost.suggestedPrice) || 0} className="text-[12px] font-medium text-brand" />
+                          建议报价 <Money value={Number(cost.suggestedPrice) || 0} className="text-[13px] font-medium text-brand" />
                         </span>
                         <span>
                           毛利率 {Math.round((Number(cost.targetMargin) || 0) * 1000) / 10}%
                         </span>
+                        {item.marginAdviceReason ? (
+                          <span className="w-full text-[12px] leading-5 text-ink-muted">
+                            推荐理由：{item.marginAdviceReason}
+                          </span>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
@@ -225,6 +235,7 @@ export default function ApprovalsPage() {
                     )}
                   </div>
                 </div>
+                {item.rawInfo ? <ApprovalRawInfoPanel info={item.rawInfo} /> : null}
               </div>
             );
           })}

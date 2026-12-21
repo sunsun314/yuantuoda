@@ -7,6 +7,7 @@ import {
   ApprovalConfirmations,
   ApprovalCorrectionButton,
 } from "@/components/approval-correction-dialog";
+import { ApprovalRawInfoPanel } from "@/components/approval-raw-info";
 import { Button, buttonClass } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -25,7 +26,11 @@ import {
 } from "@/components/cost-data";
 import { fetchQuoteRecommendations } from "@/components/quote-data";
 import type { QuoteRecommendationItem } from "@/components/quote-types";
-import type { QuoteAdvice } from "@/lib/types";
+import type {
+  ApprovalRawInfo,
+  OpportunityDetail,
+  QuoteAdvice,
+} from "@/lib/types";
 import type { CostSheet, SaveCostInput } from "@/components/cost-types";
 import { SupplierPhotoGapDialog } from "@/components/supplier-photo-gap-dialog";
 import { useToast } from "@/components/toast";
@@ -46,7 +51,6 @@ interface OpportunityBrief {
   stage: string;
   projectCode: string | null;
   selectedSupplierName: string | null;
-  quoteNo: string | null;
   quoteId: string | null;
   bidPrice: number | null;
   groupedInquiry: boolean;
@@ -137,6 +141,92 @@ function money(value: number): string {
   }).format(value);
 }
 
+function rawInfoFromDetail(
+  detail: OpportunityDetail,
+  cost: CostSheet | null,
+): ApprovalRawInfo {
+  const fields: Record<string, string> = {};
+  for (const [key, value] of Object.entries(detail.parsed?.fields ?? {})) {
+    if (value === null || value === undefined || value === "") continue;
+    fields[key] = String(value);
+  }
+  const material = detail.materialTable;
+  const productColumns =
+    material?.columns ?? ["序号", "产品名称", "规格型号", "单位", "数量", "备注"];
+  const productRows = material
+    ? material.rows.slice(0, 500)
+    : detail.requirements.slice(0, 500).map((line) => [
+        String(line.lineNo),
+        line.name,
+        line.spec || "",
+        line.unit || "",
+        String(line.qty ?? 0),
+        line.remark || "",
+      ]);
+  const groups = detail.groupSelections.map((item) => ({
+    groupName: item.groupName,
+    supplierName: item.supplierName,
+    amount: item.amount,
+  }));
+  const supplierName =
+    groups.length > 0
+      ? [...new Set(groups.map((item) => item.supplierName))].join("、")
+      : detail.selectedQuote?.supplierName ?? null;
+  const quote =
+    detail.selectedQuote || groups.length > 0
+      ? {
+          supplierName,
+          groups,
+          items: (detail.selectedQuote?.items ?? []).map((item) => ({
+            lineNo: item.lineNo,
+            name: item.name,
+            spec: item.spec,
+            unit: item.unit,
+            qty: item.qty,
+            unitPrice: item.unitPrice,
+            taxRate: item.taxRate,
+            amount: item.amount,
+            remark: item.remark,
+            brand: item.brand,
+            deliveryDate: item.deliveryDate,
+            groupName: item.groupName ?? null,
+          })),
+        }
+      : null;
+  return {
+    tender: {
+      title: detail.title,
+      purchaser: detail.purchaser,
+      tenderCode: detail.tenderCode,
+      projectCode: detail.projectCode,
+      regionName: detail.regionName,
+      categoryName: detail.categoryName,
+      publishAt: detail.publishAt,
+      bidDeadline: detail.bidDeadline,
+      fields,
+      productColumns,
+      productRows,
+      files: detail.files.map((file) => ({
+        name: file.name,
+        path: file.path,
+        size: file.size,
+      })),
+    },
+    quote,
+    price: cost
+      ? {
+          goodsCost: cost.goodsCost,
+          freightCost: cost.freightCost,
+          taxCost: cost.taxCost,
+          otherCost: cost.otherCost,
+          landedCost: cost.landedCost,
+          targetMargin: cost.targetMargin,
+          suggestedPrice: cost.suggestedPrice,
+        }
+      : null,
+  };
+}
+
 function SkeletonBlock() {
   return (
     <div className="space-y-3">
@@ -185,6 +275,7 @@ export default function CostPage() {
   const [leadStep, setLeadStep] = useState<"review" | "approval">("review");
   const [marginAdvice, setMarginAdvice] = useState<MarginAdvice | null>(null);
   const [marginAdviceLoading, setMarginAdviceLoading] = useState(false);
+  const [rawInfoDetail, setRawInfoDetail] = useState<ApprovalRawInfo | null>(null);
   const adviceRequested = useRef(false);
 
   useEffect(() => {
@@ -215,12 +306,12 @@ export default function CostPage() {
 
         if (opportunityResult && opportunityResult.ok) {
           const detail = opportunityResult.data;
+          setRawInfoDetail(rawInfoFromDetail(detail, null));
           setOpportunity({
             title: detail.title,
             stage: detail.stage,
             projectCode: detail.projectCode ?? null,
             selectedSupplierName: detail.selectedQuote?.supplierName ?? null,
-            quoteNo: detail.selectedQuote?.quoteNo ?? null,
             quoteId: detail.selectedQuote?.id ?? null,
             bidPrice: detail.bidPrice ?? null,
             groupedInquiry: (detail.inquiryGroups?.length ?? 0) > 0,
@@ -363,6 +454,23 @@ export default function CostPage() {
   const signed = Boolean(
     cost?.signedAt || (opportunity && SIGNED_STAGES.includes(opportunity.stage)),
   );
+  const rawInfoWithPrice = useMemo<ApprovalRawInfo | null>(() => {
+    if (!rawInfoDetail) return null;
+    return {
+      ...rawInfoDetail,
+      price: cost
+        ? {
+            goodsCost: cost.goodsCost,
+            freightCost: cost.freightCost,
+            taxCost: cost.taxCost,
+            otherCost: cost.otherCost,
+            landedCost: cost.landedCost,
+            targetMargin: cost.targetMargin,
+            suggestedPrice: cost.suggestedPrice,
+          }
+        : rawInfoDetail.price,
+    };
+  }, [cost, rawInfoDetail]);
 
   const errors = validate(form);
   const hasErrors = Object.keys(errors).length > 0;
@@ -552,7 +660,15 @@ export default function CostPage() {
 
   useEffect(() => {
     if (!id || loading || !currentUser) return;
-    if (opportunity?.groupedInquiry && isBidLead && leadStep === "review") return;
+    if (
+      opportunity?.groupedInquiry &&
+      isBidLead &&
+      leadStep === "review" &&
+      !approvalSubmitted &&
+      !signed
+    ) {
+      return;
+    }
     let alive = true;
     setMarginAdviceLoading(true);
     getMarginAdvice({ opportunityId: id })
@@ -578,7 +694,17 @@ export default function CostPage() {
     return () => {
       alive = false;
     };
-  }, [currentUser, id, isBidLead, leadStep, loading, opportunity?.groupedInquiry, show]);
+  }, [
+    approvalSubmitted,
+    currentUser,
+    id,
+    isBidLead,
+    leadStep,
+    loading,
+    opportunity?.groupedInquiry,
+    show,
+    signed,
+  ]);
 
   const approvalChecksReady = supplierConfirmed && productConfirmed;
 
@@ -726,30 +852,16 @@ export default function CostPage() {
 
   const supplierName =
     cost.supplierName ?? opportunity?.selectedSupplierName ?? "未记录供应商名称";
-  const quoteNo = opportunity?.quoteNo ?? (cost.quoteId ? `#${cost.quoteId}` : "—");
   const stage = opportunity?.stage ?? (signed ? "PRICED" : "SUPPLIER_SELECTED");
-  const composition = [
-    { key: "goods", label: "货值", value: computed.goods, className: "bg-brand" },
-    { key: "freight", label: "运费", value: computed.freight, className: "bg-brand/70" },
-    { key: "tax", label: "税费", value: computed.tax, className: "bg-status-warn" },
-    { key: "other", label: "其他", value: computed.other, className: "bg-ink-faint" },
-  ];
-  const widthPercent = (value: number) =>
-    computed.landed > 0 ? Math.max((value / computed.landed) * 100, 0) : 0;
-
   return (
     <>
-      {/* 顶部摘要：供应商 / 报价单号 / 阶段 / 签署状态 */}
+      {/* 顶部摘要：供应商 / 阶段 / 签署状态 */}
       <section className="card mb-4 flex flex-wrap items-start justify-between gap-3 px-5 py-3.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <StatusTag kind="stage" value={stage} />
             <span className="text-[13px] font-medium text-ink">
               {supplierName}
-              <span className="mx-2 text-ink-faint">·</span>
-              <span className="text-[12px] font-normal text-ink-muted">
-                报价单号 <span className="tabular-nums text-ink">{quoteNo}</span>
-              </span>
             </span>
             {signed ? (
               <span className="inline-flex h-6 items-center gap-1 rounded-md bg-status-ok/10 px-2 text-[12px] font-medium leading-none text-status-ok">
@@ -789,13 +901,13 @@ export default function CostPage() {
               href={`/opportunities/${id}/documents`}
               className={buttonClass({ variant: "secondary", size: "sm" })}
             >
-              去报价文件
+              去投递
             </Link>
           ) : (
             <Tooltip content={moduleLockHint("documents", { stage })}>
               <span className="inline-flex">
                 <Button variant="secondary" size="sm" disabled>
-                  去报价文件
+                  去投递
                 </Button>
               </span>
             </Tooltip>
@@ -803,9 +915,9 @@ export default function CostPage() {
         </div>
       </section>
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="space-y-4">
         {/* 表单 */}
-        <section className="card col-span-2 px-5 py-4">
+        <section className="card px-5 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[14px] font-semibold text-ink">
@@ -1004,111 +1116,17 @@ export default function CostPage() {
             <p className="mt-3 rounded-card border border-status-ok/30 bg-status-ok/5 px-3 py-2 text-[12px] leading-5 text-ink">
               已由 <span className="font-medium">{cost.signedBy ?? "当前用户"}</span> 于{" "}
               <span className="tabular-nums">{formatDateTime(cost.signedAt)}</span> 签署；
-              后续可在「报价文件」中生成报价文件并完成投标。
+              后续可在「投递」中生成报价文件并完成投标。
             </p>
           ) : null}
         </section>
 
-        {/* 成本构成小卡片 */}
-        <aside className="space-y-4">
-          <section className="card px-5 py-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[14px] font-semibold text-ink">成本构成</h2>
-              <span className="text-[11px] text-ink-faint">按当前输入</span>
-            </div>
-
-            <div className="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-line">
-              {composition.map((part) => (
-                <span
-                  key={part.key}
-                  className={part.className}
-                  style={{ width: `${widthPercent(part.value)}%` }}
-                  title={`${part.label} ${money(part.value)}`}
-                />
-              ))}
-            </div>
-
-            <dl className="mt-3 divide-y divide-line">
-              {composition.map((part) => (
-                <div key={part.key} className="flex items-center justify-between py-2">
-                  <dt className="flex items-center gap-2 text-[12px] text-ink-muted">
-                    <span className={`h-2 w-2 rounded-sm ${part.className}`} />
-                    {part.label}
-                  </dt>
-                  <dd className="flex items-baseline gap-2">
-                    <Money value={part.value} className="text-[12px] text-ink" />
-                    <span className="w-10 text-right text-[11px] tabular-nums text-ink-faint">
-                      {widthPercent(part.value).toFixed(0)}%
-                    </span>
-                  </dd>
-                </div>
-              ))}
-              <div className="flex items-center justify-between py-2.5">
-                <dt className="text-[12px] font-medium text-ink">落地成本</dt>
-                <dd>
-                  <Money value={computed.landed} className="text-[13px] font-semibold text-ink" />
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          <section className="card px-5 py-4">
-            <h2 className="text-[14px] font-semibold text-ink">报价测算</h2>
-            <dl className="mt-2 space-y-2.5 text-[12px]">
-              <div className="flex items-center justify-between">
-                <dt className="text-ink-muted">落地成本</dt>
-                <dd>
-                  <Money value={computed.landed} className="text-ink" />
-                </dd>
-              </div>
-              <div className="flex items-center justify-between">
-                <dt className="text-ink-muted">目标毛利率</dt>
-                <dd className="tabular-nums text-ink">{computed.marginPct.toFixed(1)}%</dd>
-              </div>
-              <div className="flex items-center justify-between border-t border-line pt-2.5">
-                <dt className="font-medium text-ink">建议报价</dt>
-                <dd>
-                  <Money value={computed.suggested} className="text-[14px] font-semibold text-brand" />
-                </dd>
-              </div>
-              {signed && opportunity?.bidPrice ? (
-                <div className="flex items-center justify-between">
-                  <dt className="text-ink-muted">已投标价</dt>
-                  <dd>
-                    <Money value={opportunity.bidPrice} className="text-ink" />
-                  </dd>
-                </div>
-              ) : null}
-            </dl>
-            <p className="mt-3 text-[11px] leading-4 text-ink-faint">
-              建议报价仅作测算参考，最终投标价以签署后的成本卡为准。
-            </p>
-          </section>
-
-          <section className="card px-5 py-4">
-            <h2 className="text-[14px] font-semibold text-ink">定商依据</h2>
-            <p className="mt-1.5 text-[12px] leading-5 text-ink-muted">
-              供应商来自比价表选定的报价，报价单号{" "}
-              <span className="tabular-nums text-ink">{quoteNo}</span>。如需更换供应商，请回到比价表重新选定，
-              成本卡会按新报价重算。
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Link
-                href={`/opportunities/${id}/quotes`}
-                className={buttonClass({ variant: "secondary", size: "sm" })}
-              >
-                查看比价
-              </Link>
-              <Link
-                href={`/opportunities/${id}/match`}
-                className={buttonClass({ variant: "ghost", size: "sm" })}
-              >
-                供应商匹配
-              </Link>
-            </div>
-          </section>
-        </aside>
       </div>
+      {rawInfoWithPrice ? (
+        <div className="card mt-4 px-5 py-4">
+          <ApprovalRawInfoPanel info={rawInfoWithPrice} />
+        </div>
+      ) : null}
       {missingSuppliers.length > 0 ? (
         <SupplierPhotoGapDialog
           suppliers={missingSuppliers}

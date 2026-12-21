@@ -297,7 +297,6 @@ Skill 类型与调用点对应：
 | `INQUIRY_CHECKLIST` | `lib/actions/inquiry.ts` |
 | `QUOTE_ADVICE` | `lib/actions/quote-advice.ts` |
 | `SUPPLIER_MATCH` | `lib/actions/supplier.ts` |
-| `DOCUMENT_GENERATE` | 暂无 AI 调用，规则仅保存 |
 
 提示词方法：
 
@@ -366,13 +365,11 @@ lib/ai/prompts/
 | 能力 | 位置 | 实现方式 |
 |---|---|---|
 | 供应商规则匹配 | `lib/actions/supplier.ts:218` | 规则加权：品类/地区/资质/评分/历史 + 黑名单（AI 推荐的候选来源与兜底） |
-| 报价文件生成 | `lib/actions/document.ts:154` | HTML 模板填充 |
-| 标书文件生成 | `lib/actions/document.ts:460` | HTML 模板填充 |
-| 合规自检 | `lib/actions/document.ts:671` | 6 项规则检查 |
+| 报价文件生成 | `lib/actions/document.ts` | 原 Word 版式/模板填充 |
 
 ## 6. Skill 管理现状
 
-- 定义：`lib/skills.ts`，7 类 `NOTICE_CLASSIFY / NOTICE_SCREENING / MATERIAL_GROUP / SUPPLIER_MATCH / INQUIRY_CHECKLIST / QUOTE_ADVICE / DOCUMENT_GENERATE`；
+- 定义：`lib/skills.ts`，6 类 `NOTICE_CLASSIFY / NOTICE_SCREENING / MATERIAL_GROUP / SUPPLIER_MATCH / INQUIRY_CHECKLIST / QUOTE_ADVICE`；
 - 上传与解析：`app/api/skills/upload/route.ts`、`lib/skill-package.ts`；
 - 状态管理：`lib/actions/skill.ts`；
 - **运行时未加载**：worker 与三个 Server Action 都使用内置提示词，不读取启用的 Skill 包。

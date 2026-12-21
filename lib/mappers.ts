@@ -1,6 +1,12 @@
 import type { Opportunity, Supplier, SupplierQuote, User } from "@prisma/client";
 
-import { daysLeft, decimalToNumber, idToString } from "./convert";
+import {
+  daysLeft,
+  decimalToNumber,
+  idToString,
+  shanghaiDateTimeString,
+} from "./convert";
+import { effectiveTenderCode } from "./tender-title";
 import { parseJson, parseJsonArray } from "./json";
 import { categoryName, noticeSourceName, regionName } from "./dictionaries";
 import { stageLabel } from "./flow";
@@ -10,6 +16,7 @@ import type {
   NoticeDetail,
   NoticeListItem,
   NoticeStatus,
+  ParsedFields,
   ParsedNotice,
   QuoteItem,
   QuoteStatus,
@@ -39,6 +46,23 @@ export function isCoreNotice(externalId: string | null): boolean {
 }
 
 /** parsed_json 读取 + 结构兜底，保证 DTO 形状稳定。 */
+const LEGACY_PARSED_FIELD_KEYS = ["shippingBatch", "acceptance"];
+
+function normalizeParsedFields(raw: unknown): ParsedFields {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const fields = { ...(raw as Record<string, unknown>) };
+  // 兼容旧数据：旧运输批次合并到供货批次；清理已废弃字段
+  if (
+    (!fields.batch || fields.batch === "") &&
+    typeof fields.shippingBatch === "string" &&
+    fields.shippingBatch.trim()
+  ) {
+    fields.batch = fields.shippingBatch;
+  }
+  for (const key of LEGACY_PARSED_FIELD_KEYS) delete fields[key];
+  return fields as ParsedFields;
+}
+
 export function readParsed(raw: string | null | undefined): ParsedNotice | null {
   const value = parseJson<Partial<ParsedNotice> | null>(raw, null);
   if (!value || typeof value !== "object") return null;
@@ -51,7 +75,9 @@ export function readParsed(raw: string | null | undefined): ParsedNotice | null 
     confidence:
       typeof value.confidence === "number" ? value.confidence : undefined,
     aiScreening:
-      value.aiScreening === "PASSED" || value.aiScreening === "FAILED"
+      value.aiScreening === "PASSED" ||
+      value.aiScreening === "FAILED" ||
+      value.aiScreening === "UNKNOWN"
         ? value.aiScreening
         : undefined,
     screeningReason: value.screeningReason,
@@ -63,7 +89,7 @@ export function readParsed(raw: string | null | undefined): ParsedNotice | null 
         : undefined,
     model: value.model,
     parsedAt: value.parsedAt,
-    fields: value.fields && typeof value.fields === "object" ? value.fields : {},
+    fields: normalizeParsedFields(value.fields),
     missing: Array.isArray(value.missing)
       ? value.missing.filter((item): item is string => typeof item === "string")
       : [],
@@ -149,24 +175,37 @@ export function deriveRequirements(parsed: ParsedNotice | null): RequirementLine
   ];
 }
 
+/**
+ * 解析字段的投标截止时间兜底：
+ * 部分爬虫只写入了 opportunity.bid_deadline 列，parsedJson.fields.bidDeadline 为空。
+ * 详情展示和后续编辑统一回填，避免“基础信息有截止时间、解析字段为空”。
+ */
+export function withDeadlineFallback(
+  parsed: ParsedNotice | null,
+  deadline: Date | null | undefined,
+): ParsedNotice | null {
+  if (!parsed || !deadline) return parsed;
+  if (parsed.fields?.bidDeadline) return parsed;
+  const value = shanghaiDateTimeString(deadline) ?? deadline.toISOString();
+  return {
+    ...parsed,
+    fields: { ...(parsed.fields ?? {}), bidDeadline: value },
+  };
+}
+
 export function mapNoticeListItem(row: Opportunity): NoticeListItem {
   const parsed = readParsed(row.parsedJson);
   const noticeStatus = readNoticeStatus(row.parsedJson);
   const files = readFiles(row.files);
   const confidence =
     parsed?.confidence ?? decimalToNumber(row.parseConfidence) ?? 0;
-  const aiScreening =
-    parsed?.aiScreening ??
-    (parsed?.classification &&
-    parsed.classification !== "UNKNOWN" &&
-    confidence >= 0.7
-      ? "PASSED"
-      : "FAILED");
+  const aiScreening = parsed?.aiScreening ?? "UNKNOWN";
   return {
     id: row.id.toString(),
     externalId: row.externalId,
     title: row.title,
     projectCode: row.projectCode,
+    tenderCode: effectiveTenderCode(row),
     source: row.source,
     sourceLabel: noticeSourceName(row.source),
     purchaser: row.purchaser,
@@ -186,6 +225,7 @@ export function mapNoticeListItem(row: Opportunity): NoticeListItem {
     aiScreening,
     isCore: isCoreNotice(row.externalId),
     hasFiles: files.length > 0,
+    createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -199,7 +239,7 @@ export function mapNoticeDetail(
   options: NoticeDetailOptions = {},
 ): NoticeDetail {
   const base = mapNoticeListItem(row);
-  const parsed = readParsed(row.parsedJson);
+  const parsed = withDeadlineFallback(readParsed(row.parsedJson), row.bidDeadline);
   const caseNo =
     parsed?.notice?.caseNo ??
     (row.projectCode && row.projectCode.startsWith("BID-")
@@ -442,7 +482,6 @@ export function mapQuoteSummary(
     : "RECEIVED";
   return {
     id: row.id.toString(),
-    quoteNo: row.quoteNo,
     supplierId: row.supplierId.toString(),
     supplierName: row.supplier.name,
     finalCost: decimalToNumber(row.finalCost) ?? 0,
@@ -452,8 +491,6 @@ export function mapQuoteSummary(
     freightCost: decimalToNumber(row.freightCost) ?? 0,
     taxCost: decimalToNumber(row.taxCost) ?? 0,
     otherCost: decimalToNumber(row.otherCost) ?? 0,
-    leadDays: row.leadDays,
-    validUntil: row.validUntil ? row.validUntil.toISOString() : null,
     status,
     isSelected: row.isSelected,
     items: readQuoteItems(row.items),

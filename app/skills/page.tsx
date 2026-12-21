@@ -83,14 +83,14 @@ export default function SkillsPage() {
       />
 
       <section className="card mb-4 px-5 py-4">
-        <div className="text-[13px] leading-6 text-ink-muted">
+        <div className="text-[14px] leading-6 text-ink-muted">
           每个 Skill 类型独立存储 ZIP 和解析记录。上传后可以查看解析出的名称、版本与描述，
           再选择是否设为当前使用；恢复默认只切换回系统内置版本，不会删除已上传的包。
         </div>
       </section>
 
       {error ? (
-        <div className="card mb-4 px-4 py-3 text-[13px] text-status-danger">
+        <div className="card mb-4 px-4 py-3 text-[14px] text-status-danger">
           {error}
         </div>
       ) : null}
@@ -112,11 +112,11 @@ export default function SkillsPage() {
               <div>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[12px] font-semibold text-brand">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[13px] font-semibold text-brand">
                       {String(index + 1).padStart(2, "0")}
                     </span>
                     <div className="min-w-0">
-                      <div className="text-[11px] leading-4 text-ink-faint">
+                      <div className="text-[12px] leading-4 text-ink-faint">
                         {item.shortLabel}
                       </div>
                       <h2 className="truncate text-[14px] font-semibold text-ink group-hover:text-brand">
@@ -124,17 +124,17 @@ export default function SkillsPage() {
                       </h2>
                     </div>
                   </div>
-                  <span className="inline-flex items-center rounded bg-surface px-2 py-0.5 text-[11px] text-ink-muted">
+                  <span className="inline-flex items-center rounded bg-surface px-2 py-0.5 text-[12px] text-ink-muted">
                     {item.packageCount} 个版本
                   </span>
                 </div>
-                <p className="mt-3 text-[12px] leading-5 text-ink-muted">
+                <p className="mt-3 text-[13px] leading-5 text-ink-muted">
                   {item.description}
                 </p>
               </div>
 
               <div className="mt-4 flex flex-wrap items-end justify-between gap-2 border-t border-line pt-3">
-                <div className="min-w-0 text-[12px] leading-5">
+                <div className="min-w-0 text-[13px] leading-5">
                   <div className="text-ink-faint">当前使用</div>
                   <div className="truncate text-ink">
                     {item.activeName ?? "尚未启用"}
@@ -143,7 +143,7 @@ export default function SkillsPage() {
                     ) : null}
                   </div>
                 </div>
-                <span className="text-[12px] font-medium text-brand">
+                <span className="text-[13px] font-medium text-brand">
                   管理 Skill →
                 </span>
               </div>

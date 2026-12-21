@@ -40,6 +40,7 @@ export interface CrccepRuntimeConfig {
   password: string;
   baseUrl: string;
   enabled: boolean;
+  maxItemsPerRun: number;
 }
 
 export async function loadCrccepConfig(): Promise<CrccepRuntimeConfig> {
@@ -47,16 +48,17 @@ export async function loadCrccepConfig(): Promise<CrccepRuntimeConfig> {
     where: { source: "crccep" },
   });
   if (!row) {
-    throw new Error("未找到中建云采爬虫配置，请先在「爬虫管理 → 中建云采」中保存账号密码");
+    throw new Error("未找到铁建云链爬虫配置，请先在「爬虫管理 → 铁建云链」中保存账号密码");
   }
   if (!row.account?.trim() || !row.password) {
-    throw new Error("请先在「爬虫管理 → 中建云采」中填写账号和密码");
+    throw new Error("请先在「爬虫管理 → 铁建云链」中填写账号和密码");
   }
   return {
     account: row.account.trim(),
     password: row.password,
     baseUrl: (row.baseUrl || "https://bid.crccep.cn/").replace(/\/$/, ""),
     enabled: row.enabled,
+    maxItemsPerRun: Math.min(50, Math.max(1, row.maxItemsPerRun ?? 3)),
   };
 }
 

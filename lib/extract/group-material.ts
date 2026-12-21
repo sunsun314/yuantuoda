@@ -1,6 +1,6 @@
 /**
  * 物料表明细分：AI 优先，失败回落规则。
- * 系统提示词会追加「物料明细分组」Skill（MATERIAL_GROUP）当前启用业务规则。
+ * 系统提示词会追加「产品明细分组」Skill（MATERIAL_GROUP）当前启用业务规则。
  */
 import { chatJson, getDeepSeekConfig } from "../ai/deepseek";
 import {

@@ -128,13 +128,13 @@ async function main(): Promise<void> {
       JSON.stringify(costs) === JSON.stringify([115000, 118000, 121500]),
       `报价应按 finalCost 升序 115000/118000/121500，实际 ${costs.join("/")}`,
     );
-    const quote1 = quotes.data.find((item) => item.quoteNo === "QUOTE-001");
-    assertOrThrow(Boolean(quote1), "报价列表应含 QUOTE-001");
+    const quote1 = quotes.data.find((item) => item.finalCost === 118000);
+    assertOrThrow(Boolean(quote1), "报价列表应含 118000 报价");
     quote1Id = quote1?.id ?? "";
     assertOrThrow(quote1?.items.length === 5, "QUOTE-001 应有 5 行明细");
     console.log(
       `[smoke-d2] listQuotes ${quotes.data
-        .map((item) => `${item.quoteNo}=${item.finalCost}`)
+        .map((item) => `${item.supplierName}=${item.finalCost}`)
         .join(", ")}`,
     );
   }
@@ -161,9 +161,9 @@ async function main(): Promise<void> {
       "selectedQuoteId 应回写 QUOTE-001",
     );
     assertOrThrow(detail.data.bidPrice === 118000, "bidPrice 应为 118000");
-    assertOrThrow(detail.data.selectedQuote?.quoteNo === "QUOTE-001", "选定报价应为 QUOTE-001");
+    assertOrThrow(detail.data.selectedQuote?.finalCost === 118000, "选定报价应为 118000 报价");
     console.log(
-      `[smoke-d2] getOpportunity stage=${detail.data.stage} selected=${detail.data.selectedQuote?.quoteNo} bidPrice=${detail.data.bidPrice}`,
+      `[smoke-d2] getOpportunity stage=${detail.data.stage} selected=${detail.data.selectedQuote?.supplierName} bidPrice=${detail.data.bidPrice}`,
     );
   }
 
@@ -175,9 +175,9 @@ async function main(): Promise<void> {
   }
 
   if (quotes.ok) {
-    const quote2 = quotes.data.find((item) => item.quoteNo === "QUOTE-002");
-    const quote3 = quotes.data.find((item) => item.quoteNo === "QUOTE-003");
-    assertOrThrow(Boolean(quote2 && quote3), "应存在 QUOTE-002 / QUOTE-003");
+    const quote2 = quotes.data.find((item) => item.finalCost === 121500);
+    const quote3 = quotes.data.find((item) => item.finalCost === 115000);
+    assertOrThrow(Boolean(quote2 && quote3), "应存在 121500 / 115000 报价");
 
     const switched = await selectQuote({
       opportunityId: demo1.id,

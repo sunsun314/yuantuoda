@@ -33,7 +33,7 @@ export interface ParsedJson {
   classificationReason: string;
   /** 0–1 */
   confidence: number;
-  aiScreening?: "PASSED" | "FAILED";
+  aiScreening?: "PASSED" | "FAILED" | "UNKNOWN";
   screeningReason?: string;
   screeningModel?: string;
   screenedAt?: string;
@@ -43,8 +43,6 @@ export interface ParsedJson {
   classificationSource?: "AI" | "RULE";
   fields: Record<string, string>;
   missing: string[];
-  /** 字段对应的公告原文摘录，用于左右对照 */
-  fieldSources?: Record<string, string>;
 }
 
 export interface NoticeListItem {
@@ -56,6 +54,7 @@ export interface NoticeListItem {
   source: string;
   sourceLabel: string;
   projectCode: string;
+  tenderCode?: string | null;
   title: string;
   purchaser: string;
   agency: string;
@@ -75,9 +74,11 @@ export interface NoticeListItem {
   /** AI 解析置信度 0–1 */
   confidence?: number | null;
   /** AI 筛选结论 */
-  aiScreening?: "PASSED" | "FAILED";
+  aiScreening?: "PASSED" | "FAILED" | "UNKNOWN";
   /** 是否附带招标文件 */
   hasFiles?: boolean;
+  /** 记录首次入库时间 */
+  createdAt?: string;
 }
 
 export interface NoticeDetail extends NoticeListItem {
@@ -114,6 +115,7 @@ export interface OpportunityDetail {
   id: string;
   externalId: string;
   projectCode: string;
+  tenderCode?: string | null;
   title: string;
   purchaser: string;
   agency: string;

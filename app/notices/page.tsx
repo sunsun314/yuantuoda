@@ -6,10 +6,16 @@ import { Suspense, useEffect, useState, useTransition, type FormEvent } from "re
 import { Button } from "@/components/button";
 import { cn } from "@/components/cn";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { DeadlineRangeField } from "@/components/deadline-range-field";
 import { readDemoUser } from "@/components/demo-user";
 import { EmptyState } from "@/components/empty-state";
 import { FilterBar, FilterField } from "@/components/filter-bar";
-import { formatDateHour, remainingLabel, remainingToneClass } from "@/components/format";
+import {
+  formatDateHour,
+  formatDateTimeSeconds,
+  remainingLabel,
+  remainingToneClass,
+} from "@/components/format";
 import type { Classification, NoticeListItem } from "@/components/app-types";
 import { CRAWLER_SOURCE_OPTIONS } from "@/lib/dictionaries";
 import { NoticeAiStatusField } from "@/components/notice-ai-status";
@@ -20,6 +26,7 @@ import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { toNoticeListItem } from "@/components/view-adapters";
 import { listNotices, updateNoticeAiStatus } from "@/lib/actions/notice";
+import { defaultDeadlineDayRange } from "@/lib/convert";
 
 const PAGE_SIZE = 20;
 
@@ -34,6 +41,7 @@ const SCREENING_OPTIONS = [
   { value: "ALL", label: "全部 AI 筛选" },
   { value: "PASSED", label: "AI 识别通过" },
   { value: "FAILED", label: "AI 识别不通过" },
+  { value: "UNKNOWN", label: "未识别" },
 ];
 
 const DEADLINE_OPTIONS = [
@@ -44,10 +52,17 @@ const DEADLINE_OPTIONS = [
 
 type DeadlineFilter = (typeof DEADLINE_OPTIONS)[number]["value"];
 
-const SCREENING_LABEL: Record<"PASSED" | "FAILED", string> = {
+const SCREENING_LABEL: Record<"PASSED" | "FAILED" | "UNKNOWN", string> = {
   PASSED: "通过",
   FAILED: "未通过",
+  UNKNOWN: "未识别",
 };
+
+function screeningTone(value: "PASSED" | "FAILED" | "UNKNOWN"): string {
+  if (value === "PASSED") return "text-status-ok";
+  if (value === "FAILED") return "text-status-danger";
+  return "text-ink-muted";
+}
 
 const CLASSIFICATION_LABEL: Record<Classification, string> = {
   SIMPLE: "简单",
@@ -88,7 +103,25 @@ function NoticesContent() {
   const classification = searchParams.get("classification") ?? "ALL";
   const screening = searchParams.get("screening") ?? "ALL";
   const source = searchParams.get("source") ?? "ALL";
+  const unassigned = searchParams.get("unassigned") === "1";
   const deadline = (searchParams.get("deadline") ?? "ACTIVE") as DeadlineFilter;
+  const deadlineRange = searchParams.get("deadlineRange") ?? "";
+  const deadlineFromParam = searchParams.get("deadlineFrom") ?? "";
+  const deadlineToParam = searchParams.get("deadlineTo") ?? "";
+  const defaultRange = defaultDeadlineDayRange();
+  const hasExplicitDeadlineDates = Boolean(deadlineFromParam || deadlineToParam);
+  const useDefaultDeadlineRange =
+    !hasExplicitDeadlineDates && deadlineRange !== "all";
+  const deadlineFrom = useDefaultDeadlineRange
+    ? defaultRange.from
+    : hasExplicitDeadlineDates
+      ? deadlineFromParam
+      : "";
+  const deadlineTo = useDefaultDeadlineRange
+    ? defaultRange.to
+    : hasExplicitDeadlineDates
+      ? deadlineToParam
+      : "";
   const parsedPage = Number(searchParams.get("page") ?? "1");
   const page = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
 
@@ -102,7 +135,7 @@ function NoticesContent() {
   const [reloadToken, setReloadToken] = useState(0);
   const [pendingEdit, setPendingEdit] = useState<{
     notice: NoticeListItem;
-    aiScreening: "PASSED" | "FAILED";
+    aiScreening: "PASSED" | "FAILED" | "UNKNOWN";
     classification: Classification;
   } | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -116,9 +149,15 @@ function NoticesContent() {
     listNotices({
       keyword: keyword || undefined,
       classification: classification === "ALL" ? "ALL" : (classification as Classification),
-      screening: screening === "ALL" ? "ALL" : (screening as "PASSED" | "FAILED"),
+      screening:
+        screening === "ALL"
+          ? "ALL"
+          : (screening as "PASSED" | "FAILED" | "UNKNOWN"),
       source: source === "ALL" ? "ALL" : source,
+      unassignedOnly: unassigned || undefined,
       deadline,
+      deadlineFrom: deadlineFrom || undefined,
+      deadlineTo: deadlineTo || undefined,
       page,
       pageSize: PAGE_SIZE,
     })
@@ -143,32 +182,34 @@ function NoticesContent() {
     return () => {
       alive = false;
     };
-  }, [keyword, classification, screening, source, deadline, page, reloadToken]);
+  }, [keyword, classification, screening, source, unassigned, deadline, deadlineFrom, deadlineTo, page, reloadToken]);
 
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
 
   const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.min(page, lastPage);
-  const hasFilter =
+  const hasOtherFilter =
     Boolean(keyword) ||
     classification !== "ALL" ||
     screening !== "ALL" ||
     source !== "ALL" ||
+    unassigned ||
     deadline !== "ACTIVE";
 
-  const onlyDeadlineFilter =
-    !keyword &&
-    classification === "ALL" &&
-    screening === "ALL" &&
-    source === "ALL";
-  const scopeLabel = hasFilter
-    ? onlyDeadlineFilter && deadline === "EXPIRED"
-      ? "已截止标讯"
-      : onlyDeadlineFilter && deadline === "ALL"
-        ? "全部标讯"
-        : "筛选结果"
-    : "进行中标讯";
+  const scopeLabel = unassigned
+    ? "可报名未跟进标讯"
+    : hasOtherFilter
+      ? "筛选结果"
+      : useDefaultDeadlineRange
+      ? "近 3 天截止标讯"
+      : deadlineRange === "all"
+        ? deadline === "ACTIVE"
+          ? "全部进行中标讯"
+          : deadline === "EXPIRED"
+            ? "已截止标讯"
+            : "全部标讯"
+        : "筛选结果";
 
   if (!data && loading) return <NoticesFallback />;
 
@@ -197,7 +238,14 @@ function NoticesContent() {
     if (classification && classification !== "ALL") params.set("classification", classification);
     if (screening && screening !== "ALL") params.set("screening", screening);
     if (source && source !== "ALL") params.set("source", source);
+    if (unassigned) params.set("unassigned", "1");
     if (deadline !== "ACTIVE") params.set("deadline", deadline);
+    if (deadlineRange === "all" && !hasExplicitDeadlineDates) {
+      params.set("deadlineRange", "all");
+    } else {
+      if (deadlineFromParam) params.set("deadlineFrom", deadlineFromParam);
+      if (deadlineToParam) params.set("deadlineTo", deadlineToParam);
+    }
     if (nextPage > 1) params.set("page", String(nextPage));
     const query = params.toString();
     return query ? `/notices?${query}` : "/notices";
@@ -211,6 +259,15 @@ function NoticesContent() {
     const nextScreening = String(data.get("screening") ?? "ALL");
     const nextSource = String(data.get("source") ?? "ALL");
     const nextDeadline = String(data.get("deadline") ?? "ACTIVE");
+    const nextDeadlineFrom = String(data.get("deadlineFrom") ?? "").trim();
+    const nextDeadlineTo = String(data.get("deadlineTo") ?? "").trim();
+    const nextDeadlineRange = String(data.get("deadlineRange") ?? "").trim();
+    const nextUnassigned = unassigned && data.get("unassigned") === "1";
+
+    if (nextDeadlineFrom && nextDeadlineTo && nextDeadlineFrom > nextDeadlineTo) {
+      show("截止开始日期不能晚于结束日期", "error");
+      return;
+    }
 
     const params = new URLSearchParams();
     if (nextKeyword) params.set("keyword", nextKeyword);
@@ -223,8 +280,14 @@ function NoticesContent() {
     if (nextSource && nextSource !== "ALL") {
       params.set("source", nextSource);
     }
+    if (nextUnassigned) params.set("unassigned", "1");
     if (nextDeadline && nextDeadline !== "ACTIVE") {
       params.set("deadline", nextDeadline);
+    }
+    if (nextDeadlineFrom) params.set("deadlineFrom", nextDeadlineFrom);
+    if (nextDeadlineTo) params.set("deadlineTo", nextDeadlineTo);
+    if (!nextDeadlineFrom && !nextDeadlineTo && nextDeadlineRange === "all") {
+      params.set("deadlineRange", "all");
     }
     const query = params.toString();
 
@@ -267,20 +330,49 @@ function NoticesContent() {
 
   const columns: DataTableColumn<NoticeListItem>[] = [
     {
+      key: "code",
+      header: "编号",
+      width: "w-[12%]",
+      render: (notice) => {
+        const code = notice.tenderCode || notice.projectCode || "—";
+        return (
+          <span
+            className="block truncate font-mono text-[12px] tabular-nums text-ink-muted"
+            title={code}
+          >
+            {code}
+          </span>
+        );
+      },
+    },
+    {
+      key: "createdAt",
+      header: "探测时间",
+      width: "w-[13%]",
+      render: (notice) => (
+        <span
+          className="block truncate text-[12px] tabular-nums text-ink-muted"
+          title={formatDateTimeSeconds(notice.createdAt)}
+        >
+          {formatDateTimeSeconds(notice.createdAt)}
+        </span>
+      ),
+    },
+    {
       key: "title",
-      header: "标讯",
-      width: "w-[33%]",
+      header: "标讯名称",
+      width: "w-[25%]",
       render: (notice) => (
         <div className="min-w-0">
           <Link
             href={`/notices/${notice.id}`}
             title={notice.title}
-            className="block truncate text-[13px] font-medium text-ink transition-colors hover:text-brand"
+            className="block truncate text-[14px] font-medium text-ink transition-colors hover:text-brand"
           >
             {notice.title}
           </Link>
           <div
-            className="mt-0.5 truncate text-[10px] text-ink-faint"
+            className="mt-0.5 truncate text-[11px] text-ink-faint"
             title={`${notice.purchaser} · ${notice.region} · ${notice.sourceLabel}`}
           >
             {notice.purchaser} · {notice.region} · {notice.sourceLabel}
@@ -291,19 +383,19 @@ function NoticesContent() {
     {
       key: "aiScreening",
       header: "AI筛选",
-      width: "w-[11%]",
+      width: "w-[9%]",
       render: (notice) => {
-        const value = notice.aiScreening ?? "FAILED";
+        const value = notice.aiScreening ?? "UNKNOWN";
         return (
           <select
             aria-label="AI筛选状态"
             className={cn(
-              "h-7 w-full rounded border border-line bg-white px-1 text-[11px] focus:border-brand focus:outline-none",
-              value === "PASSED" ? "text-status-ok" : "text-status-danger",
+              "h-8 w-full rounded border border-line bg-white px-1.5 text-[12px] focus:border-brand focus:outline-none",
+              screeningTone(value),
             )}
             value={value}
             onChange={(event) => {
-              const next = event.target.value as "PASSED" | "FAILED";
+              const next = event.target.value as "PASSED" | "FAILED" | "UNKNOWN";
               if (next === value) return;
               setEditError(null);
               setPendingEdit({
@@ -315,6 +407,7 @@ function NoticesContent() {
           >
             <option value="PASSED">通过</option>
             <option value="FAILED">未通过</option>
+            <option value="UNKNOWN">未识别</option>
           </select>
         );
       },
@@ -322,14 +415,14 @@ function NoticesContent() {
     {
       key: "aiClassification",
       header: "AI分类",
-      width: "w-[11%]",
+      width: "w-[9%]",
       render: (notice) => {
         const value = notice.classification ?? "UNKNOWN";
         return (
           <select
             aria-label="AI分类"
             className={cn(
-              "h-7 w-full rounded border border-line bg-white px-1 text-[11px] focus:border-brand focus:outline-none",
+              "h-8 w-full rounded border border-line bg-white px-1.5 text-[12px] focus:border-brand focus:outline-none",
               classificationTone(value),
             )}
             value={value}
@@ -339,7 +432,7 @@ function NoticesContent() {
               setEditError(null);
               setPendingEdit({
                 notice,
-                aiScreening: notice.aiScreening ?? "FAILED",
+                aiScreening: notice.aiScreening ?? "UNKNOWN",
                 classification: next,
               });
             }}
@@ -354,7 +447,7 @@ function NoticesContent() {
     {
       key: "aiCompleteness",
       header: "数据完备",
-      width: "w-[11%]",
+      width: "w-[9%]",
       render: (notice) => (
         <NoticeAiStatusField
           field="completeness"
@@ -366,20 +459,20 @@ function NoticesContent() {
     {
       key: "deadline",
       header: "截止",
-      width: "w-[18%]",
+      width: "w-[10%]",
       render: (notice) => {
         const deadlineText = formatDateHour(notice.bidDeadline);
         return (
           <div className="min-w-0">
             <div
-              className="truncate text-[11px] tabular-nums text-ink"
+              className="truncate text-[12px] tabular-nums text-ink"
               title={deadlineText}
             >
               {deadlineText}
             </div>
             <div
               className={cn(
-                "truncate text-[10px]",
+                "truncate text-[11px]",
                 remainingToneClass(notice.bidDeadline),
               )}
             >
@@ -393,12 +486,12 @@ function NoticesContent() {
       key: "actions",
       header: "操作",
       align: "right",
-      width: "w-[16%]",
+      width: "w-[13%]",
       render: (notice) => (
         <div className="flex items-center justify-end gap-2 whitespace-nowrap">
           <Link
             href={`/notices/${notice.id}`}
-            className="text-[11px] text-brand hover:text-brand-dark"
+            className="text-[12px] text-brand hover:text-brand-dark"
           >
             查看
           </Link>
@@ -411,14 +504,14 @@ function NoticesContent() {
           {notice.noticeStatus === "IGNORED" ||
           notice.classification === "UNKNOWN" ? (
             <Tooltip content="AI 分类未知，立项前需人工确认">
-              <span className="cursor-not-allowed text-[11px] text-ink-faint">
+              <span className="cursor-not-allowed text-[12px] text-ink-faint">
                 立项
               </span>
             </Tooltip>
           ) : (
             <Link
               href={`/notices/${notice.id}`}
-              className="text-[11px] text-brand hover:text-brand-dark"
+              className="text-[12px] text-brand hover:text-brand-dark"
             >
               立项
             </Link>
@@ -432,11 +525,13 @@ function NoticesContent() {
     <>
       <PageHeader
         title="AI 投标标讯"
-        subtitle={`${scopeLabel}共 ${total} 条 · 每页 ${PAGE_SIZE} 条 · 按截止时间排序`}
+        subtitle={`${scopeLabel}共 ${total} 条 · 每页 ${PAGE_SIZE} 条 · 按探测时间倒序`}
       />
 
       <form onSubmit={applyFilters}>
+        {unassigned ? <input type="hidden" name="unassigned" value="1" /> : null}
         <FilterBar
+          nowrap
           actions={
             <>
               <Button variant="secondary" onClick={resetFilters} disabled={isPending}>
@@ -448,18 +543,18 @@ function NoticesContent() {
             </>
           }
         >
-          <FilterField label="关键词" className="w-[260px]">
+          <FilterField label="关键词" className="w-[170px]">
             <input
               key={`keyword-${keyword}`}
               name="keyword"
               defaultValue={keyword}
               className="input"
-              placeholder="标题 / 采购人 / 项目编号"
+              placeholder="标题 / 采购人 / 编号"
               autoComplete="off"
             />
           </FilterField>
 
-          <FilterField label="AI 筛选" className="w-[160px]">
+          <FilterField label="AI 筛选" className="w-[130px]">
             <select
               key={`screening-${screening}`}
               name="screening"
@@ -474,7 +569,7 @@ function NoticesContent() {
             </select>
           </FilterField>
 
-          <FilterField label="AI 分类" className="w-[140px]">
+          <FilterField label="AI 分类" className="w-[120px]">
             <select
               key={`classification-${classification}`}
               name="classification"
@@ -489,7 +584,7 @@ function NoticesContent() {
             </select>
           </FilterField>
 
-          <FilterField label="数据来源" className="w-[220px]">
+          <FilterField label="数据来源" className="w-[130px]">
             <select
               key={`source-${source}`}
               name="source"
@@ -505,7 +600,7 @@ function NoticesContent() {
             </select>
           </FilterField>
 
-          <FilterField label="截止状态" className="w-[140px]">
+          <FilterField label="截止状态" className="w-[110px]">
             <select
               key={`deadline-${deadline}`}
               name="deadline"
@@ -519,11 +614,18 @@ function NoticesContent() {
               ))}
             </select>
           </FilterField>
+
+          <DeadlineRangeField
+            key={`deadline-${deadlineFrom}-${deadlineTo}`}
+            initialFrom={deadlineFrom}
+            initialTo={deadlineTo}
+            className="w-[280px]"
+          />
         </FilterBar>
       </form>
 
       <DataTable
-        tableClassName="table-fixed"
+        tableClassName="table-fixed min-w-[1320px]"
         columns={columns}
         rows={items}
         rowKey={(notice) => notice.id}
@@ -575,7 +677,7 @@ function NoticesContent() {
 
             <div className="space-y-3 px-5 py-4">
               <p
-                className="truncate text-[12px] text-ink-muted"
+                className="truncate text-[13px] text-ink-muted"
                 title={pendingEdit.notice.title}
               >
                 {pendingEdit.notice.title}
@@ -583,18 +685,16 @@ function NoticesContent() {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-3 rounded-md border border-line px-3 py-2">
-                  <span className="text-[12px] text-ink-muted">AI筛选</span>
-                  <span className="text-[12px]">
+                  <span className="text-[13px] text-ink-muted">AI筛选</span>
+                  <span className="text-[13px]">
                     <span className="text-ink-faint">
-                      {SCREENING_LABEL[pendingEdit.notice.aiScreening ?? "FAILED"]}{" "}
+                      {SCREENING_LABEL[pendingEdit.notice.aiScreening ?? "UNKNOWN"]}{" "}
                       →{" "}
                     </span>
                     <span
                       className={cn(
                         "font-medium",
-                        pendingEdit.aiScreening === "PASSED"
-                          ? "text-status-ok"
-                          : "text-status-danger",
+                        screeningTone(pendingEdit.aiScreening),
                       )}
                     >
                       {SCREENING_LABEL[pendingEdit.aiScreening]}
@@ -603,8 +703,8 @@ function NoticesContent() {
                 </div>
 
                 <div className="flex items-center justify-between gap-3 rounded-md border border-line px-3 py-2">
-                  <span className="text-[12px] text-ink-muted">AI分类</span>
-                  <span className="text-[12px]">
+                  <span className="text-[13px] text-ink-muted">AI分类</span>
+                  <span className="text-[13px]">
                     <span className="text-ink-faint">
                       {CLASSIFICATION_LABEL[
                         pendingEdit.notice.classification ?? "UNKNOWN"
@@ -624,7 +724,7 @@ function NoticesContent() {
               </div>
 
               {editError ? (
-                <p className="rounded-md border border-status-danger/30 bg-status-danger/5 px-3 py-2 text-[12px] text-status-danger">
+                <p className="rounded-md border border-status-danger/30 bg-status-danger/5 px-3 py-2 text-[13px] text-status-danger">
                   {editError}
                 </p>
               ) : null}

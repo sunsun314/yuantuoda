@@ -25,7 +25,13 @@ export function NoticeRescreenAction({ noticeId }: { noticeId: string }) {
       });
       if (result.ok) {
         show(
-          `AI 筛选：${result.data.status === "PASSED" ? "通过" : "不通过"} · ${result.data.reason}`,
+          `AI 筛选：${
+            result.data.status === "PASSED"
+              ? "通过"
+              : result.data.status === "FAILED"
+                ? "未通过"
+                : "未识别"
+          } · ${result.data.reason}`,
         );
         router.refresh();
       } else {

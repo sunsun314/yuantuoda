@@ -11,7 +11,7 @@ const CLASSIFICATION_META: Record<
 };
 
 const BADGE_CLASS =
-  "inline-flex h-5 items-center whitespace-nowrap rounded px-1.5 text-[10px] font-medium";
+  "inline-flex h-5 items-center whitespace-nowrap rounded px-1.5 text-[11px] font-medium";
 
 export type NoticeAiStatusFieldKey =
   | "screening"
@@ -27,21 +27,27 @@ export type NoticeAiStatusFieldKey =
 export function getNoticeAiStatus(
   classification?: Classification | null,
   hasFiles?: boolean,
-  aiScreening?: "PASSED" | "FAILED",
+  aiScreening?: "PASSED" | "FAILED" | "UNKNOWN",
 ) {
   const cls = classification ?? "UNKNOWN";
   const meta = CLASSIFICATION_META[cls];
-  const passed = aiScreening
-    ? aiScreening === "PASSED"
-    : cls !== "UNKNOWN";
+  const screeningStatus = aiScreening ?? "UNKNOWN";
   const complete = Boolean(hasFiles);
 
   return {
     screening: {
-      label: passed ? "通过" : "未通过",
-      className: passed
-        ? "bg-status-ok/10 text-status-ok"
-        : "bg-status-danger/10 text-status-danger",
+      label:
+        screeningStatus === "PASSED"
+          ? "通过"
+          : screeningStatus === "FAILED"
+            ? "未通过"
+            : "未识别",
+      className:
+        screeningStatus === "PASSED"
+          ? "bg-status-ok/10 text-status-ok"
+          : screeningStatus === "FAILED"
+            ? "bg-status-danger/10 text-status-danger"
+            : "bg-surface text-ink-muted",
     },
     classification: {
       label: meta.label,
@@ -65,7 +71,7 @@ export function NoticeAiStatusField({
   field: NoticeAiStatusFieldKey;
   classification?: Classification | null;
   hasFiles?: boolean;
-  aiScreening?: "PASSED" | "FAILED";
+  aiScreening?: "PASSED" | "FAILED" | "UNKNOWN";
 }) {
   const status = getNoticeAiStatus(
     classification,
@@ -84,7 +90,7 @@ export function NoticeAiStatusBadges({
 }: {
   classification?: Classification | null;
   hasFiles?: boolean;
-  aiScreening?: "PASSED" | "FAILED";
+  aiScreening?: "PASSED" | "FAILED" | "UNKNOWN";
 }) {
   const status = getNoticeAiStatus(
     classification,

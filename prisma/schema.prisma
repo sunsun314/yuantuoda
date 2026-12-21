@@ -49,6 +49,8 @@ model Opportunity {
   id              Int       @id @default(autoincrement())
   title           String    @db.Text
   projectCode     String?   @map("project_code")
+  /// 招标编号 / 源头项目编号：从标题拆出或采集页提取，立项后仍保留
+  tenderCode      String?   @map("tender_code")
   /// 采集源：demo（演示数据统一标记）
   source          String
   sourceUrl       String?   @map("source_url") @db.Text
@@ -335,7 +337,7 @@ model CrawlerConfig {
   dailyEnd        String?   @map("daily_end")
   /// 每轮最多入库条数
   maxItemsPerRun  Int       @default(3) @map("max_items_per_run")
-  /// 失败重试次数
+  /// 已废弃（页面已移除失败重试功能）；保留列以兼容历史表结构
   retryLimit      Int       @default(1) @map("retry_limit")
   note            String?   @db.Text
   lastRunAt       DateTime? @map("last_run_at")
@@ -392,6 +394,31 @@ model BidReview {
   opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
 
   @@map("bid_review")
+}
+
+// ============================================================
+// 成交复盘 AI 建议：最近 2 周成功/失败案例生成的文本建议
+// ============================================================
+
+model BidReviewAdvice {
+  id              Int      @id @default(autoincrement())
+  periodStart     DateTime @map("period_start")
+  periodEnd       DateTime @map("period_end")
+  successCount    Int      @default(0) @map("success_count")
+  failedCount     Int      @default(0) @map("failed_count")
+  exceptionCount  Int      @default(0) @map("exception_count")
+  feedbackCount   Int      @default(0) @map("feedback_count")
+  /// Markdown / 纯文本建议正文
+  content         String   @db.LongText
+  /// AI / RULE
+  source          String   @default("AI")
+  model           String?
+  generatedBy     Int?     @map("generated_by")
+  generatedByName String?  @map("generated_by_name")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("bid_review_advice")
 }
 
 // ============================================================
@@ -468,6 +495,27 @@ model Company {
 
   @@index([status])
   @@map("company")
+}
+
+// ============================================================
+// 报价文件模板：固定 Word 模板，生成报价文件时选择使用
+// ============================================================
+
+model QuoteTemplate {
+  id             Int      @id @default(autoincrement())
+  name           String   @db.Text
+  description    String?  @db.Text
+  fileName       String   @map("file_name") @db.Text
+  /// storage/quote-template/... 下的模板文件
+  filePath       String   @map("file_path") @db.Text
+  fileSize       Int      @map("file_size")
+  uploadedBy     Int?     @map("uploaded_by")
+  uploadedByName String?  @map("uploaded_by_name")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([createdAt])
+  @@map("quote_template")
 }
 
 // ============================================================

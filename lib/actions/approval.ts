@@ -8,10 +8,22 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "../db";
 import { requireBidLead } from "../authz";
-import { pickId, shanghaiYmd } from "../convert";
+import { decimalToNumber, pickId, shanghaiYmd } from "../convert";
+import { categoryName, regionName } from "../dictionaries";
 import { nextDueFor } from "../flow";
 import { stringifyJson, parseJson } from "../json";
-import { readParsed } from "../mappers";
+import { readMaterialTable } from "../material-table";
+import {
+  normalizeRequirements,
+  readFiles,
+  readParsed,
+  readQuoteItems,
+} from "../mappers";
+import {
+  readGroupSelections,
+  readInquiryGroups,
+  stitchSelectedItems,
+} from "../group-quote";
 import {
   buildCostJson,
   isValidMargin,
@@ -19,6 +31,7 @@ import {
   toMoney,
   type CostJson,
 } from "../cost";
+import { readMarginAdvice } from "../margin-advice";
 import type {
   ActionResult,
   ApprovalListItem,
@@ -26,6 +39,7 @@ import type {
   ListApprovalsParams,
   ListResult,
   ParsedNotice,
+  QuoteItem,
   Stage,
 } from "../types";
 import { writeLog } from "./log";
@@ -65,7 +79,32 @@ export async function listApprovals(
       prisma.approval.count({ where }),
       prisma.approval.findMany({
         where,
-        include: { opportunity: { select: { title: true, purchaser: true } } },
+        include: {
+          opportunity: {
+            select: {
+              title: true,
+              purchaser: true,
+              marginAdviceJson: true,
+              projectCode: true,
+              tenderCode: true,
+              regionCode: true,
+              categoryCode: true,
+              publishAt: true,
+              bidDeadline: true,
+              files: true,
+              rawText: false,
+              parsedJson: true,
+              materialTableJson: true,
+              selectedQuoteId: true,
+              costJson: true,
+              inquiryGroupsJson: true,
+              groupSelectionsJson: true,
+              quotes: {
+                include: { supplier: { select: { name: true } } },
+              },
+            },
+          },
+        },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         skip: (page - 1) * pageSize,
         take: pageSize,
@@ -75,19 +114,159 @@ export async function listApprovals(
     return {
       ok: true,
       data: {
-        items: rows.map((row) => ({
-          id: row.id.toString(),
-          opportunityId: row.opportunityId.toString(),
-          type: row.type as ApprovalListItem["type"],
-          status: row.status as ApprovalStatus,
-          title: row.opportunity.title,
-          purchaser: row.opportunity.purchaser,
-          requestedByName: row.requestedByName,
-          createdAt: row.createdAt.toISOString(),
-          decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
-          decisionNote: row.decisionNote,
-          payload: parseJson<unknown>(row.payloadJson, null),
-        })),
+        items: rows.map((row) => {
+          const payload = parseJson<unknown>(row.payloadJson, null);
+          const payloadRecord =
+            payload && typeof payload === "object"
+              ? (payload as Record<string, unknown>)
+              : {};
+          const opportunity = row.opportunity;
+          let rawInfo: ApprovalListItem["rawInfo"] = null;
+
+          if (row.type === "FINAL_PRICE") {
+            const parsed = readParsed(opportunity.parsedJson);
+            const parsedFields = parsed?.fields ?? {};
+            const fields: Record<string, string> = {};
+            for (const [key, value] of Object.entries(parsedFields)) {
+              if (value === null || value === undefined || value === "") continue;
+              fields[key] = String(value);
+            }
+            const material = readMaterialTable(opportunity.materialTableJson);
+            const requirements = normalizeRequirements(parsed?.requirements ?? []);
+            const productColumns =
+              material?.columns ?? ["序号", "产品名称", "规格型号", "单位", "数量", "备注"];
+            const productRows = material
+              ? material.rows.slice(0, 500)
+              : requirements.slice(0, 500).map((line) => [
+                  String(line.lineNo),
+                  line.name,
+                  line.spec || "",
+                  line.unit || "",
+                  String(line.qty ?? 0),
+                  line.remark || "",
+                ]);
+
+            const groups = readInquiryGroups(opportunity.inquiryGroupsJson);
+            const selections = readGroupSelections(opportunity.groupSelectionsJson);
+            const quoteInputs = opportunity.quotes.map((quote) => ({
+              id: quote.id.toString(),
+              supplierId: quote.supplierId.toString(),
+              supplierName: quote.supplier.name,
+              goodsCost: decimalToNumber(quote.goodsCost) ?? 0,
+              freightCost: decimalToNumber(quote.freightCost) ?? 0,
+              taxCost: decimalToNumber(quote.taxCost) ?? 0,
+              otherCost: decimalToNumber(quote.otherCost) ?? 0,
+              items: readQuoteItems(quote.items),
+            }));
+            let quoteItems: QuoteItem[] = [];
+            let supplierNames: string[] = [];
+            if (groups.length > 0 && selections.length > 0) {
+              quoteItems = stitchSelectedItems(groups, selections, quoteInputs);
+              supplierNames = [
+                ...new Set(selections.map((item) => item.supplierName).filter(Boolean)),
+              ];
+            } else {
+              const selected = opportunity.quotes.find(
+                (quote) =>
+                  quote.isSelected ||
+                  (opportunity.selectedQuoteId !== null &&
+                    quote.id === opportunity.selectedQuoteId),
+              );
+              if (selected) {
+                quoteItems = readQuoteItems(selected.items);
+                supplierNames = [selected.supplier.name];
+              }
+            }
+            const fallbackSupplier =
+              typeof payloadRecord.supplierName === "string"
+                ? payloadRecord.supplierName
+                : null;
+            const quoteInfo =
+              supplierNames.length > 0 || quoteItems.length > 0
+                ? {
+                    supplierName:
+                      supplierNames.join("、") || fallbackSupplier,
+                    groups: selections.map((item) => ({
+                      groupName: item.groupName,
+                      supplierName: item.supplierName,
+                      amount: item.amount,
+                    })),
+                    items: quoteItems,
+                  }
+                : null;
+
+            const payloadCost =
+              payloadRecord.cost && typeof payloadRecord.cost === "object"
+                ? (payloadRecord.cost as Record<string, unknown>)
+                : null;
+            const storedCost = readCostJson(opportunity.costJson);
+            const priceInfo = payloadCost
+              ? {
+                  goodsCost: Number(payloadCost.goodsCost) || 0,
+                  freightCost: Number(payloadCost.freightCost) || 0,
+                  taxCost: Number(payloadCost.taxCost) || 0,
+                  otherCost: Number(payloadCost.otherCost) || 0,
+                  landedCost: Number(payloadCost.landedCost) || 0,
+                  targetMargin: Number(payloadCost.targetMargin) || 0,
+                  suggestedPrice: Number(payloadCost.suggestedPrice) || 0,
+                }
+              : storedCost
+                ? {
+                    goodsCost: storedCost.goodsCost,
+                    freightCost: storedCost.freightCost,
+                    taxCost: storedCost.taxCost,
+                    otherCost: storedCost.otherCost,
+                    landedCost: storedCost.landedCost,
+                    targetMargin: storedCost.targetMargin,
+                    suggestedPrice: storedCost.suggestedPrice,
+                  }
+                : null;
+
+            rawInfo = {
+              tender: {
+                title: opportunity.title,
+                purchaser: opportunity.purchaser,
+                tenderCode: opportunity.tenderCode,
+                projectCode: opportunity.projectCode,
+                regionName: regionName(opportunity.regionCode),
+                categoryName: categoryName(opportunity.categoryCode),
+                publishAt: opportunity.publishAt
+                  ? opportunity.publishAt.toISOString()
+                  : null,
+                bidDeadline: opportunity.bidDeadline
+                  ? opportunity.bidDeadline.toISOString()
+                  : null,
+                fields,
+                productColumns,
+                productRows,
+                files: readFiles(opportunity.files).map((file) => ({
+                  name: file.name,
+                  path: file.path,
+                  size: file.size,
+                })),
+              },
+              quote: quoteInfo,
+              price: priceInfo,
+            };
+          }
+
+          return {
+            id: row.id.toString(),
+            opportunityId: row.opportunityId.toString(),
+            type: row.type as ApprovalListItem["type"],
+            status: row.status as ApprovalStatus,
+            title: row.opportunity.title,
+            purchaser: row.opportunity.purchaser,
+            requestedByName: row.requestedByName,
+            createdAt: row.createdAt.toISOString(),
+            decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
+            decisionNote: row.decisionNote,
+            marginAdviceReason:
+              readMarginAdvice(row.opportunity.marginAdviceJson)?.reason ?? null,
+            rawInfo,
+            payload,
+          };
+        }),
         total,
       },
     };

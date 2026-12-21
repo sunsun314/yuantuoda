@@ -1,7 +1,7 @@
 "use server";
 
 /**
- * AI 报价建议：规则评分先排序，再由 DeepSeek 结合项目、报价、交期与资质给出最终建议。
+ * AI 报价建议：规则评分先排序，再由 DeepSeek 结合项目、报价与资质给出最终建议。
  * 模型失败时自动回落到规则建议，保证演示不空场。
  */
 import { prisma } from "../db";
@@ -102,15 +102,12 @@ export async function generateQuoteAdvice(
         const rule = ruleById.get(id);
         return {
           quoteId: id,
-          quoteNo: row.quoteNo,
           supplierName: row.supplier.name,
           finalCost: decimalToNumber(row.finalCost) ?? 0,
           goodsCost: decimalToNumber(row.goodsCost) ?? 0,
           freightCost: decimalToNumber(row.freightCost) ?? 0,
           taxCost: decimalToNumber(row.taxCost) ?? 0,
           otherCost: decimalToNumber(row.otherCost) ?? 0,
-          leadDays: row.leadDays,
-          validUntil: row.validUntil ? row.validUntil.toISOString() : null,
           supplierRating: decimalToNumber(row.supplier.rating),
           credentialExpired: isCredentialExpired(row.supplier.qualifications),
           ruleScore: rule?.score ?? 0,

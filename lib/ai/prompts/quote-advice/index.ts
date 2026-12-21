@@ -12,8 +12,8 @@ export const QUOTE_ADVICE_SYSTEM_PROMPT = `你是资深投标采购评标顾问�
 输入是同一个采购项目的有效报价、供应商资质和规则评分。请严格输出 JSON，不要 Markdown、不要解释。
 
 重要规则：
-1. 只能从输入 candidates 的 quoteId 中选择，不得编造供应商、价格、交期或资质。
-2. 不要只看最低价，要综合落地成本、交期、供应商评分、资质有效期、报价有效期和履约风险。
+1. 只能从输入 candidates 的 quoteId 中选择，不得编造供应商、价格或资质。
+2. 不要只看最低价，要综合落地成本、供应商评分、资质有效期和履约风险。
 3. 必须恰好推荐一家；如果最低价存在明显风险，可以推荐价格略高但更稳妥的供应商，并说明原因。
 4. summary 用 1-2 句话说明最终建议和核心取舍；reason 说明该报价的优势；risk 说明需要确认的风险，没有风险填 null。
 5. 输出结构：
@@ -32,15 +32,12 @@ export const QUOTE_ADVICE_SYSTEM_PROMPT = `你是资深投标采购评标顾问�
 
 export interface QuoteAdviceCandidate {
   quoteId: string;
-  quoteNo: string | null;
   supplierName: string;
   finalCost: number;
   goodsCost: number;
   freightCost: number;
   taxCost: number;
   otherCost: number;
-  leadDays: number | null;
-  validUntil: string | null;
   supplierRating: number | null;
   credentialExpired: boolean;
   ruleScore: number;
@@ -85,7 +82,6 @@ ${JSON.stringify(
 ${JSON.stringify(
     ctx.candidates.map((candidate) => ({
       quoteId: candidate.quoteId,
-      quoteNo: candidate.quoteNo,
       supplierName: candidate.supplierName,
       finalCost: candidate.finalCost,
       costBreakdown: {
@@ -94,8 +90,6 @@ ${JSON.stringify(
         taxCost: candidate.taxCost,
         otherCost: candidate.otherCost,
       },
-      leadDays: candidate.leadDays,
-      quoteValidUntil: candidate.validUntil,
       supplierRating: candidate.supplierRating,
       credentialExpired: candidate.credentialExpired,
       ruleScore: candidate.ruleScore,
@@ -106,8 +100,7 @@ ${JSON.stringify(
   )}
 
 请重点判断：
-- 最低价是否值得推荐，是否存在交期、资质或报价有效期风险；
-- 价格略高但交期更稳、资质更完整的供应商是否更适合；
-- 预算与投标截止时间是否允许选择交期更长的供应商；
+- 最低价是否值得推荐，是否存在资质或履约风险；
+- 价格略高但资质更完整的供应商是否更适合；
 - 需要业务员在采用前进一步确认的风险点。`;
 }

@@ -577,7 +577,6 @@ export async function submitCostForApproval(input: {
           payloadJson: stringifyJson({
             cost,
             supplierName: groupedSupplierName ?? quote?.supplier.name ?? null,
-            quoteNo: quote?.quoteNo ?? null,
           }),
         },
       });

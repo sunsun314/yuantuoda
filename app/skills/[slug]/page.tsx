@@ -236,14 +236,14 @@ export default function SkillDetailPage() {
       render: (item) => (
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-ink-muted">
+            <span className="rounded bg-surface px-1.5 py-0.5 text-[12px] font-medium tabular-nums text-ink-muted">
               v{item.version}
             </span>
-            <span className="truncate text-[13px] font-medium text-ink">
+            <span className="truncate text-[14px] font-medium text-ink">
               {item.name}
             </span>
           </div>
-          <p className="mt-1 line-clamp-2 text-[12px] leading-5 text-ink-muted">
+          <p className="mt-1 line-clamp-2 text-[13px] leading-5 text-ink-muted">
             {item.description ?? "—"}
           </p>
         </div>
@@ -254,7 +254,7 @@ export default function SkillDetailPage() {
       header: "所属功能",
       width: "min-w-[150px]",
       render: (item) => (
-        <span className="text-[12px] text-ink-muted">{item.typeLabel}</span>
+        <span className="text-[13px] text-ink-muted">{item.typeLabel}</span>
       ),
     },
     {
@@ -262,7 +262,7 @@ export default function SkillDetailPage() {
       header: "来源",
       width: "min-w-[120px]",
       render: (item) => (
-        <div className="text-[12px] leading-5">
+        <div className="text-[13px] leading-5">
           <div className={item.isBuiltin ? "text-ink" : "text-brand"}>
             {item.isBuiltin ? "系统内置" : "本地上传"}
           </div>
@@ -275,13 +275,13 @@ export default function SkillDetailPage() {
       header: "解析记录",
       width: "min-w-[150px]",
       render: (item) => (
-        <div className="text-[12px] leading-5 text-ink-muted">
+        <div className="text-[13px] leading-5 text-ink-muted">
           <div>
             {item.isBuiltin ? "内置配置" : `${item.entryCount} 个文件`}
             <span className="mx-1 text-ink-faint">·</span>
             {formatSize(item.fileSize)}
           </div>
-          <div className="max-w-[180px] truncate text-[11px] text-ink-faint" title={item.fileName}>
+          <div className="max-w-[180px] truncate text-[12px] text-ink-faint" title={item.fileName}>
             {item.fileName}
           </div>
         </div>
@@ -293,23 +293,23 @@ export default function SkillDetailPage() {
       width: "min-w-[140px]",
       render: (item) =>
         item.rulesText ? (
-          <div className="text-[12px] leading-5">
+          <div className="text-[13px] leading-5">
             <div className="text-status-ok">
               已解析 <span className="tabular-nums">{item.rulesText.length}</span> 字
             </div>
             <div
-              className="max-w-[160px] truncate text-[11px] text-ink-faint"
+              className="max-w-[160px] truncate text-[12px] text-ink-faint"
               title={item.rulesError ?? item.rulesModel ?? ""}
             >
               {item.rulesModel ?? "—"}
             </div>
           </div>
         ) : (
-          <div className="text-[12px] leading-5">
+          <div className="text-[13px] leading-5">
             <div className="text-ink-muted">未解析</div>
             {item.rulesError ? (
               <div
-                className="max-w-[160px] truncate text-[11px] text-status-warn"
+                className="max-w-[160px] truncate text-[12px] text-status-warn"
                 title={item.rulesError}
               >
                 {item.rulesError}
@@ -323,10 +323,10 @@ export default function SkillDetailPage() {
       header: "上传 / 启用时间",
       width: "min-w-[150px]",
       render: (item) => (
-        <div className="text-[12px] leading-5 text-ink-muted">
+        <div className="text-[13px] leading-5 text-ink-muted">
           <div>{formatDateTime(item.createdAt)}</div>
           {item.activatedAt ? (
-            <div className="text-[11px] text-ink-faint">
+            <div className="text-[12px] text-ink-faint">
               启用 {formatDateTime(item.activatedAt)}
             </div>
           ) : null}
@@ -339,12 +339,12 @@ export default function SkillDetailPage() {
       width: "min-w-[90px]",
       render: (item) =>
         item.isActive ? (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-status-ok/10 px-2 py-0.5 text-[11px] font-medium text-status-ok">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-status-ok/10 px-2 py-0.5 text-[12px] font-medium text-status-ok">
             <span className="h-1.5 w-1.5 rounded-full bg-status-ok" />
             当前使用
           </span>
         ) : (
-          <span className="text-[12px] text-ink-faint">可用</span>
+          <span className="text-[13px] text-ink-faint">可用</span>
         ),
     },
     {
@@ -357,7 +357,7 @@ export default function SkillDetailPage() {
           {item.fileUrl ? (
             <a
               href={item.fileUrl}
-              className="text-[12px] text-brand hover:text-brand-dark"
+              className="text-[13px] text-brand hover:text-brand-dark"
               target="_blank"
               rel="noreferrer"
             >
@@ -365,7 +365,7 @@ export default function SkillDetailPage() {
             </a>
           ) : null}
           {item.isActive ? (
-            <span className="text-[12px] font-medium text-ink-faint">当前使用</span>
+            <span className="text-[13px] font-medium text-ink-faint">当前使用</span>
           ) : (
             <Button size="sm" variant="secondary" onClick={() => handleActivate(item)}>
               设为当前
@@ -388,7 +388,7 @@ export default function SkillDetailPage() {
               href={`/skills/${item.slug}`}
               aria-current={item.type === meta.type ? "page" : undefined}
               className={cn(
-                "inline-flex h-10 items-center border-b-2 px-3 text-[13px] transition-colors",
+                "inline-flex h-10 items-center border-b-2 px-3 text-[14px] transition-colors",
                 item.type === meta.type
                   ? "border-brand font-medium text-brand"
                   : "border-transparent text-ink-muted hover:border-line hover:text-ink",
@@ -402,7 +402,7 @@ export default function SkillDetailPage() {
 
       {error ? (
         <div className="card mb-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <span className="text-[13px] text-status-danger">{error}</span>
+          <span className="text-[14px] text-status-danger">{error}</span>
           <Button size="sm" variant="secondary" onClick={reload}>
             重试
           </Button>
@@ -418,7 +418,7 @@ export default function SkillDetailPage() {
                 {active ? (
                   <span
                     className={cn(
-                      "rounded px-1.5 py-0.5 text-[11px] font-medium leading-4",
+                      "rounded px-1.5 py-0.5 text-[12px] font-medium leading-4",
                       active.isBuiltin
                         ? "bg-surface text-ink-muted"
                         : "bg-brand-soft text-brand",
@@ -434,14 +434,14 @@ export default function SkillDetailPage() {
                     <span className="text-[15px] font-semibold text-ink">
                       {active.name}
                     </span>
-                    <span className="rounded bg-surface px-1.5 py-0.5 text-[11px] tabular-nums text-ink-muted">
+                    <span className="rounded bg-surface px-1.5 py-0.5 text-[12px] tabular-nums text-ink-muted">
                       v{active.version}
                     </span>
                   </div>
-                  <p className="mt-1.5 max-w-2xl text-[12px] leading-5 text-ink-muted">
+                  <p className="mt-1.5 max-w-2xl text-[13px] leading-5 text-ink-muted">
                     {active.description ?? "暂无描述"}
                   </p>
-                  <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[12px] leading-5 text-ink-muted">
+                  <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[13px] leading-5 text-ink-muted">
                     <div>
                       来源：
                       <span className="text-ink">
@@ -469,32 +469,32 @@ export default function SkillDetailPage() {
                   {!active.isBuiltin ? (
                     active.rulesText ? (
                       <details className="mt-3 rounded-md border border-line bg-surface/40 px-3 py-2">
-                        <summary className="cursor-pointer text-[12px] font-medium text-ink">
+                        <summary className="cursor-pointer text-[13px] font-medium text-ink">
                           业务规则（{active.rulesText.length} 字 · {active.rulesModel ?? "—"}）
                         </summary>
-                        <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap text-[12px] leading-5 text-ink-muted">
+                        <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap text-[13px] leading-5 text-ink-muted">
 {active.rulesText}
                         </pre>
                         {active.rulesError ? (
-                          <p className="mt-1 text-[11px] text-status-warn">
+                          <p className="mt-1 text-[12px] text-status-warn">
                             解析提示：{active.rulesError}
                           </p>
                         ) : null}
                       </details>
                     ) : (
-                      <p className="mt-3 rounded-md border border-status-warn/30 bg-status-warn/5 px-3 py-2 text-[12px] text-status-warn">
+                      <p className="mt-3 rounded-md border border-status-warn/30 bg-status-warn/5 px-3 py-2 text-[13px] text-status-warn">
                         该 Skill 还没有解析出业务规则，启用后不会追加到提示词。
                         {active.rulesError ? `（${active.rulesError}）` : ""}
                       </p>
                     )
                   ) : (
-                    <p className="mt-3 rounded-md bg-surface px-3 py-2 text-[12px] text-ink-muted">
+                    <p className="mt-3 rounded-md bg-surface px-3 py-2 text-[13px] text-ink-muted">
                       系统内置版本没有额外业务规则，启用时使用默认提示词。
                     </p>
                   )}
                 </>
               ) : (
-                <p className="mt-2 text-[12px] text-ink-muted">
+                <p className="mt-2 text-[13px] text-ink-muted">
                   当前还没有启用的 Skill。
                 </p>
               )}
@@ -525,7 +525,7 @@ export default function SkillDetailPage() {
 
         <section className="card px-5 py-4">
           <h2 className="text-[14px] font-semibold text-ink">上传 Skill 文档</h2>
-          <p className="mt-1 text-[12px] leading-5 text-ink-muted">
+          <p className="mt-1 text-[13px] leading-5 text-ink-muted">
             支持直接上传 Skill.md，或包含 SKILL.md 的 ZIP 包。
             上传后会自动调用 AI 提取其中的业务规则，保存到数据库；启用后追加到对应 AI 提示词。
           </p>
@@ -535,18 +535,18 @@ export default function SkillDetailPage() {
             type="file"
             accept=".md,.zip,text/markdown,application/zip"
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-            className="mt-3 block w-full cursor-pointer rounded-md border border-dashed border-line bg-surface/40 px-3 py-3 text-[12px] text-ink-muted file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand-soft file:px-3 file:py-1.5 file:text-[12px] file:font-medium file:text-brand"
+            className="mt-3 block w-full cursor-pointer rounded-md border border-dashed border-line bg-surface/40 px-3 py-3 text-[13px] text-ink-muted file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-brand-soft file:px-3 file:py-1.5 file:text-[13px] file:font-medium file:text-brand"
           />
 
           {file ? (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface px-3 py-2 text-[12px]">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface px-3 py-2 text-[13px]">
               <span className="min-w-0 truncate text-ink" title={file.name}>
                 {file.name}
               </span>
               <span className="shrink-0 text-ink-muted">{formatSize(file.size)}</span>
             </div>
           ) : (
-            <p className="mt-2 text-[11px] leading-5 text-ink-faint">
+            <p className="mt-2 text-[12px] leading-5 text-ink-faint">
               支持 .md / .zip，最大 10MB；上传后自动解析业务规则，但不会自动启用。
             </p>
           )}
@@ -563,11 +563,11 @@ export default function SkillDetailPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-[14px] font-semibold text-ink">版本与解析记录</h2>
-            <p className="mt-0.5 text-[12px] text-ink-muted">
+            <p className="mt-0.5 text-[13px] text-ink-muted">
               共 {data?.items.length ?? 0} 个版本；设为当前后，该类任务会使用对应 Skill。
             </p>
           </div>
-          <span className="text-[12px] text-ink-faint">
+          <span className="text-[13px] text-ink-faint">
             本地存储：skill_package + storage/skills
           </span>
         </div>

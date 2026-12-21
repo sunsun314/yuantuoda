@@ -6,6 +6,7 @@ import { prisma } from "../db";
 import type { DbClient } from "../db";
 import { idToString, pickId, toIntId } from "../convert";
 import { parseJson, toJsonColumn } from "../json";
+import { getRequestAuth } from "../auth-session";
 import type {
   ActionResult,
   ListLogsParams,
@@ -18,12 +19,24 @@ const DEFAULT_USERNAME = "demo";
 
 /**
  * 取当前操作人。
- * Demo 不做登录态持久化，前端可传 userId；不传则回落演示账号 demo。
- * 找不到用户时返回 id=null，日志仍可用 userName 快照追溯。
+ * - HTTP 请求/Server Action：以服务端登录会话为准，忽略前端传入的 actorId；
+ * - 后台脚本/测试：无请求上下文时兼容原 actorId / demo 兜底；
+ * - 找不到用户时返回 id=null，日志仍可用 userName 快照追溯。
  */
 export async function resolveActor(
   userId?: unknown,
 ): Promise<{ id: number | null; name: string; role: string }> {
+  const auth = await getRequestAuth();
+  if (auth.inRequest) {
+    if (!auth.user) {
+      throw new Error("未登录或登录已失效，请重新登录");
+    }
+    return {
+      id: auth.user.id,
+      name: auth.user.displayName,
+      role: auth.user.role,
+    };
+  }
   const parsedId = pickId(userId ?? null, "userId");
   if (parsedId !== null) {
     const user = await prisma.user.findUnique({ where: { id: parsedId } });

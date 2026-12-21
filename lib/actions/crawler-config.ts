@@ -3,6 +3,7 @@
 import type { CrawlerConfig as CrawlerConfigRow } from "@prisma/client";
 
 import { requireManager } from "../authz";
+import { computeNextCrawlRun, parseDailyTime } from "../crawler-schedule";
 import { prisma } from "../db";
 import {
   CRAWLER_DEFAULT_BASE_URLS,
@@ -33,41 +34,12 @@ function normalizeLoginMode(value: unknown): CrawlerLoginMode | null {
     : null;
 }
 
-function parseTime(value: unknown): string | null | undefined {
+function parseTimeInput(value: unknown): string | null | undefined {
   if (value === undefined || value === null || value === "") return null;
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(trimmed)) return undefined;
+  if (parseDailyTime(trimmed) === null) return undefined;
   return trimmed;
-}
-
-function computeNextRun(
-  now: Date,
-  intervalMinutes: number,
-  start: string | null,
-  end: string | null,
-  enabled: boolean,
-): Date | null {
-  if (!enabled) return null;
-  const candidate = new Date(now.getTime() + intervalMinutes * 60_000);
-  if (!start || !end) return candidate;
-
-  const [startHour, startMinute] = start.split(":").map(Number);
-  const [endHour, endMinute] = end.split(":").map(Number);
-  const startAt = startHour * 60 + startMinute;
-  const endAt = endHour * 60 + endMinute;
-  const candidateAt = candidate.getHours() * 60 + candidate.getMinutes();
-
-  if (candidateAt >= startAt && candidateAt <= endAt) return candidate;
-
-  const next = new Date(candidate);
-  if (candidateAt < startAt) {
-    next.setHours(startHour, startMinute, 0, 0);
-    return next;
-  }
-  next.setDate(next.getDate() + 1);
-  next.setHours(startHour, startMinute, 0, 0);
-  return next;
 }
 
 function defaultsFor(source: string) {
@@ -82,8 +54,7 @@ function defaultsFor(source: string) {
     dailyStart: "08:30",
     dailyEnd: "18:00",
     maxItemsPerRun: 3,
-    retryLimit: 1,
-    nextRunAt: computeNextRun(new Date(), 30, "08:30", "18:00", true),
+    nextRunAt: computeNextCrawlRun(new Date(), 30, "08:30", "18:00", true),
   };
 }
 
@@ -100,7 +71,6 @@ function mapConfig(row: CrawlerConfigRow): CrawlerConfig {
     dailyStart: row.dailyStart,
     dailyEnd: row.dailyEnd,
     maxItemsPerRun: row.maxItemsPerRun,
-    retryLimit: row.retryLimit,
     note: row.note,
     lastRunAt: row.lastRunAt ? row.lastRunAt.toISOString() : null,
     nextRunAt: row.nextRunAt ? row.nextRunAt.toISOString() : null,
@@ -125,7 +95,7 @@ export async function getCrawlerConfig(
       row = await prisma.crawlerConfig.create({ data: defaultsFor(source) });
     }
 
-    // 中建云采已从公开接口改为账号密码登录，旧配置自动升级。
+    // 铁建云链已从公开接口改为账号密码登录，旧配置自动升级。
     if (
       source === "crccep" &&
       (row.loginMode === "PUBLIC" || row.baseUrl?.includes("www.crccep.cn"))
@@ -173,7 +143,7 @@ export async function saveCrawlerConfig(
   const loginMode = normalizeLoginMode(input.loginMode);
   if (!loginMode) return invalid("登录方式不合法");
   if (source === "crccep" && loginMode !== "PASSWORD") {
-    return invalid("中建云采已改为账号密码登录，请选择「账号密码」");
+    return invalid("铁建云链已改为账号密码登录，请选择「账号密码」");
   }
 
   const intervalMinutes = Math.trunc(Number(input.intervalMinutes));
@@ -181,7 +151,7 @@ export async function saveCrawlerConfig(
     return invalid("调度间隔需在 5–1440 分钟之间");
   }
   if (source === "crecgec" && intervalMinutes < 30) {
-    return invalid("中铁鲁班建议调度间隔不少于 30 分钟，避免超出正常人工操作频率");
+    return invalid("鲁班网建议调度间隔不少于 30 分钟，避免超出正常人工操作频率");
   }
 
   const maxItemsPerRun = Math.trunc(Number(input.maxItemsPerRun));
@@ -189,13 +159,8 @@ export async function saveCrawlerConfig(
     return invalid("每轮最多入库条数需在 1–50 之间");
   }
 
-  const retryLimit = Math.trunc(Number(input.retryLimit));
-  if (!Number.isFinite(retryLimit) || retryLimit < 0 || retryLimit > 5) {
-    return invalid("失败重试次数需在 0–5 之间");
-  }
-
-  const dailyStart = parseTime(input.dailyStart);
-  const dailyEnd = parseTime(input.dailyEnd);
+  const dailyStart = parseTimeInput(input.dailyStart);
+  const dailyEnd = parseTimeInput(input.dailyEnd);
   if (dailyStart === undefined || dailyEnd === undefined) {
     return invalid("每日运行时段格式应为 HH:mm");
   }
@@ -219,7 +184,7 @@ export async function saveCrawlerConfig(
   const enabled = Boolean(input.enabled);
   const scheduleEnabled = Boolean(input.scheduleEnabled);
   const now = new Date();
-  const nextRunAt = computeNextRun(
+  const nextRunAt = computeNextCrawlRun(
     now,
     intervalMinutes,
     dailyStart,
@@ -241,7 +206,6 @@ export async function saveCrawlerConfig(
       dailyStart,
       dailyEnd,
       maxItemsPerRun,
-      retryLimit,
       note,
       nextRunAt,
       updatedAt: now,

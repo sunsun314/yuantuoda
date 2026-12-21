@@ -34,7 +34,7 @@ const config: Config = {
       },
       fontSize: {
         base: ["14px", "22px"],
-        table: ["13px", "20px"],
+        table: ["14px", "22px"],
       },
       boxShadow: {
         card: "0 1px 2px rgba(15, 23, 42, 0.06)",

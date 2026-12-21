@@ -116,6 +116,75 @@ def remove_before_marker(doc, marker: str) -> bool:
     return True
 
 
+def replace_placeholder_text(text: str, values: dict) -> str:
+    if "{{" not in text:
+        return text
+    result = text
+    for key, value in values.items():
+        if not key:
+            continue
+        replacement = "" if value is None else str(value)
+        pattern = re.compile(r"\{\{\s*" + re.escape(str(key)) + r"\s*\}\}")
+        result = pattern.sub(lambda _match, value=replacement: value, result)
+    return result
+
+
+def replace_placeholders_in_paragraph(paragraph: Paragraph, values: dict) -> bool:
+    original = paragraph.text
+    if "{{" not in original:
+        return False
+    replaced = replace_placeholder_text(original, values)
+    if replaced == original:
+        return False
+    set_paragraph_text(paragraph, replaced)
+    return True
+
+
+def replace_placeholders(doc, values: dict) -> int:
+    if not values:
+        return 0
+    count = 0
+    seen_cells = set()
+    for paragraph in doc.paragraphs:
+        if replace_placeholders_in_paragraph(paragraph, values):
+            count += 1
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                tc = cell._tc
+                if tc in seen_cells:
+                    continue
+                seen_cells.add(tc)
+                for paragraph in cell.paragraphs:
+                    if replace_placeholders_in_paragraph(paragraph, values):
+                        count += 1
+    for section in doc.sections:
+        for container in (
+            section.header,
+            section.footer,
+            section.first_page_header,
+            section.first_page_footer,
+            section.even_page_header,
+            section.even_page_footer,
+        ):
+            if container is None:
+                continue
+            for paragraph in container.paragraphs:
+                if replace_placeholders_in_paragraph(paragraph, values):
+                    count += 1
+            for table in container.tables:
+                for row in table.rows:
+                    for cell in row.cells:
+                        tc = cell._tc
+                        if tc in seen_cells:
+                            continue
+                        seen_cells.add(tc)
+                        for paragraph in cell.paragraphs:
+                            if replace_placeholders_in_paragraph(paragraph, values):
+                                count += 1
+    return count
+
+
 def fill_company_fields(
     doc, company: dict, today: date, project_name: str, amount_chinese: str
 ) -> list[str]:
@@ -587,6 +656,7 @@ def main() -> int:
 
     company = payload.get("company") or {}
     today = date.fromisoformat(payload.get("date") or date.today().isoformat())
+    placeholder_count = replace_placeholders(doc, payload.get("placeholders") or {})
     filled_fields = fill_company_fields(
         doc,
         company,
@@ -616,6 +686,7 @@ def main() -> int:
                 "outputDocx": output,
                 "filledFields": len(filled_fields),
                 "filledCells": filled_cells,
+                "filledPlaceholders": placeholder_count,
                 "removedBlankParagraphs": removed_blank,
             },
             ensure_ascii=False,

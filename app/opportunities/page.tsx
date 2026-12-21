@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { buttonClass, Button } from "@/components/button";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
+import { DeadlineRangeField } from "@/components/deadline-range-field";
 import { EmptyState } from "@/components/empty-state";
 import { FilterBar, FilterField } from "@/components/filter-bar";
-import { formatDate } from "@/components/format";
+import { formatDateHour } from "@/components/format";
 import { Money } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
 import { StatusTag } from "@/components/status-tag";
-import { listActiveBids } from "@/lib/actions/active-bids";
+import { listActiveBidOwners, listActiveBids } from "@/lib/actions/active-bids";
+import { defaultDeadlineDayRange } from "@/lib/convert";
 import type { ActiveBidListItem, Stage } from "@/lib/types";
 
 const PAGE_SIZE = 20;
@@ -34,15 +36,40 @@ export default async function ActiveBidsPage({
   const params = await searchParams;
   const keyword = firstParam(params.keyword);
   const stage = firstParam(params.stage) || "ALL";
+  const owner = firstParam(params.owner);
+  const deadlineRange = firstParam(params.deadlineRange);
+  const deadlineFromParam = firstParam(params.deadlineFrom);
+  const deadlineToParam = firstParam(params.deadlineTo);
+  const defaultRange = defaultDeadlineDayRange();
+  const hasExplicitDeadlineDates = Boolean(deadlineFromParam || deadlineToParam);
+  const useDefaultDeadlineRange =
+    !hasExplicitDeadlineDates && deadlineRange !== "all";
+  const deadlineFrom = useDefaultDeadlineRange
+    ? defaultRange.from
+    : hasExplicitDeadlineDates
+      ? deadlineFromParam
+      : "";
+  const deadlineTo = useDefaultDeadlineRange
+    ? defaultRange.to
+    : hasExplicitDeadlineDates
+      ? deadlineToParam
+      : "";
   const parsedPage = Number(firstParam(params.page) || "1");
   const page = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
 
-  const result = await listActiveBids({
-    keyword: keyword || undefined,
-    stage: stage === "ALL" ? "ALL" : (stage as Stage),
-    page,
-    pageSize: PAGE_SIZE,
-  });
+  const [result, ownersResult] = await Promise.all([
+    listActiveBids({
+      keyword: keyword || undefined,
+      stage: stage === "ALL" ? "ALL" : (stage as Stage),
+      ownerId: owner || undefined,
+      deadlineFrom: deadlineFrom || undefined,
+      deadlineTo: deadlineTo || undefined,
+      page,
+      pageSize: PAGE_SIZE,
+    }),
+    listActiveBidOwners(),
+  ]);
+  const owners = ownersResult.ok ? ownersResult.data : [];
 
   if (!result.ok) {
     return (
@@ -64,12 +91,24 @@ export default async function ActiveBidsPage({
   }
 
   const { items, total } = result.data;
-  const hasFilter = Boolean(keyword) || stage !== "ALL";
+  const hasFilter =
+    Boolean(keyword) ||
+    stage !== "ALL" ||
+    Boolean(owner) ||
+    useDefaultDeadlineRange ||
+    Boolean(deadlineFromParam || deadlineToParam);
 
   const hrefForPage = (nextPage: number) => {
     const query = new URLSearchParams();
     if (keyword) query.set("keyword", keyword);
     if (stage !== "ALL") query.set("stage", stage);
+    if (owner) query.set("owner", owner);
+    if (deadlineRange === "all" && !hasExplicitDeadlineDates) {
+      query.set("deadlineRange", "all");
+    } else {
+      if (deadlineFromParam) query.set("deadlineFrom", deadlineFromParam);
+      if (deadlineToParam) query.set("deadlineTo", deadlineToParam);
+    }
     if (nextPage > 1) query.set("page", String(nextPage));
     const value = query.toString();
     return value ? `/opportunities?${value}` : "/opportunities";
@@ -77,22 +116,33 @@ export default async function ActiveBidsPage({
 
   const columns: DataTableColumn<ActiveBidListItem>[] = [
     {
-      key: "title",
-      header: "项目",
-      width: "min-w-[220px]",
-      render: (item) => (
-        <div className="min-w-0">
-          <Link
-            href={`/opportunities/${item.id}`}
-            className="block max-w-[280px] truncate text-[13px] font-medium text-ink hover:text-brand"
-            title={item.title}
+      key: "code",
+      header: "编号",
+      width: "min-w-[140px]",
+      render: (item) => {
+        const code = item.tenderCode ?? item.projectCode ?? "—";
+        return (
+          <span
+            className="block max-w-[180px] truncate font-mono text-[12px] tabular-nums text-ink-muted"
+            title={code}
           >
-            {item.title}
-          </Link>
-          <span className="text-[11px] text-ink-faint">
-            {item.projectCode ?? item.externalId ?? "—"}
+            {code}
           </span>
-        </div>
+        );
+      },
+    },
+    {
+      key: "title",
+      header: "项目名称",
+      width: "min-w-[240px]",
+      render: (item) => (
+        <Link
+          href={`/opportunities/${item.id}`}
+          className="block max-w-[300px] truncate text-[14px] font-medium text-ink hover:text-brand"
+          title={item.title}
+        >
+          {item.title}
+        </Link>
       ),
     },
     {
@@ -101,10 +151,10 @@ export default async function ActiveBidsPage({
       width: "min-w-[150px]",
       render: (item) => (
         <div className="min-w-0">
-          <div className="max-w-[170px] truncate text-[12px] text-ink-muted">
+          <div className="max-w-[170px] truncate text-[13px] text-ink-muted">
             {item.purchaser ?? "—"}
           </div>
-          <div className="text-[11px] text-ink-faint">{item.regionName ?? "—"}</div>
+          <div className="text-[12px] text-ink-faint">{item.regionName ?? "—"}</div>
         </div>
       ),
     },
@@ -120,17 +170,27 @@ export default async function ActiveBidsPage({
       width: "min-w-[120px]",
       render: (item) => (
         <div>
-          <div className="text-[12px] tabular-nums text-ink">{formatDate(item.bidDeadline)}</div>
-          <div className="text-[11px] text-status-warn">剩 {item.daysLeft} 天</div>
+          <div className="text-[13px] tabular-nums text-ink">
+            {formatDateHour(item.bidDeadline)}
+          </div>
+          <div className="text-[12px] text-status-warn">
+            {item.daysLeft !== null && item.daysLeft !== undefined
+              ? item.daysLeft < 0
+                ? `已截止 ${Math.abs(item.daysLeft)} 天`
+                : item.daysLeft === 0
+                  ? "今天截止"
+                  : `剩 ${item.daysLeft} 天`
+              : "—"}
+          </div>
         </div>
       ),
     },
     {
       key: "owner",
-      header: "负责人",
-      width: "min-w-[70px]",
+      header: "当前跟进人",
+      width: "min-w-[90px]",
       render: (item) => (
-        <span className="text-[12px] text-ink-muted">{item.ownerName ?? "未分配"}</span>
+        <span className="text-[13px] text-ink-muted">{item.ownerName ?? "未分配"}</span>
       ),
     },
     {
@@ -139,10 +199,10 @@ export default async function ActiveBidsPage({
       width: "min-w-[140px]",
       render: (item) => (
         <div className="min-w-0">
-          <div className="text-[12px] tabular-nums text-ink">
+          <div className="text-[13px] tabular-nums text-ink">
             {item.validQuoteCount}/{item.quoteCount} 家
           </div>
-          <div className="max-w-[150px] truncate text-[11px] text-ink-faint">
+          <div className="max-w-[150px] truncate text-[12px] text-ink-faint">
             {item.selectedSupplierName ?? "未定商"}
           </div>
         </div>
@@ -153,7 +213,7 @@ export default async function ActiveBidsPage({
       header: "投标价",
       width: "min-w-[100px]",
       align: "right",
-      render: (item) => <Money value={item.bidPrice} className="text-[12px] text-ink" />,
+      render: (item) => <Money value={item.bidPrice} className="text-[13px] text-ink" />,
     },
     {
       key: "actions",
@@ -164,13 +224,13 @@ export default async function ActiveBidsPage({
         <div className="flex items-center justify-end gap-3">
           <Link
             href={`/opportunities/${item.id}`}
-            className="text-[12px] text-brand hover:text-brand-dark"
+            className="text-[13px] text-brand hover:text-brand-dark"
           >
             进入
           </Link>
           <Link
             href={`/logs?bizType=OPPORTUNITY&bizId=${item.id}`}
-            className="text-[12px] text-ink-muted hover:text-ink"
+            className="text-[13px] text-ink-muted hover:text-ink"
           >
             日志
           </Link>
@@ -223,6 +283,22 @@ export default async function ActiveBidsPage({
               ))}
             </select>
           </FilterField>
+          <FilterField label="当前跟进人" className="w-[180px]">
+            <select name="owner" defaultValue={owner} className="select w-full">
+              <option value="">全部跟进人</option>
+              <option value="UNASSIGNED">未分配</option>
+              {owners.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.name} · {person.roleLabel}
+                </option>
+              ))}
+            </select>
+          </FilterField>
+          <DeadlineRangeField
+            key={`deadline-${deadlineFrom}-${deadlineTo}`}
+            initialFrom={deadlineFrom}
+            initialTo={deadlineTo}
+          />
         </FilterBar>
       </form>
 

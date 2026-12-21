@@ -37,13 +37,14 @@ function booleanOrNull(value: unknown): boolean | null {
 const CLASSIFICATIONS: Classification[] = ["SIMPLE", "COMPLEX", "UNKNOWN"];
 const FIELD_LABELS = [
   "投标截止时间",
+  "投标有效性",
+  "项目名称",
   "项目地点",
-  "运输周期",
-  "验收方式",
+  "项目联系人",
+  "项目联系电话",
+  "供货周期",
   "付款方式",
   "付款周期",
-  "项目联系人",
-  "联系电话",
   "宽限期",
   "是否提及竣工验收",
 ];
@@ -54,20 +55,21 @@ export function parseExtraction(value: unknown): ParsedNotice {
 
   const fields: ParsedFields = {
     bidDeadline: stringOrNull(rawFields.bidDeadline),
+    bidValidity: booleanOrNull(rawFields.bidValidity),
+    projectName: stringOrNull(rawFields.projectName),
     projectLocation: stringOrNull(rawFields.projectLocation),
-    shippingCycle: stringOrNull(rawFields.shippingCycle),
-    acceptance: stringOrNull(rawFields.acceptance),
-    payment: stringOrNull(rawFields.payment),
-    paymentCycle: stringOrNull(rawFields.paymentCycle),
     contactName: stringOrNull(rawFields.contactName),
     contactPhone: stringOrNull(rawFields.contactPhone),
+    shippingCycle: stringOrNull(rawFields.shippingCycle),
+    payment: stringOrNull(rawFields.payment),
+    paymentCycle: stringOrNull(rawFields.paymentCycle),
+    gracePeriod: stringOrNull(rawFields.gracePeriod),
+    completionAcceptanceMentioned: booleanOrNull(rawFields.completionAcceptanceMentioned),
     depositMentioned: booleanOrNull(rawFields.depositMentioned),
     depositAmount: numberOf(rawFields.depositAmount),
     depositRequired: booleanOrNull(rawFields.depositRequired),
     caMentioned: booleanOrNull(rawFields.caMentioned),
     caRequired: booleanOrNull(rawFields.caRequired),
-    gracePeriod: stringOrNull(rawFields.gracePeriod),
-    completionAcceptanceMentioned: booleanOrNull(rawFields.completionAcceptanceMentioned),
   };
 
   const missingRaw = Array.isArray(root.missing) ? root.missing : [];

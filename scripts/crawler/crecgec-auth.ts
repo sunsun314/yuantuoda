@@ -62,6 +62,7 @@ export interface CrecgecRuntimeConfig {
   baseUrl: string;
   enabled: boolean;
   intervalMinutes: number;
+  maxItemsPerRun: number;
   lastRunAt: Date | null;
 }
 
@@ -92,6 +93,7 @@ export async function loadCrecgecConfig(): Promise<CrecgecRuntimeConfig> {
       baseUrl: true,
       enabled: true,
       intervalMinutes: true,
+      maxItemsPerRun: true,
       lastRunAt: true,
     },
   });
@@ -102,7 +104,7 @@ export async function loadCrecgecConfig(): Promise<CrecgecRuntimeConfig> {
 
   if (!account || !password) {
     throw new NeedsManualLoginError(
-      "请先在「爬虫管理 → 中国中铁采购电子商务平台」中填写账号和密码",
+      "请先在「爬虫管理 → 鲁班网」中填写账号和密码",
     );
   }
 
@@ -112,6 +114,7 @@ export async function loadCrecgecConfig(): Promise<CrecgecRuntimeConfig> {
     baseUrl: row?.baseUrl || "https://eproport.crecgec.com/",
     enabled: row?.enabled ?? true,
     intervalMinutes: Math.max(30, row?.intervalMinutes ?? 30),
+    maxItemsPerRun: Math.min(50, Math.max(1, row?.maxItemsPerRun ?? 3)),
     lastRunAt: row?.lastRunAt ?? null,
   };
 }

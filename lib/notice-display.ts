@@ -24,17 +24,29 @@ export const COMPLETION_ACCEPTANCE_OPTIONS: ParseFieldOption[] = [
   { value: "false", label: "否" },
 ];
 
+export const BID_VALIDITY_OPTIONS: ParseFieldOption[] = [
+  { value: "", label: "未识别" },
+  { value: "true", label: "有效" },
+  { value: "false", label: "无效" },
+];
+
 export const PARSE_FIELD_LABELS: ParseFieldDef[] = [
   { key: "bidDeadline", label: "投标截止时间", source: "ai" },
+  {
+    key: "bidValidity",
+    label: "投标有效性",
+    source: "ai",
+    kind: "select",
+    options: BID_VALIDITY_OPTIONS,
+  },
+  { key: "projectName", label: "项目名称", source: "ai" },
   { key: "projectLocation", label: "项目地点", source: "ai" },
+  { key: "contactName", label: "项目联系人", source: "ai" },
+  { key: "contactPhone", label: "项目联系电话", source: "ai" },
   { key: "batch", label: "供货批次", source: "manual" },
-  { key: "shippingCycle", label: "运输周期", source: "ai" },
-  { key: "acceptance", label: "验收方式", source: "ai" },
+  { key: "shippingCycle", label: "供货周期", source: "ai" },
   { key: "payment", label: "付款方式", source: "ai" },
   { key: "paymentCycle", label: "付款周期", source: "ai" },
-  { key: "contactName", label: "项目联系人", source: "ai" },
-  { key: "contactPhone", label: "联系电话", source: "ai" },
-  { key: "depositAmount", label: "保证金金额", source: "ai" },
   { key: "gracePeriod", label: "宽限期", source: "ai" },
   {
     key: "completionAcceptanceMentioned",
@@ -63,9 +75,7 @@ export function readParsedField(
   key: string,
 ): string {
   if (!fields) return "";
-  const value = fields[key] ?? "";
-  if (key === "batch" && !value) return fields.shippingBatch ?? "";
-  return value;
+  return fields[key] ?? "";
 }
 
 export function formatParsedFieldValue(
@@ -82,6 +92,10 @@ export function formatParsedFieldValue(
   if (key === "completionAcceptanceMentioned") {
     if (value === "true") return "是";
     if (value === "false") return "否";
+  }
+  if (key === "bidValidity") {
+    if (value === "true") return "有效";
+    if (value === "false") return "无效";
   }
   return value;
 }
@@ -101,9 +115,11 @@ export function serializeParsedFields(
       next.depositAmount = Number.isFinite(amount) ? amount : raw;
       continue;
     }
-    if (field.key === "completionAcceptanceMentioned") {
-      next.completionAcceptanceMentioned =
-        raw === "true" ? true : raw === "false" ? false : null;
+    if (
+      field.key === "completionAcceptanceMentioned" ||
+      field.key === "bidValidity"
+    ) {
+      next[field.key] = raw === "true" ? true : raw === "false" ? false : null;
       continue;
     }
     next[field.key] = raw;

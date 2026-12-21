@@ -15,7 +15,6 @@ export interface GroupPlanOption {
   supplierId: string;
   supplierName: string;
   amount: number;
-  leadDays: number | null;
   credentialExpired: boolean;
 }
 
@@ -157,7 +156,7 @@ export function buildRuleGroupPlans(
         "lowest",
         "各组最低价",
         "每个物料组都选当前已录入报价里金额最低的供应商，组合落地成本最低。",
-        "最低价供应商不一定覆盖交期和资质，采用前需要再确认供货能力。",
+        "最低价供应商不一定覆盖资质，采用前需要再确认供货能力。",
         groups,
         lowest,
         quotes,

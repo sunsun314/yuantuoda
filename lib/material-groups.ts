@@ -1,5 +1,5 @@
 /**
- * 物料明细分组：归一化、规则预分组、行→组映射。
+ * 产品明细分组：归一化、规则预分组、行→组映射。
  * AI 调用见 lib/extract/group-material.ts。
  */
 import type { MaterialGroup, MaterialGroupsSource, MaterialTable } from "./types";

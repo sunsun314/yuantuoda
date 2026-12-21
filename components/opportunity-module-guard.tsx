@@ -51,13 +51,13 @@ export function OpportunityModuleGuard({
   ) {
     return (
       <section className="card px-6 py-12 text-center">
-        <h2 className="text-[16px] font-semibold text-ink">推荐与成本仅投标负责人可见</h2>
+        <h2 className="text-[16px] font-semibold text-ink">核实仅投标负责人可见</h2>
         <p className="mx-auto mt-2 max-w-lg text-[13px] leading-6 text-ink-muted">
-          业务员在询价页采用组合后进入定商，再提交审批进入核实。请到询价与报价继续操作。
+          业务员在询价页采用组合后进入定商，再提交审批进入核实。请到询价继续操作。
         </p>
         <div className="mt-5">
           <Link href={`/opportunities/${id}/quotes`} className={buttonClass()}>
-            去询价与报价
+            去询价
           </Link>
         </div>
       </section>
@@ -69,7 +69,7 @@ export function OpportunityModuleGuard({
   const current = currentWorkflowStep(id, workflow);
   const step =
     current.module === "cost" && user && !canViewCostModule(user.role)
-      ? { module: "quotes" as const, label: "询价与报价", href: `/opportunities/${id}/quotes` }
+      ? { module: "quotes" as const, label: "询价", href: `/opportunities/${id}/quotes` }
       : current;
   const hint = moduleLockHint(module, workflow);
 

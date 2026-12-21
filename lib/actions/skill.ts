@@ -88,7 +88,11 @@ export async function listSkillOverview(input: {
           label: meta.label,
           shortLabel: meta.shortLabel,
           description: meta.description,
-          activeName: active?.name ?? null,
+          activeName: active
+            ? active.isBuiltin
+              ? `系统内置 · ${meta.shortLabel}`
+              : active.name
+            : null,
           activeVersion: active?.version ?? null,
           packageCount: packages.length,
         };

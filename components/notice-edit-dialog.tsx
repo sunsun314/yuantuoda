@@ -31,12 +31,11 @@ interface RequirementDraft {
 
 interface FormState {
   title: string;
-  projectCode: string;
+  tenderCode: string;
   purchaser: string;
   agency: string;
   regionCode: string;
   categoryCode: string;
-  budgetAmount: string;
   publishAt: string;
   signupDeadline: string;
   bidDeadline: string;
@@ -70,12 +69,15 @@ function toForm(notice: NoticeDetail): FormState {
   const parsed = notice.parsedJson;
   return {
     title: notice.title,
-    projectCode: notice.projectCode,
+    tenderCode:
+      notice.tenderCode ??
+      (notice.projectCode && !notice.projectCode.startsWith("BID-")
+        ? notice.projectCode
+        : ""),
     purchaser: notice.purchaser === "—" ? "" : notice.purchaser,
     agency: notice.agency === "—" ? "" : notice.agency,
     regionCode: notice.regionCode,
     categoryCode: notice.categoryCode ?? "",
-    budgetAmount: String(notice.budgetAmount || ""),
     publishAt: toLocalInput(notice.publishAt),
     signupDeadline: toLocalInput(notice.signupDeadline),
     bidDeadline: toLocalInput(notice.bidDeadline),
@@ -205,17 +207,10 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
 
   const handleSave = async () => {
     if (!form.title.trim()) {
-      setError("标讯标题不能为空");
+      setError("标讯名称不能为空");
       setTab("basic");
       return;
     }
-    const budget = form.budgetAmount.trim() === "" ? null : Number(form.budgetAmount);
-    if (budget !== null && (!Number.isFinite(budget) || budget < 0)) {
-      setError("预算金额必须是非负数字");
-      setTab("basic");
-      return;
-    }
-
     const requirements = form.requirements
       .map((row, index) => ({
         lineNo: index + 1,
@@ -242,12 +237,11 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
       const result = await updateNotice({
         id: notice.id,
         title: form.title.trim(),
-        projectCode: form.projectCode.trim() || null,
+        tenderCode: form.tenderCode.trim() || null,
         purchaser: form.purchaser.trim() || null,
         agency: form.agency.trim() || null,
         regionCode: form.regionCode || null,
         categoryCode: form.categoryCode || null,
-        budgetAmount: budget,
         publishAt: toIso(form.publishAt),
         signupDeadline: toIso(form.signupDeadline),
         bidDeadline: toIso(form.bidDeadline),
@@ -313,18 +307,18 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
 
               {tab === "basic" ? (
                 <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-                  <Field label="标讯标题" className="col-span-2">
+                  <Field label="标讯名称" className="col-span-2">
                     <input
                       className="input"
                       value={form.title}
                       onChange={(event) => update("title", event.target.value)}
                     />
                   </Field>
-                  <Field label="项目编号">
+                  <Field label="招标编号">
                     <input
                       className="input"
-                      value={form.projectCode}
-                      onChange={(event) => update("projectCode", event.target.value)}
+                      value={form.tenderCode}
+                      onChange={(event) => update("tenderCode", event.target.value)}
                     />
                   </Field>
                   <Field label="采集来源">
@@ -371,14 +365,6 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                         </option>
                       ))}
                     </select>
-                  </Field>
-                  <Field label="预算金额（元）">
-                    <input
-                      className="input"
-                      inputMode="decimal"
-                      value={form.budgetAmount}
-                      onChange={(event) => update("budgetAmount", event.target.value)}
-                    />
                   </Field>
                   <Field label="发布时间">
                     <input
@@ -454,7 +440,7 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                         className="input"
                         value={form.missing}
                         onChange={(event) => update("missing", event.target.value)}
-                        placeholder="例如：验收方式、宽限期"
+                        placeholder="例如：项目地点、宽限期"
                       />
                     </Field>
                     <Field label="分类理由" className="col-span-2">

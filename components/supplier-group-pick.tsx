@@ -316,7 +316,7 @@ export function SupplierGroupPick({
 
       {rows.length === 0 || !active ? (
         <div className="border-t border-line px-5 py-8 text-[12px] text-ink-faint">
-          物料明细里还没有已保存的分组。请先在物料明细中分成组并保存，这里会按组列出各自的推荐供应商。
+          产品明细里还没有已保存的分组。请先在产品明细中分成组并保存，这里会按组列出各自的推荐供应商。
         </div>
       ) : (
         <>

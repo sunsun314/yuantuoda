@@ -22,8 +22,9 @@ import { formatFileSize, type CostSheet, type DemoFile } from "@/components/cost
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { listCompanyOptions } from "@/lib/actions/company";
+import { listQuoteTemplates } from "@/lib/actions/quote-template";
 import { getOpportunity, transition } from "@/lib/actions/opportunity";
-import type { CompanyOption } from "@/lib/types";
+import type { CompanyOption, QuoteTemplateItem } from "@/lib/types";
 
 /** 阶段达到「已定价」后，成本卡必然已签署（用于 signedAt 缺失时兜底） */
 const COST_SIGNED_STAGES = ["PRICED", "DOC_READY", "SUBMITTED", "WON", "LOST"];
@@ -34,7 +35,6 @@ interface OpportunityBrief {
   projectCode: string | null;
   externalId: string | null;
   supplierName: string | null;
-  quoteNo: string | null;
   bidPrice: number | null;
 }
 
@@ -93,9 +93,12 @@ export default function DocumentsPage() {
   const [reloadToken, setReloadToken] = useState(0);
   const [generating, setGenerating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitStep, setSubmitStep] = useState(0);
   const [lastGeneratedAt, setLastGeneratedAt] = useState<string | null>(null);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
+  const [templates, setTemplates] = useState<QuoteTemplateItem[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -107,8 +110,9 @@ export default function DocumentsPage() {
       getOpportunity({ id }).catch(() => null),
       fetchCost({ opportunityId: id }).catch(() => null),
       listCompanyOptions({ actorId: readDemoUser()?.id }),
+      listQuoteTemplates({ actorId: readDemoUser()?.id }).catch(() => null),
     ])
-      .then(([documentsResult, opportunityResult, costResult, companyResult]) => {
+      .then(([documentsResult, opportunityResult, costResult, companyResult, templateResult]) => {
         if (!alive) return;
 
         if (documentsResult.ok) {
@@ -130,6 +134,15 @@ export default function DocumentsPage() {
           setCompanies([]);
         }
 
+        if (templateResult && templateResult.ok) {
+          setTemplates(templateResult.data);
+          setSelectedTemplateId((current) =>
+            templateResult.data.some((item) => item.id === current) ? current : "",
+          );
+        } else {
+          setTemplates([]);
+        }
+
         if (opportunityResult && opportunityResult.ok) {
           const detail = opportunityResult.data;
           setOpportunity({
@@ -137,7 +150,6 @@ export default function DocumentsPage() {
             projectCode: detail.projectCode ?? null,
             externalId: detail.externalId ?? null,
             supplierName: detail.selectedQuote?.supplierName ?? null,
-            quoteNo: detail.selectedQuote?.quoteNo ?? null,
             bidPrice: detail.bidPrice ?? null,
           });
         }
@@ -171,14 +183,20 @@ export default function DocumentsPage() {
     [files],
   );
   const hasFiles = quoteRows.length > 0;
+  useEffect(() => {
+    setSubmitStep(0);
+  }, [id, loading, quoteRows.length]);
   const selectedCompany = useMemo(
     () => companies.find((item) => item.id === selectedCompanyId) ?? null,
     [companies, selectedCompanyId],
   );
-  const projectCode = opportunity?.projectCode ?? opportunity?.externalId ?? "—";
+  const selectedTemplate = useMemo(
+    () => templates.find((item) => item.id === selectedTemplateId) ?? null,
+    [selectedTemplateId, templates],
+  );
+  const projectCode = opportunity?.projectCode ?? "—";
   const supplierName = opportunity?.supplierName ?? cost?.supplierName ?? "未选定供应商";
   const bidPrice = opportunity?.bidPrice ?? cost?.suggestedPrice ?? null;
-  const quoteNo = opportunity?.quoteNo ?? "—";
 
   const handleGenerate = useCallback(async () => {
     if (!selectedCompanyId) {
@@ -190,9 +208,11 @@ export default function DocumentsPage() {
       const result = await generateQuoteDocument({
         opportunityId: id,
         companyId: selectedCompanyId,
+        templateId: selectedTemplateId || null,
       });
       if (result.ok) {
         setLastGeneratedAt(result.data.generatedAt || new Date().toISOString());
+        setSubmitStep(0);
         show(`报价文件已生成：${result.data.fileName}`);
         reload();
         router.refresh();
@@ -204,21 +224,31 @@ export default function DocumentsPage() {
     } finally {
       setGenerating(false);
     }
-  }, [id, reload, router, selectedCompanyId, show]);
+  }, [id, reload, router, selectedCompanyId, selectedTemplateId, show]);
 
   const handleSubmitBid = useCallback(async () => {
     const user = readDemoUser();
-    if (!window.confirm("确认完成投标？完成后项目将进入AI成交反馈，且不能再修改文件。")) {
+    if (submitStep < 2) {
+      show("请先依次确认「投标文件是否正确」和「系统是否已经上传」", "error");
       return;
     }
     setSubmitting(true);
     try {
-      const result = await submitBid({ opportunityId: id, actorId: user?.id });
+      const result = await submitBid({
+        opportunityId: id,
+        actorId: user?.id,
+        confirmations: {
+          fileCorrect: true,
+          systemUploaded: true,
+          bidCompleted: true,
+        },
+      });
       if (result.ok) {
         setOpportunity((current) =>
           current ? { ...current, stage: result.data.stage } : current,
         );
         show("已完成投标，项目已进入AI成交反馈");
+        setSubmitStep(0);
         reload();
         router.refresh();
       } else {
@@ -229,7 +259,7 @@ export default function DocumentsPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [id, reload, router, show]);
+  }, [id, reload, router, show, submitStep]);
 
   const columns: DataTableColumn<DemoFile>[] = [
     {
@@ -361,7 +391,7 @@ export default function DocumentsPage() {
             </span>
           </div>
           <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
-            报价文件按招标 Word 原件生成 DOCX，文件名会记录在下方列表；生成后即可进入投标。报价单号 <span className="tabular-nums text-ink">{quoteNo}</span>。
+            报价文件按招标 Word 原件或所选固定模板生成 DOCX，文件名会记录在下方列表；生成后即可进入投标。
           </p>
         </div>
 
@@ -470,6 +500,44 @@ export default function DocumentsPage() {
         ) : null}
       </section>
 
+      <section className="card mb-4 px-5 py-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-[14px] font-semibold text-ink">报价文件模板</h2>
+            <p className="mt-1 max-w-2xl text-[12px] leading-5 text-ink-muted">
+              默认按招标 Word 原件版式生成；也可以选择管理智能仓中维护的固定模板生成 DOCX。
+            </p>
+          </div>
+          <div className="flex w-[340px] max-w-full flex-col gap-1.5">
+            <select
+              aria-label="报价文件模板"
+              className="select w-full"
+              value={selectedTemplateId}
+              onChange={(event) => setSelectedTemplateId(event.target.value)}
+            >
+              <option value="">不使用固定模板（按招标原件生成）</option>
+              {templates.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+            {selectedTemplate ? (
+              <span className="text-[11px] leading-4 text-ink-faint">
+                使用模板：{selectedTemplate.fileName}
+                {selectedTemplate.description ? ` · ${selectedTemplate.description}` : ""}
+              </span>
+            ) : (
+              <span className="text-[11px] leading-4 text-ink-faint">
+                {templates.length > 0
+                  ? `当前有 ${templates.length} 个固定模板可选`
+                  : "暂未维护固定模板，可在管理智能仓 → 报价文件模板中上传"}
+              </span>
+            )}
+          </div>
+        </div>
+      </section>
+
       <div className="grid grid-cols-3 gap-4">
         {/* 文件列表 */}
         <section className="col-span-2">
@@ -508,7 +576,7 @@ export default function DocumentsPage() {
                 title={costSigned ? "还没有生成报价文件" : "先完成成本卡，再生成报价文件"}
                 description={
                   costSigned
-                    ? "点击「生成报价文件」，系统按招标 Word 原件填充公司、报价和成本，生成 DOCX。需要 PDF 时请下载后自行转换。"
+                    ? "点击「生成报价文件」，系统按招标 Word 原件或所选固定模板填充公司、报价和成本，生成 DOCX。需要 PDF 时请下载后自行转换。"
                     : "报价文件依赖签署后的成本卡。完成定价与签署后回到本页，即可一键生成。"
                 }
                 action={
@@ -558,17 +626,16 @@ export default function DocumentsPage() {
         </aside>
       </div>
       {hasFiles && (stage === "PRICED" || documentReady) ? (
-        <section className="card mt-4 flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <div className="min-w-0">
-            <h2 className="text-[14px] font-semibold text-ink">投标递交</h2>
-            <p className="mt-1 text-[12px] leading-5 text-ink-muted">
-              报价文件已生成，在这里完成投标。
-              完成后项目进入「AI成交反馈」，AI投标执行列表不再显示。
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
+        <section className="card mt-4 px-5 py-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-[14px] font-semibold text-ink">投标递交</h2>
+              <p className="mt-1 text-[12px] leading-5 text-ink-muted">
+                报价文件已生成。请依次确认以下三项，全部确认后才会完成投标并进入「AI成交反馈」。
+              </p>
+            </div>
             {stage === "SUBMITTED" ? (
-              <>
+              <div className="flex shrink-0 items-center gap-2">
                 <span className="inline-flex h-8 items-center gap-1.5 rounded-md bg-status-ok/10 px-3 text-[12px] font-medium text-status-ok">
                   <span className="h-1.5 w-1.5 rounded-full bg-status-ok" />
                   已完成投标
@@ -576,13 +643,38 @@ export default function DocumentsPage() {
                 <Link href="/history" className={buttonClass({ variant: "secondary", size: "sm" })}>
                   AI成交反馈
                 </Link>
-              </>
-            ) : (
-              <Button onClick={handleSubmitBid} disabled={submitting}>
-                {submitting ? "提交中…" : "完成投标"}
-              </Button>
-            )}
+              </div>
+            ) : null}
           </div>
+
+          {stage !== "SUBMITTED" ? (
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Button
+                variant={submitStep === 0 ? "primary" : "secondary"}
+                disabled={submitting || submitStep > 0}
+                onClick={() => setSubmitStep(1)}
+                className={submitStep > 0 ? "border-status-ok/40 text-status-ok" : undefined}
+              >
+                {submitStep > 0 ? "✓ 投标文件是否正确" : "投标文件是否正确"}
+              </Button>
+              <Button
+                variant={submitStep === 1 ? "primary" : "secondary"}
+                disabled={submitting || submitStep < 1 || submitStep > 1}
+                onClick={() => setSubmitStep(2)}
+                className={submitStep > 1 ? "border-status-ok/40 text-status-ok" : undefined}
+              >
+                {submitStep > 1 ? "✓ 系统是否已经上传" : "系统是否已经上传"}
+              </Button>
+              <Button
+                variant={submitStep >= 2 ? "primary" : "secondary"}
+                disabled={submitting || submitStep < 2}
+                onClick={() => void handleSubmitBid()}
+                className={submitStep >= 2 ? "bg-status-ok hover:bg-status-ok/90" : undefined}
+              >
+                {submitting ? "提交中…" : "是否完成投标"}
+              </Button>
+            </div>
+          ) : null}
         </section>
       ) : null}
     </>

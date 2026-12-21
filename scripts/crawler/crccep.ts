@@ -200,8 +200,23 @@ async function main(): Promise<void> {
     const registrationTotal = emptyRegistration();
     const collectionTotal = emptyCollection();
     const appliedFilters: string[] = [];
+    const configuredMax = config.maxItemsPerRun;
+    const envLimitRaw = Number(process.env.CRCCEP_COLLECT_LIMIT ?? "");
+    const maxItems =
+      Number.isFinite(envLimitRaw) && envLimitRaw > 0
+        ? Math.min(configuredMax, Math.floor(envLimitRaw))
+        : configuredMax;
+    console.log(
+      `[crawler:${SOURCE}] 每轮最多采集 ${maxItems} 条（配置 ${configuredMax} 条）`,
+    );
 
     for (const [index, method] of CRCCEP_FILTERS.methods.entries()) {
+      if (collectionTotal.collected >= maxItems) {
+        console.log(
+          `[crawler:${SOURCE}] 已达到每轮采集上限 ${maxItems} 条，停止后续筛选`,
+        );
+        break;
+      }
       if (index > 0) {
         await page.goto(CRCCEP_MANAGE_URL, {
           waitUntil: "domcontentloaded",
@@ -221,7 +236,16 @@ async function main(): Promise<void> {
         `method-${index + 1}-${method}-filters`,
       );
 
-      const registration = await registerZeroFeeTenders(page);
+      const remainingRegistrations = Math.max(
+        0,
+        maxItems - registrationTotal.registered,
+      );
+      const registration =
+        remainingRegistrations > 0
+          ? await registerZeroFeeTenders(page, {
+              maxRegistrations: remainingRegistrations,
+            })
+          : emptyRegistration();
       mergeRegistration(registrationTotal, registration);
       await saveDebugPage(
         page,
@@ -241,18 +265,13 @@ async function main(): Promise<void> {
           `[crawler:${SOURCE}] ${method} 本轮无新报名，刷新列表补录已报名标书`,
         );
       }
-      const collectionLimit = Number(
-        process.env.CRCCEP_COLLECT_LIMIT ?? "",
-      );
-      const limit =
-        Number.isFinite(collectionLimit) && collectionLimit > 0
-          ? collectionLimit
-          : undefined;
-
       for (const collectStatus of [
         CRCCEP_FILTERS.status,
         CRCCEP_FILTERS.participatedStatus,
       ]) {
+        if (collectionTotal.collected >= maxItems) break;
+        const remaining = Math.max(0, maxItems - collectionTotal.collected);
+        if (remaining === 0) break;
         await page.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });
         await page.waitForTimeout(5_000);
         await applyCrccepFilters(page, {
@@ -264,7 +283,24 @@ async function main(): Promise<void> {
           context,
           page,
           registration,
-          { limit },
+          {
+            limit: remaining,
+            onProgress: async (current) => {
+              await prisma.crawlRun
+                .update({
+                  where: { id: run.id },
+                  data: {
+                    scannedCount: collectionTotal.scanned + current.scanned,
+                    newCount: collectionTotal.collected + current.collected,
+                    itemsJson: stringifyJson([
+                      ...collectionTotal.items,
+                      ...current.items,
+                    ]),
+                  },
+                })
+                .catch(() => undefined);
+            },
+          },
         );
         mergeCollection(collectionTotal, collection);
         await saveDebugPage(
@@ -286,6 +322,7 @@ async function main(): Promise<void> {
       itemsJson: stringifyJson(collectionTotal.items),
       errorMessage:
         `筛选：${appliedFilters.join("；")}；` +
+        `上限 ${maxItems} 条；` +
         `报名成功 ${registrationTotal.registered}；` +
         `采集 ${collectionTotal.collected} 条，重复 ${collectionTotal.skippedDuplicate}，` +
         `无采购文件 ${collectionTotal.skippedNoFiles}，` +

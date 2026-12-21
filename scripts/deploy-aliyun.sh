@@ -354,6 +354,11 @@ write_env() {
   local db_url="mysql://${DB_USER}:${DB_PASSWORD}@127.0.0.1:3306/${DB_NAME}?connection_limit=10&pool_timeout=20"
   set_env_value "DATABASE_URL" "$db_url"
   set_env_value "BIDOPS_STORAGE_DIR" "$DATA_DIR"
+  set_env_value "PLAYWRIGHT_BROWSERS_PATH" "/opt/bidops-browsers"
+
+  if ! grep -qE '^AUTH_SECRET=.+' "$APP_DIR/.env"; then
+    set_env_value "AUTH_SECRET" "$(openssl rand -hex 32 2>/dev/null || date +%s%N)"
+  fi
 
   [ -n "${DEEPSEEK_API_KEY:-}" ] && set_env_value "DEEPSEEK_API_KEY" "$DEEPSEEK_API_KEY"
   [ -n "${CRECGEC_USERNAME:-}" ] && set_env_value "CRECGEC_USERNAME" "$CRECGEC_USERNAME"
@@ -481,6 +486,48 @@ EOF
   log "AI worker 已启动"
 }
 
+install_crawler_scheduler() {
+  log "安装爬虫定时调度器（systemd timer）"
+  local npm_bin
+  npm_bin="$(command -v npm)"
+
+  cat >"/etc/systemd/system/${APP_NAME}-crawler.service" <<EOF
+[Unit]
+Description=BidOps Crawler Scheduler
+After=network.target ${MYSQL_SERVICE}.service
+
+[Service]
+Type=oneshot
+User=${APP_USER}
+Group=${APP_USER}
+WorkingDirectory=${APP_DIR}
+EnvironmentFile=${APP_DIR}/.env
+Environment=NODE_ENV=production
+ExecStart=${npm_bin} run crawler:scheduler
+TimeoutStartSec=120
+KillMode=process
+EOF
+
+  cat >"/etc/systemd/system/${APP_NAME}-crawler.timer" <<EOF
+[Unit]
+Description=BidOps Crawler Scheduler Timer
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=10s
+Persistent=true
+Unit=${APP_NAME}-crawler.service
+
+[Install]
+WantedBy=timers.target
+EOF
+
+  systemctl daemon-reload
+  systemctl enable "${APP_NAME}-crawler.timer"
+  systemctl restart "${APP_NAME}-crawler.timer"
+  log "爬虫定时调度器已启动（每分钟检查到期任务）"
+}
+
 install_chromium_deps() {
   if (cd "$APP_DIR" && npx playwright install-deps chromium); then
     return 0
@@ -511,7 +558,9 @@ install_browser_deps() {
   log "安装 Chromium 系统依赖（报价 PDF 与爬虫共用）"
   install_chromium_deps
   log "安装 Chromium 浏览器"
-  run_as_app "cd '$APP_DIR' && npx playwright install chromium chromium-headless-shell"
+  mkdir -p "/opt/bidops-browsers"
+  chown -R "$APP_USER:$APP_USER" "/opt/bidops-browsers"
+  run_as_app "cd '$APP_DIR' && HOME='$APP_DIR' PLAYWRIGHT_BROWSERS_PATH='/opt/bidops-browsers' npx playwright install chromium chromium-headless-shell"
 
   if ! command -v xvfb-run >/dev/null 2>&1; then
     log "安装 xvfb（无桌面环境运行人工登录爬虫）"
@@ -581,8 +630,7 @@ install_crawler_deps() {
   if [ "$INSTALL_CRAWLER" = "yes" ]; then
     warn "中铁鲁班爬虫首次仍需人工登录："
     warn "  cd $APP_DIR && xvfb-run -a npm run crawler:login"
-    warn "登录后可用 cron 调度："
-    warn "  */30 * * * * cd $APP_DIR && xvfb-run -a npm run crawler:crecgec >> /var/log/bidops-crawler.log 2>&1"
+    warn "已安装 ${APP_NAME}-crawler.timer，登录后按页面调度配置自动运行。"
   fi
 }
 
@@ -642,6 +690,7 @@ main() {
   install_service
   install_nginx
   install_ai_worker
+  install_crawler_scheduler
   install_crawler_deps
   print_summary
 }

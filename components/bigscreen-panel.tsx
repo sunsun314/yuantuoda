@@ -85,7 +85,7 @@ function formatDeadline(iso: string): string {
   if (Number.isNaN(date.getTime())) return "待定";
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
     date.getHours(),
-  )}:${pad(date.getMinutes())}`;
+  )}时`;
 }
 
 function remainingText(item: BigScreenBidItem): string {

@@ -23,6 +23,7 @@ export const STORAGE_CATEGORIES = [
   "credential",
   "supplier-photo",
   "generated",
+  "quote-template",
   "crecgec",
   "crccep",
   "other",

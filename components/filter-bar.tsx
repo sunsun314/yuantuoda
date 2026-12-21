@@ -5,13 +5,21 @@ export function FilterBar({
   children,
   actions,
   className,
+  nowrap = false,
 }: {
   children: ReactNode;
   actions?: ReactNode;
   className?: string;
+  nowrap?: boolean;
 }) {
   return (
-    <div className={cn("card mb-4 flex flex-wrap items-end gap-3 px-4 py-3", className)}>
+    <div
+      className={cn(
+        "card mb-4 flex items-end gap-3 px-4 py-3",
+        nowrap ? "flex-nowrap" : "flex-wrap",
+        className,
+      )}
+    >
       {children}
       {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
     </div>
@@ -29,7 +37,7 @@ export function FilterField({
 }) {
   return (
     <label className={cn("flex flex-col gap-1", className)}>
-      <span className="text-[12px] leading-4 text-ink-muted">{label}</span>
+      <span className="text-[13px] leading-5 text-ink-muted">{label}</span>
       {children}
     </label>
   );

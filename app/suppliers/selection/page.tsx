@@ -54,7 +54,7 @@ export default async function SupplierSelectionPage({
       header: "类型",
       width: "w-[160px]",
       render: (row) => (
-        <span className="text-[13px] text-ink">{row.type || "—"}</span>
+        <span className="text-[14px] text-ink">{row.type || "—"}</span>
       ),
     },
     {
@@ -62,7 +62,7 @@ export default async function SupplierSelectionPage({
       header: "市场",
       width: "w-[160px]",
       render: (row) => (
-        <span className="text-[13px] text-ink">{row.market || "—"}</span>
+        <span className="text-[14px] text-ink">{row.market || "—"}</span>
       ),
     },
     {
@@ -70,7 +70,7 @@ export default async function SupplierSelectionPage({
       header: "所在地",
       width: "w-[160px]",
       render: (row) => (
-        <span className="text-[13px] text-ink-muted">{row.location || "—"}</span>
+        <span className="text-[14px] text-ink-muted">{row.location || "—"}</span>
       ),
     },
     {
@@ -78,7 +78,7 @@ export default async function SupplierSelectionPage({
       header: "主营产品",
       render: (row) => (
         <span
-          className="line-clamp-2 text-[13px] leading-5 text-ink"
+          className="line-clamp-2 text-[14px] leading-5 text-ink"
           title={row.mainProducts}
         >
           {row.mainProducts || "—"}
@@ -90,7 +90,7 @@ export default async function SupplierSelectionPage({
       header: "更新时间",
       width: "w-[150px]",
       render: (row) => (
-        <span className="text-[12px] tabular-nums text-ink-faint">
+        <span className="text-[13px] tabular-nums text-ink-faint">
           {formatDateTime(row.updatedAt.toISOString())}
         </span>
       ),
@@ -118,19 +118,19 @@ export default async function SupplierSelectionPage({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand">
+              <span className="rounded bg-brand-soft px-2 py-0.5 text-[12px] font-medium text-brand">
                 基础信息
               </span>
               <h2 className="text-[14px] font-semibold text-ink">
                 这里管理的不是供应商档案
               </h2>
             </div>
-            <p className="mt-2 max-w-3xl text-[13px] leading-6 text-ink-muted">
+            <p className="mt-2 max-w-3xl text-[14px] leading-6 text-ink-muted">
               用于维护供应商选择时参考的类型、市场、所在地和主营产品。
               供应商本身的名称、联系方式、资质、报价与黑名单仍在「供应商档案」中维护。
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5 text-[11px] text-ink-muted">
+          <div className="flex flex-wrap gap-1.5 text-[12px] text-ink-muted">
             {["类型", "市场", "所在地", "主营产品"].map((field) => (
               <span key={field} className="rounded bg-surface px-2 py-1">
                 {field}
@@ -164,7 +164,7 @@ export default async function SupplierSelectionPage({
 
       <section className="card mt-4 border-dashed px-5 py-4">
         <h2 className="text-[14px] font-semibold text-ink">导入规则</h2>
-        <ul className="mt-2 space-y-1 text-[12px] leading-5 text-ink-muted">
+        <ul className="mt-2 space-y-1 text-[13px] leading-5 text-ink-muted">
           <li>支持 .xlsx / .xls / .csv，单次最多 5000 行。</li>
           <li>表头必须是：类型、市场、所在地、主营产品。</li>
           <li>四个字段完全相同的行会更新原记录，不会重复新增。</li>

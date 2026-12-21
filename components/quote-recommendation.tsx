@@ -73,7 +73,7 @@ export function QuoteRecommendation({
               ) : null}
             </div>
             <p className="mt-1 max-w-2xl text-[12px] leading-5 text-ink-muted">
-              规则评分先给出候选排序，AI 再结合项目、报价、交期、资质与风险给出最终建议；确认采用后再进入成本卡。
+              规则评分先给出候选排序，AI 再结合项目、报价、资质与风险给出最终建议；确认采用后再进入成本卡。
             </p>
           </div>
           <Link
@@ -97,7 +97,7 @@ export function QuoteRecommendation({
               AI 正在综合分析报价…
             </span>
             <span className="text-[12px] text-ink-muted">
-              比较价格、交期、资质与履约风险
+              比较价格、资质与履约风险
             </span>
           </div>
           <div className="mt-3 space-y-2">
@@ -133,9 +133,7 @@ export function QuoteRecommendation({
               </div>
               <div className="mt-1.5 text-[13px] font-medium text-ink">
                 {recommendedItem
-                  ? `推荐 ${recommendedItem.supplierName} · ${
-                      recommendedItem.quoteNo ?? recommendedItem.id
-                    }`
+                  ? `推荐 ${recommendedItem.supplierName}`
                   : "暂未给出推荐"}
               </div>
               <p className="mt-1 max-w-3xl text-[12px] leading-5 text-ink-muted">
@@ -181,7 +179,7 @@ export function QuoteRecommendation({
         <div className="card">
           <EmptyState
             title="还没有可用于推荐的报价"
-            description="先到「询价与报价」录入至少一家有效报价，系统会自动给出推荐。"
+            description="先到「询价」录入至少一家有效报价，系统会自动给出推荐。"
             action={
               <Link href={`/opportunities/${opportunityId}/quotes`} className={buttonClass()}>
                 去录入报价
@@ -230,15 +228,11 @@ export function QuoteRecommendation({
                           规则分最高
                         </span>
                       ) : null}
-                      <span className="text-[11px] text-ink-faint">
-                        {item.quoteNo ?? "—"}
-                      </span>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-muted">
                       <span>
                         落地成本 <Money value={item.finalCost} className="text-[12px] font-medium text-ink" />
                       </span>
-                      <span>交期 {item.leadDays === null ? "—" : `${item.leadDays} 天`}</span>
                       <span>综合分 {item.score}</span>
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">

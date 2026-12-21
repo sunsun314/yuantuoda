@@ -10,7 +10,7 @@ import { useDemoUser } from "@/components/use-demo-user";
 import { SupplierPhotoGapDialog } from "@/components/supplier-photo-gap-dialog";
 import { submitCostForApproval } from "@/lib/actions/cost";
 
-/** 定商之后的提示。业务员看不到推荐与成本入口，采用后在这里直接送审。 */
+/** 定商之后的提示。业务员看不到核实入口，采用后在这里直接送审。 */
 export function OpportunityCostHint({
   id,
   stage,
@@ -56,12 +56,12 @@ export function OpportunityCostHint({
       <span className="text-brand">提示</span>
       <span className="text-ink-muted">
         {waiting
-          ? "已进入核实，等待投标负责人审批。通过后进入投递，可生成报价文件。"
+          ? "已进入核实，等待投标负责人审批。通过后进入投递，可生成投递。"
           : "组合已采用，当前是定商。提交后进入核实，由投标负责人核价。"}
       </span>
       {canSee ? (
         <Link href={`/opportunities/${id}/cost`} className="link">
-          推荐与成本
+          核实
         </Link>
       ) : null}
       {waiting ? null : (

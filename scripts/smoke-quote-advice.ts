@@ -92,7 +92,6 @@ async function main(): Promise<void> {
     freightCost: 2000,
     taxCost: 13000,
     otherCost: 0,
-    leadDays: 10,
   });
   assertOrThrow(saved.ok, `新增报价应成功：${saved.ok ? "" : saved.error}`);
   const afterChange = await getQuoteAdvice({ opportunityId: opportunity.id });

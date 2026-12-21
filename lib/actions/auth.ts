@@ -7,6 +7,11 @@
 import { createHash } from "node:crypto";
 
 import { prisma } from "../db";
+import {
+  clearSessionCookie,
+  getSessionUser,
+  setSessionCookie,
+} from "../auth-session";
 import type { ActionResult } from "../types";
 import { writeLog } from "./log";
 
@@ -53,6 +58,7 @@ export async function login(input: LoginInput): Promise<ActionResult<LoginResult
       where: { id: user.id },
       data: { lastLoginAt: now, updatedAt: now },
     });
+    await setSessionCookie(user.id);
     await writeLog({
       userId: user.id,
       userName: user.displayName,
@@ -75,5 +81,36 @@ export async function login(input: LoginInput): Promise<ActionResult<LoginResult
   } catch (error) {
     console.error("[login] 登录失败", error);
     return { ok: false, error: "登录失败，请稍后重试" };
+  }
+}
+
+/** 退出登录：清除服务端会话 Cookie。 */
+export async function logout(): Promise<ActionResult<{ loggedOut: true }>> {
+  try {
+    await clearSessionCookie();
+    return { ok: true, data: { loggedOut: true } };
+  } catch (error) {
+    console.error("[logout] 退出登录失败", error);
+    return { ok: false, error: "退出登录失败，请稍后重试" };
+  }
+}
+
+/** 前端刷新时同步当前服务端登录用户（不再信任 localStorage 中的角色）。 */
+export async function getCurrentUser(): Promise<ActionResult<LoginResult | null>> {
+  try {
+    const user = await getSessionUser();
+    if (!user) return { ok: true, data: null };
+    return {
+      ok: true,
+      data: {
+        id: user.id.toString(),
+        username: user.username,
+        displayName: user.displayName,
+        role: user.role,
+      },
+    };
+  } catch (error) {
+    console.error("[getCurrentUser] 读取当前用户失败", error);
+    return { ok: false, error: "读取登录信息失败，请稍后重试" };
   }
 }

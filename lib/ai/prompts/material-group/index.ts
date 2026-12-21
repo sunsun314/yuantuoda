@@ -1,12 +1,12 @@
 /**
- * 物料明细 AI 预分组提示词。
+ * 产品明细 AI 预分组提示词。
  *
  * 目标：按品类/用途把表格行拆成便于立项后询价的小组；不改表格内容。
- * 业务规则：取「物料明细分组」Skill（MATERIAL_GROUP）当前启用版本的 rules_text。
+ * 业务规则：取「产品明细分组」Skill（MATERIAL_GROUP）当前启用版本的 rules_text。
  */
 export const PROMPT_VERSION = "material-group-v1";
 
-export const MATERIAL_GROUP_SYSTEM_PROMPT = `你是招标物料明细分组助手。输入是一张已抽取的物料/报价表。
+export const MATERIAL_GROUP_SYSTEM_PROMPT = `你是招标产品明细分组助手。输入是一张已抽取的物料/报价表。
 请严格输出 JSON，不要 Markdown、不要解释。
 
 任务：把每一行物料归入合适的分组，方便后续按组询价/拆单。若系统提示词末尾附有【业务执行规则】，请在遵守下列硬约束的前提下优先按业务规则分组与命名。

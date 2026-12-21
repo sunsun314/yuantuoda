@@ -38,10 +38,15 @@ import { contentTypeFor, writeStorageFile } from "../../lib/storage";
 import { extractLineItems } from "./extract";
 import { generateItemsPdf } from "./items-pdf";
 import { isSupportedDocument } from "../ai/document-text";
+import { shanghaiDateTimeString } from "../../lib/convert";
+import {
+  extractTenderCodeFromText,
+  splitTenderTitle,
+} from "../../lib/tender-title";
 import type { DemoFile } from "../../lib/types";
 
 const SOURCE = "crecgec";
-const SOURCE_LABEL = "中国中铁采购电子商务平台";
+const SOURCE_LABEL = "鲁班网";
 const NOTICE_URL =
   "https://eproport.crecgec.com/#/notice/notice?noticeType=1";
 const DEBUG_DIR = path.join(process.cwd(), ".data", "crawler-debug");
@@ -175,6 +180,16 @@ async function clickFilterRadio(
   }
 }
 
+/** 等待列表筛选区域就绪，替代固定 8 秒等待。 */
+async function waitForNoticeListReady(page: Page): Promise<void> {
+  await page
+    .locator('nz-radio-group[formcontrolname="noticeType"]:visible')
+    .first()
+    .waitFor({ state: "visible", timeout: 20_000 })
+    .catch(() => undefined);
+  await page.waitForTimeout(500);
+}
+
 async function applyNoticeFilters(
   page: Page,
   category: (typeof FILTER_CATEGORIES)[number],
@@ -194,7 +209,7 @@ async function applyNoticeFilters(
     .first()
     .waitFor({ state: "visible", timeout: 30_000 })
     .catch(() => undefined);
-  await page.waitForTimeout(1_500);
+  await page.waitForTimeout(500);
 }
 
 async function readNoticeRows(page: Page): Promise<ListRow[]> {
@@ -242,7 +257,7 @@ async function openDetailFromRow(
       /notice(?:xj)?-detail|notice-detail|noticexj-detail/,
       { timeout: 30_000 },
     );
-    await popup.waitForTimeout(800);
+    await popup.waitForTimeout(300);
     const href = popup.url();
     const { externalId, detailUrl } = decodeRedirect(href);
     if (!externalId) return null;
@@ -258,12 +273,12 @@ async function goToNextListPage(page: Page): Promise<boolean> {
   const className = (await next.getAttribute("class")) ?? "";
   if (className.includes("ant-pagination-disabled")) return false;
   await next.click();
-  await page.waitForTimeout(2_000);
   await page
     .locator("tr.project")
     .first()
     .waitFor({ state: "visible", timeout: 20_000 })
     .catch(() => undefined);
+  await page.waitForTimeout(300);
   return true;
 }
 
@@ -459,6 +474,226 @@ async function downloadAttachments(
   };
 }
 
+interface CollectedNotice {
+  noticeId: string;
+  externalId: string;
+  title: string;
+  sourceUrl: string;
+  hasFiles: boolean;
+  note: string | null;
+}
+
+async function processCandidate(
+  page: Page,
+  context: BrowserContext,
+  next: Candidate,
+  runId: number,
+): Promise<CollectedNotice | null> {
+  await page.goto(next.href, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  await Promise.race([
+    page.locator("h1").first().waitFor({ state: "visible", timeout: 15_000 }),
+    page
+      .getByText(/项目编号|招标编号|采购编号|询价公告|采购公告/)
+      .first()
+      .waitFor({ state: "visible", timeout: 15_000 }),
+  ]).catch(() => undefined);
+  await page.waitForTimeout(500);
+
+  const finalUrl = page.url();
+  if (finalUrl.includes("passport.crecgec.com")) {
+    throw new Error("打开详情时被重定向到登录页，请重新登录");
+  }
+
+  const body = await page.locator("body").innerText().catch(() => "");
+  const rawTitle =
+    (await page.locator("h1").first().innerText().catch(() => "")) ||
+    next.title;
+
+  if (!rawTitle || rawTitle.trim().length < 4) {
+    throw new Error("未能识别公告标题");
+  }
+
+  const explicitCode =
+    textBetween(body, ["项目编号", "招标编号", "采购编号", "招标项目编号"]) ??
+    extractTenderCodeFromText(body);
+  const { title, tenderCode } = splitTenderTitle(rawTitle, explicitCode);
+  const projectCode = explicitCode ?? tenderCode;
+  const purchaser =
+    textBetween(body, ["招标人", "采购人", "招标单位", "采购单位"]) ?? null;
+  const location =
+    textBetween(body, ["项目所在地", "项目地点", "所在地"]) ?? null;
+  const budgetAmount = parseBudget(body);
+  const bidDeadline = parseChineseDate(body, [
+    "投标截止时间",
+    "递交截止时间",
+    "响应截止时间",
+    "报价截止时间",
+  ]);
+  const openAt = parseChineseDate(body, ["开标时间"]);
+  const signupDeadline = parseChineseDate(body, ["报名截止时间"]);
+
+  const lineItems = await extractLineItems(page);
+  const { files: downloadedFiles, note: downloadNote } = await downloadAttachments(
+    page,
+    context,
+    next.externalId,
+  );
+  const files = [...downloadedFiles];
+  let note = downloadNote;
+
+  // 询价公告没有附件时，根据标的明细生成一份 PDF
+  if (files.length === 0 && lineItems.length > 0) {
+    try {
+      const generated = await generateItemsPdf({
+        title: title.trim(),
+        externalId: next.externalId,
+        purchaser,
+        projectCode,
+        items: lineItems,
+      });
+      files.push(generated);
+      note = "未找到原始附件，已根据标的明细生成 PDF";
+    } catch (error) {
+      note = `标的明细 PDF 生成失败：${
+        error instanceof Error ? error.message : String(error)
+      }`;
+    }
+  }
+
+  const firstItem = lineItems[0];
+  const totalQty = lineItems.reduce((sum, item) => sum + (item.qty || 0), 0);
+  const delivery =
+    firstItem?.remark?.match(/交货期：([^；]+)/)?.[1] ?? null;
+  const deliveryAddress =
+    firstItem?.remark?.match(/送货地址：([^；]+)/)?.[1] ?? null;
+
+  const missing = ["品类", "验收方式", "付款方式"];
+  if (!firstItem) {
+    missing.push("规格要求", "数量");
+  } else if (!firstItem.spec) {
+    missing.push("规格要求");
+  }
+  const parsedBidDeadline = shanghaiDateTimeString(bidDeadline);
+  if (!parsedBidDeadline) missing.push("投标截止时间");
+
+  const parsed = {
+    classification: firstItem ? "SIMPLE" : "UNKNOWN",
+    classificationReason: firstItem
+      ? "已从询价公告提取标的明细，品类与响应要求仍需人工确认"
+      : "爬虫自动抓取，品类与规格需人工确认",
+    confidence: firstItem ? 0.6 : 0.3,
+    model: "crecgec-scraper",
+    parsedAt: new Date().toISOString(),
+    fields: {
+      bidDeadline: parsedBidDeadline,
+      projectLocation: location ?? deliveryAddress,
+      product: firstItem?.name ?? title,
+      specification: firstItem?.spec ?? null,
+      unit: firstItem?.unit ?? "批",
+      quantity: firstItem ? totalQty || 1 : 1,
+      batch: null,
+      delivery,
+      payment: null,
+    },
+    missing,
+    requirements: lineItems.map((item) => ({
+      lineNo: item.lineNo,
+      name: item.name,
+      spec: item.spec,
+      unit: item.unit,
+      qty: item.qty,
+      unitPrice: null,
+      amount: null,
+      leadDays: null,
+      remark: item.remark ?? null,
+    })),
+    notice: { status: "NEW" },
+  };
+
+  let created;
+  try {
+    created = await prisma.opportunity.create({
+      data: {
+        title: title.trim(),
+        projectCode,
+        tenderCode,
+        source: SOURCE,
+        sourceUrl: finalUrl,
+        externalId: next.externalId,
+        purchaser,
+        regionCode: null,
+        budgetAmount,
+        publishAt: new Date(),
+        signupDeadline,
+        bidDeadline,
+        openAt,
+        depositRequired: null,
+        caRequired: null,
+        categoryCode: null,
+        isCore: false,
+        stage: "NEW",
+        files: stringifyJson(files),
+        rawText: body.slice(0, 50_000),
+        parsedJson: stringifyJson(parsed),
+        parsedAt: new Date(),
+        parseModel: "crecgec-scraper",
+        parseConfidence: firstItem ? 0.6 : 0.3,
+        aiMissing: stringifyJson(parsed.missing),
+        bidFiles: "[]",
+      },
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code === "P2002") {
+      console.log(`[crawler:crecgec] 并发重复，跳过 ${next.externalId}`);
+      return null;
+    }
+    throw error;
+  }
+
+  const hasParsable = files.some((file) => isSupportedDocument(file.path));
+  if (files.length > 0 && hasParsable) {
+    try {
+      await enqueueAiParseJobOnce(created.id);
+    } catch (error) {
+      console.warn("[crawler:crecgec] AI 任务投递失败：", error);
+    }
+  } else {
+    try {
+      await classifyNotice({ noticeId: created.id });
+      await screenNotice({ noticeId: created.id });
+    } catch (error) {
+      console.warn("[crawler:crecgec] AI 分类/筛选失败：", error);
+    }
+  }
+
+  await prisma.operationLog.create({
+    data: {
+      userName: "采集任务",
+      action: "crawl.crecgec",
+      bizType: "SYSTEM",
+      bizId: runId,
+      summary: `采集 1 条公告：${created.title}`,
+      afterJson: stringifyJson({
+        noticeId: created.id,
+        externalId: next.externalId,
+        files: files.map((file) => file.path),
+      }),
+    },
+  });
+
+  console.log(`[crawler:crecgec] 新增公告：${created.title}`);
+  console.log(`[crawler:crecgec] 附件 ${files.length} 个`);
+
+  return {
+    noticeId: created.id.toString(),
+    externalId: next.externalId,
+    title: created.title,
+    sourceUrl: finalUrl,
+    hasFiles: files.length > 0,
+    note,
+  };
+}
+
 async function main(): Promise<void> {
   const startedAt = new Date();
   const run = await prisma.crawlRun.create({
@@ -532,240 +767,122 @@ async function main(): Promise<void> {
       waitUntil: "domcontentloaded",
       timeout: 60_000,
     });
-    // 无头模式下 CAS / Angular 首屏可能比有头慢，给足时间。
-    await page.waitForTimeout(8_000);
+    // 无头模式下 CAS / Angular 首屏较慢，等待筛选控件就绪。
+    await waitForNoticeListReady(page);
 
-    const { next, scanned } = await findNextCandidate(page, run.id);
+    const maxItems = config.maxItemsPerRun;
+    const items: CollectedNotice[] = [];
+    let scannedTotal = 0;
+    let lastError: string | null = null;
+    let attempts = 0;
+    const maxAttempts = maxItems + 3;
 
-    if (!next) {
-      await prisma.crawlRun.update({
-        where: { id: run.id },
-        data: {
-          status: "SUCCESS",
-          finishedAt: new Date(),
-          scannedCount: scanned,
-          newCount: 0,
-          errorMessage: "没有新公告",
-        },
-      });
-      console.log(`[crawler:crecgec] 本轮没有新公告（扫描 ${scanned} 条）`);
-      await browser.close();
-      return;
-    }
-
-    await page.goto(next.href, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await page.waitForTimeout(5000);
-
-    const finalUrl = page.url();
-    if (finalUrl.includes("passport.crecgec.com")) {
-      throw new Error("打开详情时被重定向到登录页，请重新登录");
-    }
-
-    const body = await page.locator("body").innerText().catch(() => "");
-    const title =
-      (await page.locator("h1").first().innerText().catch(() => "")) ||
-      next.title;
-
-    if (!title || title.trim().length < 4) {
-      throw new Error("未能识别公告标题");
-    }
-
-    const projectCode =
-      textBetween(body, ["项目编号", "招标编号", "采购编号", "招标项目编号"]) ??
-      null;
-    const purchaser =
-      textBetween(body, ["招标人", "采购人", "招标单位", "采购单位"]) ?? null;
-    const location =
-      textBetween(body, ["项目所在地", "项目地点", "所在地"]) ?? null;
-    const budgetAmount = parseBudget(body);
-    const bidDeadline = parseChineseDate(body, [
-      "投标截止时间",
-      "递交截止时间",
-      "响应截止时间",
-      "报价截止时间",
-    ]);
-    const openAt = parseChineseDate(body, ["开标时间"]);
-    const signupDeadline = parseChineseDate(body, ["报名截止时间"]);
-
-    const lineItems = await extractLineItems(page);
-    const { files: downloadedFiles, note: downloadNote } = await downloadAttachments(
-      page,
-      context,
-      next.externalId,
-    );
-    const files = [...downloadedFiles];
-    let note = downloadNote;
-
-    // 询价公告没有附件时，根据标的明细生成一份 PDF
-    if (files.length === 0 && lineItems.length > 0) {
-      try {
-        const generated = await generateItemsPdf({
-          title: title.trim(),
-          externalId: next.externalId,
-          purchaser,
-          projectCode,
-          items: lineItems,
-        });
-        files.push(generated);
-        note = "未找到原始附件，已根据标的明细生成 PDF";
-      } catch (error) {
-        note = `标的明细 PDF 生成失败：${
-          error instanceof Error ? error.message : String(error)
-        }`;
-      }
-    }
-
-    const firstItem = lineItems[0];
-    const totalQty = lineItems.reduce((sum, item) => sum + (item.qty || 0), 0);
-    const delivery =
-      firstItem?.remark?.match(/交货期：([^；]+)/)?.[1] ?? null;
-    const deliveryAddress =
-      firstItem?.remark?.match(/送货地址：([^；]+)/)?.[1] ?? null;
-
-    const missing = ["品类", "验收方式", "付款方式"];
-    if (!firstItem) {
-      missing.push("规格要求", "数量");
-    } else if (!firstItem.spec) {
-      missing.push("规格要求");
-    }
-
-    const parsed = {
-      classification: firstItem ? "SIMPLE" : "UNKNOWN",
-      classificationReason: firstItem
-        ? "已从询价公告提取标的明细，品类与响应要求仍需人工确认"
-        : "爬虫自动抓取，品类与规格需人工确认",
-      confidence: firstItem ? 0.6 : 0.3,
-      model: "crecgec-scraper",
-      parsedAt: new Date().toISOString(),
-      fields: {
-        projectLocation: location ?? deliveryAddress,
-        product: firstItem?.name ?? title,
-        specification: firstItem?.spec ?? null,
-        unit: firstItem?.unit ?? "批",
-        quantity: firstItem ? totalQty || 1 : 1,
-        batch: null,
-        delivery,
-        acceptance: null,
-        payment: null,
-      },
-      missing,
-      requirements: lineItems.map((item) => ({
-        lineNo: item.lineNo,
-        name: item.name,
-        spec: item.spec,
-        unit: item.unit,
-        qty: item.qty,
-        unitPrice: null,
-        amount: null,
-        leadDays: null,
-        remark: item.remark ?? null,
-      })),
-      notice: { status: "NEW" },
-    };
-
-    let created;
-    try {
-      created = await prisma.opportunity.create({
-        data: {
-          title: title.trim(),
-        projectCode,
-        source: SOURCE,
-        sourceUrl: finalUrl,
-        externalId: next.externalId,
-        purchaser,
-        regionCode: null,
-        budgetAmount,
-        publishAt: new Date(),
-        signupDeadline,
-        bidDeadline,
-        openAt,
-        depositRequired: null,
-        caRequired: null,
-        categoryCode: null,
-        isCore: false,
-        stage: "NEW",
-        files: stringifyJson(files),
-        rawText: body.slice(0, 50_000),
-        parsedJson: stringifyJson(parsed),
-        parsedAt: new Date(),
-        parseModel: "crecgec-scraper",
-        parseConfidence: firstItem ? 0.6 : 0.3,
-        aiMissing: stringifyJson(parsed.missing),
-          bidFiles: "[]",
-        },
-      });
-    } catch (error) {
-      if ((error as { code?: string }).code === "P2002") {
-        console.log(`[crawler:crecgec] 并发重复，跳过 ${next.externalId}`);
-        await prisma.crawlRun.update({
+    const updateProgress = async (): Promise<void> => {
+      await prisma.crawlRun
+        .update({
           where: { id: run.id },
           data: {
-            status: "SUCCESS",
-            finishedAt: new Date(),
-            scannedCount: scanned,
-            newCount: 0,
-            errorMessage: "并发重复，已跳过",
+            scannedCount: scannedTotal,
+            newCount: items.length,
+            itemsJson: stringifyJson(
+              items.map((item) => ({
+                noticeId: item.noticeId,
+                externalId: item.externalId,
+                title: item.title,
+                sourceUrl: item.sourceUrl,
+              })),
+            ),
           },
-        });
-        await browser.close();
-        return;
-      }
-      throw error;
-    }
+        })
+        .catch(() => undefined);
+    };
 
-    const hasParsable = files.some((file) => isSupportedDocument(file.path));
-    if (files.length > 0 && hasParsable) {
-      try {
-        await enqueueAiParseJobOnce(created.id);
-      } catch (error) {
-        console.warn("[crawler:crecgec] AI 任务投递失败：", error);
+    while (items.length < maxItems && attempts < maxAttempts) {
+      attempts += 1;
+      if (attempts > 1) {
+        await page.goto(NOTICE_URL, {
+          waitUntil: "domcontentloaded",
+          timeout: 60_000,
+        });
+        await waitForNoticeListReady(page);
       }
-    } else {
+      const { next, scanned } = await findNextCandidate(page, run.id + attempts - 1);
+      scannedTotal += scanned;
+      if (!next) {
+        console.log(
+          `[crawler:crecgec] 第 ${attempts} 次查找没有新公告（累计扫描 ${scannedTotal} 条）`,
+        );
+        await updateProgress();
+        break;
+      }
       try {
-        await classifyNotice({ noticeId: created.id });
-        await screenNotice({ noticeId: created.id });
+        const item = await processCandidate(page, context, next, run.id);
+        if (item) {
+          items.push(item);
+          console.log(
+            `[crawler:crecgec] 本轮已采集 ${items.length}/${maxItems} 条`,
+          );
+          await updateProgress();
+        }
       } catch (error) {
-        console.warn("[crawler:crecgec] AI 分类/筛选失败：", error);
+        if (error instanceof NeedsManualLoginError) throw error;
+        lastError = error instanceof Error ? error.message : String(error);
+        console.error(
+          `[crawler:crecgec] 采集失败：${next.title.slice(0, 40)}`,
+          lastError,
+        );
+        await updateProgress();
+        break;
       }
     }
 
     const finishedAt = new Date();
+    const newCount = items.length;
+    const status: "SUCCESS" | "PARTIAL" | "FAILED" =
+      newCount === 0 && lastError
+        ? "FAILED"
+        : lastError || items.some((item) => !item.hasFiles)
+          ? "PARTIAL"
+          : "SUCCESS";
+    const notes = [
+      ...new Set(
+        [...(lastError ? [lastError] : []), ...items.map((item) => item.note)]
+          .filter((item): item is string => Boolean(item)),
+      ),
+    ];
+    const errorMessage =
+      notes.length > 0
+        ? notes.join("；").slice(0, 500)
+        : newCount === 0
+          ? "没有新公告"
+          : null;
+
     await prisma.crawlRun.update({
       where: { id: run.id },
       data: {
-        status: files.length > 0 ? "SUCCESS" : "PARTIAL",
+        status,
         finishedAt,
-        scannedCount: scanned,
-        newCount: 1,
-        itemsJson: stringifyJson([
-          {
-            noticeId: created.id.toString(),
-            externalId: next.externalId,
-            title: created.title,
-            sourceUrl: finalUrl,
-          },
-        ]),
-        errorMessage: note,
+        scannedCount: scannedTotal,
+        newCount,
+        itemsJson: stringifyJson(
+          items.map((item) => ({
+            noticeId: item.noticeId,
+            externalId: item.externalId,
+            title: item.title,
+            sourceUrl: item.sourceUrl,
+          })),
+        ),
+        errorMessage,
       },
     });
 
-    await prisma.operationLog.create({
-      data: {
-        userName: "采集任务",
-        action: "crawl.crecgec",
-        bizType: "SYSTEM",
-        bizId: run.id,
-        summary: `采集 1 条公告：${created.title}`,
-        afterJson: stringifyJson({
-          noticeId: created.id,
-          externalId: next.externalId,
-          files: files.map((file) => file.path),
-        }),
-      },
-    });
-
-    console.log(`[crawler:crecgec] 新增公告：${created.title}`);
-    console.log(`[crawler:crecgec] 附件 ${files.length} 个`);
+    if (newCount === 0) {
+      console.log(`[crawler:crecgec] 本轮没有新公告（扫描 ${scannedTotal} 条）`);
+    } else {
+      console.log(
+        `[crawler:crecgec] 本轮完成：新增 ${newCount} 条（上限 ${maxItems} 条）`,
+      );
+    }
     await browser.close();
   } catch (error) {
     if (error instanceof NeedsManualLoginError) {

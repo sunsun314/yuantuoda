@@ -115,13 +115,12 @@ function pointsForGroup(
         ? `${ctx.fields.quantity}${ctx.fields.unit}`
         : "数量待确认";
   const delivery = text(ctx.fields.delivery) || "按招标文件要求";
-  const acceptance = text(ctx.fields.acceptance) || "按招标文件及国家标准";
   const payment = text(ctx.fields.payment) || "按招标文件约定";
 
   const points = [
     `请确认「${names}」的规格型号、材质和执行标准。${specText}；如有替代或升级方案，请说明差异。`,
     `请确认可供数量、单位、起订量和包装，并按含税含运报价（注明税率、运费和有效期）。本组需求约 ${qtyText}，如同一商品包含多个规格，请分别报价。`,
-    `请确认交货周期、能否分批送货及送货地址；交付要求：${delivery}；验收要求：${acceptance}。`,
+    `请确认交货周期、能否分批送货及送货地址；交付要求：${delivery}；验收要求：按招标文件及国家标准。`,
     `请确认质保期限、售后响应、备件供应及不合格处理方式；付款口径：${payment}。`,
   ];
 

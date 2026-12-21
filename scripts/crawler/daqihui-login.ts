@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 
 import { prisma } from "../../lib/db";
+import { withCrawlerProxyArgs } from "./browser";
 import {
   DAQIHUI_STATE_PATH,
   loadDaqihuiConfig,
@@ -22,7 +23,7 @@ async function main(): Promise<void> {
 
   const browser = await chromium.launch({
     headless,
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    args: withCrawlerProxyArgs(["--no-sandbox", "--disable-dev-shm-usage"]),
   });
 
   try {

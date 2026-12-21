@@ -88,12 +88,12 @@ export const OPPORTUNITY_MODULES: Array<{
   label: string;
   segment: string;
 }> = [
+  // 商机详情已合并原「原始信息」内容，保留一个入口用于随时切回查看
   { module: "overview", label: "商机详情", segment: "" },
-  { module: "original", label: "原始信息", segment: "/original" },
   { module: "match", label: "供应商匹配", segment: "/match" },
-  { module: "quotes", label: "询价与报价", segment: "/quotes" },
-  { module: "cost", label: "推荐与成本", segment: "/cost" },
-  { module: "documents", label: "报价文件", segment: "/documents" },
+  { module: "quotes", label: "询价", segment: "/quotes" },
+  { module: "cost", label: "核实", segment: "/cost" },
+  { module: "documents", label: "投递", segment: "/documents" },
 ];
 
 /** 主流程阶段序号；ABANDONED / FAILED 不参与前进解锁。 */
@@ -169,10 +169,10 @@ export function currentWorkflowStep(
 ): { module: OpportunityModule; label: string; href: string } {
   const stage = String(state.stage ?? "NEW") as Stage;
   const base = `/opportunities/${id}`;
-  const quotes = { module: "quotes" as const, label: "询价与报价", href: `${base}/quotes` };
+  const quotes = { module: "quotes" as const, label: "询价", href: `${base}/quotes` };
   const match = { module: "match" as const, label: "供应商匹配", href: `${base}/match` };
-  const cost = { module: "cost" as const, label: "推荐与成本", href: `${base}/cost` };
-  const documents = { module: "documents" as const, label: "报价文件", href: `${base}/documents` };
+  const cost = { module: "cost" as const, label: "核实", href: `${base}/cost` };
+  const documents = { module: "documents" as const, label: "投递", href: `${base}/documents` };
   const overview = { module: "overview" as const, label: "商机详情", href: base };
 
   if (stage === "NEW") return overview;
@@ -204,6 +204,8 @@ export function moduleFromPath(
 }
 
 export function moduleLabel(module: OpportunityModule): string {
+  if (module === "overview") return "商机详情";
+  if (module === "original") return "原始信息";
   return OPPORTUNITY_MODULES.find((item) => item.module === module)?.label ?? module;
 }
 

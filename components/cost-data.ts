@@ -8,7 +8,7 @@
  *   saveCost({ opportunityId, ... })  -> CostSheet
  *   signCost({ opportunityId })       -> { stage, signedAt }
  *   getDocuments({ opportunityId })   -> { files, documentCompanyId }
- *   generateDocument({ opportunityId }) -> { fileUrl, fileName, generatedAt }
+ *   generateDocument({ opportunityId, companyId, templateId? }) -> { fileUrl, fileName, generatedAt }
  *
  * 职责：
  * 1) 转调真实 Server Action（lib/actions/cost.ts、document.ts）；
@@ -247,11 +247,13 @@ export async function fetchDocuments(input: {
 export async function generateQuoteDocument(input: {
   opportunityId: string;
   companyId: string;
+  templateId?: string | null;
 }): Promise<ActionResult<GenerateDocumentResult>> {
   try {
     const result = await actionGenerateDocument({
       opportunityId: input.opportunityId,
       companyId: input.companyId,
+      templateId: input.templateId || undefined,
     });
     if (!result.ok) return result;
     const row = asRow(result.data);
@@ -272,11 +274,17 @@ export async function generateQuoteDocument(input: {
 export async function submitBid(input: {
   opportunityId: string;
   actorId?: string;
+  confirmations: {
+    fileCorrect: boolean;
+    systemUploaded: boolean;
+    bidCompleted: boolean;
+  };
 }): Promise<ActionResult<{ stage: string }>> {
   try {
     const result = await actionSubmitBid({
       opportunityId: input.opportunityId,
       actorId: input.actorId,
+      confirmations: input.confirmations,
     });
     if (!result.ok) return result;
     return { ok: true, data: { stage: result.data.stage } };

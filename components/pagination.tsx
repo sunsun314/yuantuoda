@@ -9,7 +9,7 @@ function pageWindow(current: number, total: number): number[] {
 }
 
 const LINK_BASE =
-  "inline-flex h-8 min-w-8 items-center justify-center rounded-md px-2 text-[13px] tabular-nums transition-colors";
+  "inline-flex h-9 min-w-9 items-center justify-center rounded-md px-2 text-[14px] tabular-nums transition-colors";
 
 export function Pagination({
   page,
@@ -29,7 +29,7 @@ export function Pagination({
   const pages = pageWindow(safePage, totalPages);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-3 text-[13px] text-ink-muted">
+    <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-3 text-[14px] text-ink-muted">
       <span>
         共 <span className="tabular-nums text-ink">{total}</span> 条 · 每页 {pageSize} 条 · 第{" "}
         <span className="tabular-nums text-ink">{safePage}</span> / {totalPages} 页

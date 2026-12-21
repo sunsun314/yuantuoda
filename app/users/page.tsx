@@ -123,14 +123,14 @@ export default function UsersPage() {
       key: "displayName",
       header: "姓名",
       width: "min-w-[100px]",
-      render: (user) => <span className="text-[13px] text-ink">{user.displayName}</span>,
+      render: (user) => <span className="text-[14px] text-ink">{user.displayName}</span>,
     },
     {
       key: "role",
       header: "角色",
       width: "min-w-[90px]",
       render: (user) => (
-        <span className="text-[12px] text-ink-muted">{roleLabel(user.role)}</span>
+        <span className="text-[13px] text-ink-muted">{roleLabel(user.role)}</span>
       ),
     },
     {
@@ -146,7 +146,7 @@ export default function UsersPage() {
       header: "最近登录",
       width: "min-w-[140px]",
       render: (user) => (
-        <span className="text-[12px] tabular-nums text-ink-muted">
+        <span className="text-[13px] tabular-nums text-ink-muted">
           {formatDateTime(user.lastLoginAt)}
         </span>
       ),
@@ -156,7 +156,7 @@ export default function UsersPage() {
       header: "创建时间",
       width: "min-w-[140px]",
       render: (user) => (
-        <span className="text-[12px] tabular-nums text-ink-muted">
+        <span className="text-[13px] tabular-nums text-ink-muted">
           {formatDateTime(user.createdAt)}
         </span>
       ),
@@ -170,21 +170,21 @@ export default function UsersPage() {
         <div className="flex items-center justify-end gap-3">
           <button
             type="button"
-            className="text-[12px] text-brand hover:text-brand-dark"
+            className="text-[13px] text-brand hover:text-brand-dark"
             onClick={() => setDialog({ mode: "edit", user })}
           >
             编辑
           </button>
           <button
             type="button"
-            className="text-[12px] text-status-warn hover:underline"
+            className="text-[13px] text-status-warn hover:underline"
             onClick={() => setDialog({ mode: "password", user })}
           >
             重置密码
           </button>
           <button
             type="button"
-            className="text-[12px] text-status-danger hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+            className="text-[13px] text-status-danger hover:underline disabled:cursor-not-allowed disabled:opacity-40"
             disabled={user.id === currentUser?.id}
             onClick={async () => {
               if (!currentUser) return;
@@ -301,7 +301,7 @@ export default function UsersPage() {
       </FilterBar>
 
       {error ? (
-        <div className="card mb-4 px-4 py-3 text-[13px] text-status-danger">{error}</div>
+        <div className="card mb-4 px-4 py-3 text-[14px] text-status-danger">{error}</div>
       ) : null}
 
       <DataTable
@@ -318,7 +318,7 @@ export default function UsersPage() {
       />
 
       {total > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-3 text-[13px] text-ink-muted">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-3 text-[14px] text-ink-muted">
           <span>
             共 <span className="tabular-nums text-ink">{total}</span> 条 · 每页 {PAGE_SIZE} 条 · 第{" "}
             <span className="tabular-nums text-ink">{page}</span> /{" "}
@@ -479,7 +479,7 @@ function UserDialog({
 
         <div className="space-y-3 px-5 py-4">
           {error ? (
-            <p className="rounded-md border border-status-danger/30 bg-status-danger/5 px-3 py-2 text-[12px] text-status-danger">
+            <p className="rounded-md border border-status-danger/30 bg-status-danger/5 px-3 py-2 text-[13px] text-status-danger">
               {error}
             </p>
           ) : null}
@@ -487,7 +487,7 @@ function UserDialog({
           {dialog.mode === "password" ? (
             <>
               <label className="flex flex-col gap-1">
-                <span className="text-[12px] text-ink-muted">新密码</span>
+                <span className="text-[13px] text-ink-muted">新密码</span>
                 <input
                   type="password"
                   className="input"
@@ -497,7 +497,7 @@ function UserDialog({
                 />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="text-[12px] text-ink-muted">确认新密码</span>
+                <span className="text-[13px] text-ink-muted">确认新密码</span>
                 <input
                   type="password"
                   className="input"
@@ -510,7 +510,7 @@ function UserDialog({
           ) : (
             <div className="grid grid-cols-2 gap-3">
               <label className="flex flex-col gap-1">
-                <span className="text-[12px] text-ink-muted">账号</span>
+                <span className="text-[13px] text-ink-muted">账号</span>
                 <input
                   className="input"
                   value={username}
@@ -519,7 +519,7 @@ function UserDialog({
                 />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="text-[12px] text-ink-muted">姓名</span>
+                <span className="text-[13px] text-ink-muted">姓名</span>
                 <input
                   className="input"
                   value={displayName}
@@ -527,7 +527,7 @@ function UserDialog({
                 />
               </label>
               <label className="flex flex-col gap-1">
-                <span className="text-[12px] text-ink-muted">角色</span>
+                <span className="text-[13px] text-ink-muted">角色</span>
                 <select
                   className="select w-full"
                   value={role}
@@ -542,7 +542,7 @@ function UserDialog({
                 </select>
               </label>
               <label className="flex flex-col gap-1">
-                <span className="text-[12px] text-ink-muted">状态</span>
+                <span className="text-[13px] text-ink-muted">状态</span>
                 <select
                   className="select w-full"
                   value={status}
@@ -556,7 +556,7 @@ function UserDialog({
               {dialog.mode === "create" ? (
                 <>
                   <label className="flex flex-col gap-1">
-                    <span className="text-[12px] text-ink-muted">初始密码</span>
+                    <span className="text-[13px] text-ink-muted">初始密码</span>
                     <input
                       type="password"
                       className="input"
@@ -566,7 +566,7 @@ function UserDialog({
                     />
                   </label>
                   <label className="flex flex-col gap-1">
-                    <span className="text-[12px] text-ink-muted">确认密码</span>
+                    <span className="text-[13px] text-ink-muted">确认密码</span>
                     <input
                       type="password"
                       className="input"
@@ -581,7 +581,7 @@ function UserDialog({
           )}
 
           {self ? (
-            <p className="text-[11px] text-ink-faint">
+            <p className="text-[12px] text-ink-faint">
               不能修改当前登录用户的角色和状态；如需调整，请让其他负责人操作。
             </p>
           ) : null}

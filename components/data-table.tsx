@@ -60,7 +60,7 @@ export function DataTable<T>({
                   key={column.key}
                   scope="col"
                   className={cn(
-                    "h-10 whitespace-nowrap px-3 text-[12px] font-medium text-ink-muted",
+                    "h-11 whitespace-nowrap px-3 text-[13px] font-medium text-ink-muted",
                     ALIGN[column.align ?? "left"],
                     column.width,
                     column.className,
@@ -74,7 +74,7 @@ export function DataTable<T>({
           <tbody>
             {loading
               ? Array.from({ length: loadingRows }).map((_, rowIndex) => (
-                  <tr key={`skeleton-${rowIndex}`} className="h-11 border-b border-line last:border-0">
+                  <tr key={`skeleton-${rowIndex}`} className="h-12 border-b border-line last:border-0">
                     {columns.map((column, columnIndex) => (
                       <td key={column.key} className="px-3">
                         <span
@@ -91,7 +91,7 @@ export function DataTable<T>({
                   <tr
                     key={rowKey(row)}
                     className={cn(
-                      "h-11 border-b border-line transition-colors last:border-0 hover:bg-brand-soft/40",
+                      "h-12 border-b border-line transition-colors last:border-0 hover:bg-brand-soft/40",
                       rowClassName?.(row),
                     )}
                   >
@@ -113,7 +113,7 @@ export function DataTable<T>({
             {showEmpty ? (
               <tr>
                 <td colSpan={columns.length} className="p-0">
-                  {empty ?? <div className="py-10 text-center text-[13px] text-ink-muted">暂无数据</div>}
+                  {empty ?? <div className="py-10 text-center text-[14px] text-ink-muted">暂无数据</div>}
                 </td>
               </tr>
             ) : null}

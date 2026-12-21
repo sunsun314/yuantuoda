@@ -30,13 +30,21 @@ const SECTIONS = [
     description: "维护公司全称、联系方式、地址与公司公章。",
     match: (pathname: string) => pathname.startsWith("/company-qualifications"),
   },
+  {
+    href: "/quote-templates",
+    index: "04",
+    shortLabel: "报价文件模板",
+    title: "报价文件模板",
+    description: "维护固定报价文件 Word 模板，供生成报价文件时选用。",
+    match: (pathname: string) => pathname.startsWith("/quote-templates"),
+  },
 ] as const;
 
 export function ManagementHubTabs() {
   const pathname = usePathname();
 
   return (
-    <div className="mb-4 grid gap-3 md:grid-cols-3">
+    <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
       {SECTIONS.map((section) => {
         const active = section.match(pathname);
         return (

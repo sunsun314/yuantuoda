@@ -37,6 +37,7 @@ import {
   readStorageFile,
   removeStorageFile,
   safeFileName,
+  storageUrl,
   toStorageKey,
   writeStorageFile,
 } from "../storage";
@@ -697,9 +698,46 @@ export async function generateDocument(
       opportunity.bidDocumentSpecJson,
       opportunity.id.toString(),
     );
-    const baseFeeSchema = documentSpec?.quoteTable
-      ? usesBaseAndFee(documentSpec.quoteTable.columns)
-      : false;
+
+    const rawTemplateId = input.templateId;
+    const hasTemplateId =
+      rawTemplateId !== undefined &&
+      rawTemplateId !== null &&
+      String(rawTemplateId).trim() !== "";
+    const templateId = hasTemplateId ? pickId(rawTemplateId, "templateId") : null;
+    if (hasTemplateId && templateId === null) {
+      return { ok: false, code: "INVALID_ID", error: "报价模板 ID 不合法" };
+    }
+    const template =
+      templateId !== null
+        ? await prisma.quoteTemplate.findUnique({ where: { id: templateId } })
+        : null;
+    if (templateId !== null && !template) {
+      return { ok: false, code: "NOT_FOUND", error: "报价模板不存在或已删除" };
+    }
+
+    let templateColumns: string[] | null = null;
+    if (template) {
+      const openedTemplate = await openBidDocx(storageUrl(template.filePath));
+      try {
+        templateColumns = await readQuoteTableColumns(openedTemplate.docxPath);
+      } finally {
+        await openedTemplate.close();
+      }
+      if (templateColumns.length === 0) {
+        return {
+          ok: false,
+          code: "GATE_BLOCKED",
+          error: "报价模板中没有找到报价表，无法生成报价文件。",
+        };
+      }
+    }
+
+    const baseFeeSchema = templateColumns
+      ? usesBaseAndFee(templateColumns)
+      : documentSpec?.quoteTable
+        ? usesBaseAndFee(documentSpec.quoteTable.columns)
+        : false;
     const hasBaseFeeItems = quoteItems.some(
       (item) => item.basePrice !== null || item.comprehensiveFee !== null,
     );
@@ -827,40 +865,54 @@ export async function generateDocument(
       }
     }
 
-    const tenderFiles = readFiles(opportunity.files).filter((file) => file.type === "TENDER");
-    const sourceFile =
-      tenderFiles.find((file) => /\.docx?$/i.test(file.path)) ??
-      tenderFiles.find((file) => /\.zip$/i.test(file.path));
-    if (!sourceFile) {
-      return {
-        ok: false,
-        code: "GATE_BLOCKED",
-        error: "报价文件按招标 Word 原件填充。请先上传 DOC、DOCX，或包含 Word 的 ZIP。",
-      };
-    }
-    const startChapter = documentSpec?.chapters.find(
-      (chapter) =>
-        chapter.partOfBid !== false && /报价|投标|响应/.test(chapter.title),
-    ) ?? documentSpec?.chapters.find((chapter) => chapter.partOfBid !== false);
-    const opened = await openBidDocx(sourceFile.path);
+    const dateText = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(generatedAt);
+    const projectCodeText =
+      opportunity.tenderCode ?? opportunity.projectCode ?? "";
+    const amountChinese = chineseAmount(bidPrice);
+    const placeholders: Record<string, string> = {
+      项目名称: opportunity.title,
+      projectName: opportunity.title,
+      项目编号: projectCodeText,
+      projectCode: projectCodeText,
+      招标编号: opportunity.tenderCode ?? "",
+      tenderCode: opportunity.tenderCode ?? "",
+      采购人: opportunity.purchaser ?? "",
+      purchaser: opportunity.purchaser ?? "",
+      公司名称: company.name,
+      投标人名称: company.name,
+      companyName: company.name,
+      统一社会信用代码: company.creditCode ?? "",
+      creditCode: company.creditCode ?? "",
+      法定代表人: company.legalPerson ?? "",
+      legalPerson: company.legalPerson ?? "",
+      地址: company.address ?? "",
+      address: company.address ?? "",
+      联系人: company.contactName ?? "",
+      contactName: company.contactName ?? "",
+      联系电话: company.contactPhone ?? "",
+      contactPhone: company.contactPhone ?? "",
+      日期: dateText,
+      date: dateText,
+      投标总价: bidPrice.toFixed(2),
+      totalAmount: bidPrice.toFixed(2),
+      投标总价大写: amountChinese,
+      amountChinese,
+    };
+
     let filled;
-    try {
-      const columns = documentSpec?.quoteTable?.columns?.length
-        ? documentSpec.quoteTable.columns
-        : await readQuoteTableColumns(opened.docxPath);
-      if (columns.length === 0) {
-        return {
-          ok: false,
-          code: "GATE_BLOCKED",
-          error: "招标 Word 中没有找到报价表，无法生成报价文件。",
-        };
-      }
+    if (template && templateColumns) {
+      const columns = templateColumns;
       filled = await renderBidFromDocx({
-        sourceFile: opened.docxPath,
-        startMarker: startChapter ? bidStartMarker(startChapter.title) : "",
+        sourceFile: storageUrl(template.filePath),
+        startMarker: "",
         projectName: opportunity.title,
         totalAmount: bidPrice,
-        amountChinese: chineseAmount(bidPrice),
+        amountChinese,
         company: companyInfo,
         quote: {
           columns,
@@ -876,10 +928,64 @@ export async function generateDocument(
           license: company.businessLicensePath,
           bankAccount: company.bankAccountPath,
         },
+        placeholders,
         generatedAt,
       });
-    } finally {
-      await opened.close();
+    } else {
+      const tenderFiles = readFiles(opportunity.files).filter((file) => file.type === "TENDER");
+      const sourceFile =
+        tenderFiles.find((file) => /\.docx?$/i.test(file.path)) ??
+        tenderFiles.find((file) => /\.zip$/i.test(file.path));
+      if (!sourceFile) {
+        return {
+          ok: false,
+          code: "GATE_BLOCKED",
+          error: "报价文件按招标 Word 原件填充。请先上传 DOC、DOCX，或包含 Word 的 ZIP。",
+        };
+      }
+      const startChapter = documentSpec?.chapters.find(
+        (chapter) =>
+          chapter.partOfBid !== false && /报价|投标|响应/.test(chapter.title),
+      ) ?? documentSpec?.chapters.find((chapter) => chapter.partOfBid !== false);
+      const opened = await openBidDocx(sourceFile.path);
+      try {
+        const columns = documentSpec?.quoteTable?.columns?.length
+          ? documentSpec.quoteTable.columns
+          : await readQuoteTableColumns(opened.docxPath);
+        if (columns.length === 0) {
+          return {
+            ok: false,
+            code: "GATE_BLOCKED",
+            error: "招标 Word 中没有找到报价表，无法生成报价文件。",
+          };
+        }
+        filled = await renderBidFromDocx({
+          sourceFile: opened.docxPath,
+          startMarker: startChapter ? bidStartMarker(startChapter.title) : "",
+          projectName: opportunity.title,
+          totalAmount: bidPrice,
+          amountChinese,
+          company: companyInfo,
+          quote: {
+            columns,
+            rows: templateQuoteRows(
+              columns,
+              lines,
+              requirements,
+              parsed?.fields ?? {},
+            ),
+          },
+          images: {
+            seal: company.sealPath,
+            license: company.businessLicensePath,
+            bankAccount: company.bankAccountPath,
+          },
+          placeholders,
+          generatedAt,
+        });
+      } finally {
+        await opened.close();
+      }
     }
     const stored = await writeStorageFile(storageKey, filled.docx, {
       contentType:
@@ -917,7 +1023,9 @@ export async function generateDocument(
           action: "document.generate",
           bizType: "OPPORTUNITY",
           bizId: opportunity.id,
-          summary: `生成报价文件 ${fileName}（${stored.size} 字节，投标公司：${company.name}，格式：docx）`,
+          summary: `生成报价文件 ${fileName}（${stored.size} 字节，投标公司：${company.name}，方式：${
+            template ? `固定模板「${template.name}」` : "招标原件"
+          }，格式：docx）`,
           before: { bidFiles: previousFiles },
           after: {
             bidFiles: nextFiles,
@@ -926,6 +1034,9 @@ export async function generateDocument(
             companyId: company.id,
             companyName: company.name,
             format: "docx",
+            templateId: template?.id ?? null,
+            templateName: template?.name ?? null,
+            sourceMode: template ? "TEMPLATE" : "TENDER_ORIGINAL",
             generatedAt: generatedAt.toISOString(),
           },
         },
@@ -989,10 +1100,26 @@ export async function getDocuments(
 export async function submitBid(input: {
   opportunityId: IdInput;
   actorId?: IdInput;
+  confirmations: {
+    fileCorrect: boolean;
+    systemUploaded: boolean;
+    bidCompleted: boolean;
+  };
 }): Promise<ActionResult<{ stage: string }>> {
   const opportunityId = pickId(input.opportunityId, "opportunityId");
   if (opportunityId === null) {
     return { ok: false, code: "INVALID_ID", error: "商机 ID 不合法" };
+  }
+  if (
+    !input.confirmations?.fileCorrect ||
+    !input.confirmations?.systemUploaded ||
+    !input.confirmations?.bidCompleted
+  ) {
+    return {
+      ok: false,
+      code: "CONFIRMATION_REQUIRED",
+      error: "请依次确认投标文件、系统上传和完成投标三项后再提交",
+    };
   }
 
   try {
@@ -1061,6 +1188,7 @@ export async function submitBid(input: {
             stage: "SUBMITTED",
             bidAt: now.toISOString(),
             bidPrice: decimalToNumber(opportunity.bidPrice),
+            confirmations: input.confirmations,
           },
         },
         tx,

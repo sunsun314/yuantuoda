@@ -6,13 +6,14 @@
  *   npm run data:clear-crawled -- --source=daqihui
  *
  * 会删除：
- * - 对应来源的 opportunity（级联报价、审批、AI 解析任务）；
+ * - 对应来源的 opportunity（级联报价、审批、AI 解析任务、成交复盘）；
  * - 这些 opportunity 的 ai_run；
  * - 对应来源的 crawl_run；
  * - 这些 opportunity 的附件/生成文件（仅限 storage 中对应 key）；
- * - 相关的操作日志（爬虫触发、解析、AI 筛选、机会相关日志）。
+ * - 相关的操作日志（爬虫触发/调度、解析、AI 筛选、机会相关日志）；
+ * - 基于历史案例生成的成交反馈 AI 建议。
  *
- * 保留：用户、供应商、公司、Skill、爬虫配置等基础数据。
+ * 保留：用户、供应商、公司、Skill、报价模板、爬虫配置（仅重置 lastRunAt / nextRunAt）。
  */
 import { prisma } from "../lib/db";
 import { readFiles } from "../lib/mappers";
@@ -51,9 +52,20 @@ async function main(): Promise<void> {
     const logs = await tx.operationLog.deleteMany({
       where: {
         OR: [
-          { bizType: "OPPORTUNITY", bizId: { in: ids } },
-          { action: "crawler.trigger" },
-          { action: "ai.parse_document" },
+          ...(ids.length ? [{ bizType: "OPPORTUNITY", bizId: { in: ids } }] : []),
+          {
+            action: {
+              in: [
+                "crawler.trigger",
+                "crawler.schedule",
+                "crawler.config.update",
+                "ai.parse_document",
+                "crawl.crecgec",
+                "crawl.crccep",
+                "crawl.daqihui",
+              ],
+            },
+          },
         ],
       },
     });
@@ -66,11 +78,20 @@ async function main(): Promise<void> {
       where: { source: { in: sources } },
     });
 
+    const advice = await tx.bidReviewAdvice.deleteMany({});
+
+    const configs = await tx.crawlerConfig.updateMany({
+      where: { source: { in: sources } },
+      data: { lastRunAt: null, nextRunAt: null },
+    });
+
     return {
       opportunities: opportunities.count,
       aiRuns: aiRuns.count,
       logs: logs.count,
       runs: runs.count,
+      advice: advice.count,
+      configs: configs.count,
     };
   });
 
@@ -90,6 +111,8 @@ async function main(): Promise<void> {
   console.log(`  AI 记录 ai_run      = ${result.aiRuns}`);
   console.log(`  爬虫运行 crawl_run  = ${result.runs}`);
   console.log(`  操作日志            = ${result.logs}`);
+  console.log(`  成交复盘建议        = ${result.advice}`);
+  console.log(`  爬虫配置重置        = ${result.configs}`);
   console.log(`  存储文件            = ${removedFiles}`);
 
   await prisma.$disconnect();

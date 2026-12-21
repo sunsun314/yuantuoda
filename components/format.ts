@@ -16,6 +16,14 @@ export function formatDateTime(iso?: string | null): string {
   return `${formatDate(iso)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** 完整日期时间，精确到秒：YYYY-MM-DD HH:mm:ss。 */
+export function formatDateTimeSeconds(iso?: string | null): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return `${formatDate(iso)} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
 /** 月-日 + 小时，不含分钟。 */
 export function formatDateHour(iso?: string | null): string {
   if (!iso) return "—";

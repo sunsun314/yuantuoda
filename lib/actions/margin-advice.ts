@@ -50,11 +50,10 @@ async function buildInput(opportunityId: number): Promise<MarginAdvicePromptInpu
   const selections = readGroupSelections(opportunity.groupSelectionsJson);
   const quotes = await prisma.supplierQuote.findMany({
     where: { opportunityId },
-    select: { id: true, paymentTerms: true, supplier: { select: { name: true } } },
+    select: { id: true, supplier: { select: { name: true } } },
   });
   const selectedIds = new Set(selections.map((item) => item.quoteId));
   const selectedQuotes = quotes.filter((quote) => selectedIds.has(quote.id.toString()));
-  const paymentFromQuotes = selectedQuotes.map((quote) => quote.paymentTerms);
   const cost = readCostJson(opportunity.costJson);
   const product = uniqueText([
     categoryName(opportunity.categoryCode),
@@ -66,7 +65,7 @@ async function buildInput(opportunityId: number): Promise<MarginAdvicePromptInpu
     title: opportunity.title,
     projectCode: opportunity.projectCode,
     purchaser: opportunity.purchaser?.trim() || null,
-    paymentCycle: uniqueText([fields?.paymentCycle, fields?.payment, ...paymentFromQuotes]),
+    paymentCycle: uniqueText([fields?.paymentCycle, fields?.payment]),
     productType: product,
     location: uniqueText([fields?.projectLocation, regionName(opportunity.regionCode)]),
     suppliers:

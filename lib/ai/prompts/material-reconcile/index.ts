@@ -52,7 +52,7 @@ export function buildMaterialReconcilePrompt(payload: MaterialReconcilePayload):
       "conflicts": ["发现并修正的问题"]
     }
   ],
-  "selectedTableId": "建议作为物料明细的表格 id",
+  "selectedTableId": "建议作为产品明细的表格 id",
   "warnings": ["仍需人工确认的问题"],
   "confidence": 0.0
 }

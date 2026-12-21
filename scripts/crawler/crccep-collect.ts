@@ -24,11 +24,17 @@ import {
   normalizeCrawlTitle,
 } from "../../lib/crawler-dedup";
 import { stringifyJson } from "../../lib/json";
+import { splitTenderTitle } from "../../lib/tender-title";
 import { safeFileName, writeStorageFile } from "../../lib/storage";
 import { isSupportedDocument } from "../ai/document-text";
 import type { DemoFile } from "../../lib/types";
 import type { CrccepRegisterResult } from "./crccep-register";
 import { containsExcludedKeyword } from "./crccep-register";
+import { normalizeRequirements } from "../../lib/mappers";
+import {
+  requirementsFromDomTables,
+  requirementsFromText,
+} from "../../lib/crawler-material";
 import { classifyNotice } from "../../lib/actions/notice-classify";
 import { screenNotice } from "../../lib/actions/notice-screening";
 
@@ -185,11 +191,6 @@ function textAfterLabel(body: string, labels: string[]): string | null {
     if (match?.[1]?.trim()) return match[1].trim();
   }
   return null;
-}
-
-function projectCodeFromTitle(title: string): string | null {
-  const match = title.match(/^([A-Za-z0-9][A-Za-z0-9._\-()（）]{2,})\s+/);
-  return match?.[1] ?? null;
 }
 
 function filenameFromDisposition(value: string): string | null {
@@ -583,16 +584,33 @@ async function collectDetail(
   detailUrl: string;
   externalId: string;
   body: string;
+  tables: string[][][];
   files: DemoFile[];
 }> {
   // 详情是在当前页切换视图，body 里还包含隐藏的列表；只取详情容器。
   const detailScope = detailPage
     .locator(".bid-detail-main, .bid-detail-data-content")
     .first();
-  const body =
+  const scope =
     (await detailScope.count().catch(() => 0)) > 0
-      ? await detailScope.innerText().catch(() => "")
-      : await detailPage.locator("body").innerText().catch(() => "");
+      ? detailScope
+      : detailPage.locator("body");
+  const body = await scope.innerText().catch(() => "");
+  // 中建云采明细可能直接出现在详情页 HTML 表格中，也可能在采购文件附件中。
+  const tables = await scope
+    .locator("table")
+    .evaluateAll((elements) =>
+      elements.slice(0, 20).map((table) =>
+        [...table.querySelectorAll("tr")].slice(0, 500).map((row) =>
+          [...row.querySelectorAll("th,td")].map((cell) =>
+            ((cell as HTMLElement).innerText || cell.textContent || "")
+              .replace(/\s+/g, " ")
+              .trim(),
+          ),
+        ),
+      ),
+    )
+    .catch(() => [] as string[][][]);
   // 不能用 h1，隐藏列表里还有卡片标题；
   // 否则会取到列表第一张卡片的标题。以详情头部标题为准，兜底用行标题。
   const heading = await detailPage
@@ -609,7 +627,7 @@ async function collectDetail(
   const detailUrl = detailPage.url();
   const externalId = externalIdFromUrl(detailUrl, title);
   const files = await downloadAttachments(context, detailPage, externalId);
-  return { title, detailUrl, externalId, body, files };
+  return { title, detailUrl, externalId, body, tables, files };
 }
 
 async function createOpportunity(params: {
@@ -617,14 +635,22 @@ async function createOpportunity(params: {
   detailUrl: string;
   externalId: string;
   body: string;
+  tables?: string[][][];
   files: DemoFile[];
 }): Promise<number | null> {
   const sourceUrl = normalizeDetailUrl(params.detailUrl);
+  const explicitCode = textAfterLabel(params.body, [
+    "项目编号",
+    "招标编号",
+    "采购编号",
+    "项目编码",
+  ]);
+  const { title, tenderCode } = splitTenderTitle(params.title, explicitCode);
   const duplicate = await findCrawlDuplicate({
     source: SOURCE,
     externalId: params.externalId,
     sourceUrl,
-    title: params.title,
+    title,
   });
   if (duplicate.duplicate) return null;
 
@@ -634,38 +660,43 @@ async function createOpportunity(params: {
     "招标人",
     "采购单位",
   ]);
-  const projectCode =
-    textAfterLabel(params.body, [
-      "项目编号",
-      "招标编号",
-      "采购编号",
-      "项目编码",
-    ]) ?? projectCodeFromTitle(params.title);
+  const projectCode = tenderCode;
+  const requirements = (() => {
+    const fromTables = normalizeRequirements(
+      requirementsFromDomTables(params.tables),
+    );
+    if (fromTables.length > 0) return fromTables;
+    return normalizeRequirements(requirementsFromText(params.body));
+  })();
+  const firstRequirement = requirements[0];
   const missing = ["品类", "规格要求", "数量", "验收方式", "付款方式"];
   const parsed = {
     classification: "UNKNOWN",
-    classificationReason: "中建云采已报名标书，采购文件已下载，字段待 AI 或人工确认",
-    confidence: 0.3,
+    classificationReason:
+      requirements.length > 0
+        ? "铁建云链已报名标书，已从详情页提取采购清单，字段待 AI 或人工确认"
+        : "铁建云链已报名标书，采购文件已下载，字段待 AI 或人工确认",
+    confidence: requirements.length > 0 ? 0.45 : 0.3,
     model: "crccep-scraper",
     parsedAt: new Date().toISOString(),
     fields: {
-      product: params.title,
-      unit: "批",
-      quantity: 1,
-      specification: null,
+      product: firstRequirement?.name || title,
+      unit: firstRequirement?.unit || "批",
+      quantity: firstRequirement?.qty || 1,
+      specification: firstRequirement?.spec || null,
       delivery: null,
-      acceptance: null,
       payment: null,
     },
     missing,
-    requirements: [],
+    requirements,
     notice: { status: "NEW" },
   };
 
   const created = await prisma.opportunity.create({
     data: {
-      title: params.title,
+      title,
       projectCode,
+      tenderCode,
       source: SOURCE,
       sourceUrl,
       externalId: params.externalId,
@@ -716,8 +747,17 @@ export async function collectRegisteredTenders(
   context: BrowserContext,
   listPage: Page,
   registration: CrccepRegisterResult,
-  options: { limit?: number } = {},
+  options: {
+    limit?: number;
+    /** 每处理一条后回调，供上层实时更新爬虫运行进度 */
+    onProgress?: (result: CrccepCollectResult) => void | Promise<void>;
+  } = {},
 ): Promise<CrccepCollectResult> {
+  const notifyProgress = async (): Promise<void> => {
+    if (options.onProgress) {
+      await Promise.resolve(options.onProgress(result)).catch(() => undefined);
+    }
+  };
   const result: CrccepCollectResult = {
     scanned: 0,
     collected: 0,
@@ -774,6 +814,7 @@ export async function collectRegisteredTenders(
     const key = normalizeCrawlTitle(target.title);
     processed.add(key);
     result.scanned += 1;
+    await notifyProgress();
     console.log(`[crawler:${SOURCE}] 处理查看：${target.title}`);
 
     const rowText = await target.row.innerText().catch(() => "");
@@ -863,6 +904,7 @@ export async function collectRegisteredTenders(
       console.log(
         `[crawler:${SOURCE}] 采集成功：${collected.title}（附件 ${collected.files.length} 个）`,
       );
+      await notifyProgress();
     } catch (error) {
       result.failed += 1;
       const message = error instanceof Error ? error.message : String(error);
@@ -873,6 +915,7 @@ export async function collectRegisteredTenders(
         message,
       });
       console.log(`[crawler:${SOURCE}] 采集失败：${target.title} ${message}`);
+      await notifyProgress();
     } finally {
       if (detail) await detail.close();
     }

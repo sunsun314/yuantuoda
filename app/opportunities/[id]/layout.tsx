@@ -3,8 +3,7 @@ import type { ReactNode } from "react";
 import { buttonClass } from "@/components/button";
 import { roleLabel } from "@/components/demo-user";
 import { EmptyState } from "@/components/empty-state";
-import { formatDateTime, remainingLabel, remainingToneClass } from "@/components/format";
-import { Money } from "@/components/money";
+import { formatDateHour, remainingLabel, remainingToneClass } from "@/components/format";
 import { OpportunityCostHint } from "@/components/opportunity-cost-hint";
 import { OpportunityModuleActions } from "@/components/opportunity-module-actions";
 import { OpportunityModuleGuard } from "@/components/opportunity-module-guard";
@@ -59,8 +58,6 @@ export default async function OpportunityLayout({
         title={opportunity.title}
         subtitle={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span>{opportunity.externalId}</span>
-            <span className="text-ink-faint">·</span>
             <span>{opportunity.purchaser}</span>
             <span className="text-ink-faint">·</span>
             <span>{opportunity.region}</span>
@@ -86,14 +83,10 @@ export default async function OpportunityLayout({
         items={[
           { label: "采购人", value: opportunity.purchaser },
           {
-            label: "预算金额",
-            value: <Money value={opportunity.budgetAmount} className="font-medium" />,
-          },
-          {
             label: "投标截止",
             value: (
               <span className="flex flex-wrap items-baseline gap-2">
-                <span className="tabular-nums">{formatDateTime(opportunity.bidDeadline)}</span>
+                <span className="tabular-nums">{formatDateHour(opportunity.bidDeadline)}</span>
                 <span className={remainingToneClass(opportunity.bidDeadline)}>
                   {remainingLabel(opportunity.bidDeadline)}
                 </span>
@@ -108,22 +101,8 @@ export default async function OpportunityLayout({
             label: "当前阶段",
             value: <StatusTag kind="stage" value={opportunity.stage} />,
           },
+          { label: "招标编号", value: opportunity.tenderCode || "—" },
           { label: "项目编号", value: opportunity.projectCode },
-          {
-            label: "下次节点",
-            value: (
-              <span className="flex items-baseline gap-2">
-                <span className="tabular-nums">
-                  {opportunity.nextDueAt ? formatDateTime(opportunity.nextDueAt) : "—"}
-                </span>
-                {opportunity.nextDueAt ? (
-                  <span className={remainingToneClass(opportunity.nextDueAt)}>
-                    {remainingLabel(opportunity.nextDueAt)}
-                  </span>
-                ) : null}
-              </span>
-            ),
-          },
         ]}
       />
 
@@ -137,11 +116,9 @@ export default async function OpportunityLayout({
           <span className="text-ink-muted">
             该标讯尚未完成立项审批，审批通过后才会开放供应商匹配。
           </span>
-          {opportunity.externalId ? (
-            <Link href={`/notices/${opportunity.externalId}`} className="link">
-              查看标讯
-            </Link>
-          ) : null}
+          <Link href={`/notices/${opportunity.id}`} className="link">
+            查看标讯
+          </Link>
         </div>
       ) : opportunity.stage === "SHORTLISTED" ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-status-warn/30 bg-status-warn/5 px-4 py-2.5 text-[13px] leading-5 text-ink">
@@ -150,7 +127,7 @@ export default async function OpportunityLayout({
           <Link href={`/opportunities/${id}/match`} className="link">
             匹配供应商
           </Link>
-          <span className="text-ink-faint">。标记已发送询价后才会开放「询价与报价」。</span>
+          <span className="text-ink-faint">。标记已发送询价后才会开放「询价」。</span>
         </div>
       ) : opportunity.stage === "SOURCING" ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-[13px] leading-5 text-ink">
@@ -162,7 +139,7 @@ export default async function OpportunityLayout({
               : "收到至少 1 家有效报价后，在询价页选定供应商进入定商："}
           </span>
           <Link href={`/opportunities/${id}/quotes`} className="link">
-            询价与报价
+            询价
           </Link>
           <span className="text-ink-faint">
             {validQuoteCount >= 1 ? "。" : `。当前 ${validQuoteCount} 家有效报价。`}
@@ -175,16 +152,16 @@ export default async function OpportunityLayout({
           <span className="text-brand">提示</span>
           <span className="text-ink-muted">核实已通过，当前是投递。生成报价文件并完成投标：</span>
           <Link href={`/opportunities/${id}/documents`} className="link">
-            报价文件
+            投递
           </Link>
           <span className="text-ink-faint">。生成报价文件后即可完成投标。</span>
         </div>
       ) : opportunity.stage === "DOC_READY" ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-status-ok/30 bg-status-ok/5 px-4 py-2.5 text-[13px] leading-5 text-ink">
           <span className="text-status-ok">提示</span>
-          <span className="text-ink-muted">报价文件已生成，在报价文件页完成投标后进入完成：</span>
+          <span className="text-ink-muted">报价文件已生成，在投递页完成投标后进入完成：</span>
           <Link href={`/opportunities/${id}/documents`} className="link">
-            报价文件 / 完成投标
+            投递 / 完成投标
           </Link>
           <span className="text-ink-faint">。完成后项目进入AI成交反馈。</span>
         </div>
@@ -192,7 +169,7 @@ export default async function OpportunityLayout({
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-line bg-surface/60 px-4 py-2.5 text-[13px] leading-5 text-ink">
           <span className="text-ink-muted">投标已完成，相关模块仅供查看，可回看报价文件与操作日志。</span>
           <Link href={`/opportunities/${id}/documents`} className="link">
-            报价文件
+            投递
           </Link>
         </div>
       ) : null}

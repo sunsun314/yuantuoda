@@ -12,8 +12,9 @@ import type { Prisma } from "@prisma/client";
 import { roleLabel } from "@/components/demo-user";
 
 import { prisma } from "../db";
-import { decimalToNumber, pickId } from "../convert";
+import { decimalToNumber, pickId, shanghaiDateString } from "../convert";
 import { regionName } from "../dictionaries";
+import { effectiveTenderCode } from "../tender-title";
 import { stageLabel } from "../flow";
 import type {
   ActionResult,
@@ -139,6 +140,7 @@ export async function listBidHistory(
         OR: [
           { title: { contains: keyword } },
           { projectCode: { contains: keyword } },
+          { tenderCode: { contains: keyword } },
           { externalId: { contains: keyword } },
           { purchaser: { contains: keyword } },
         ],
@@ -157,6 +159,16 @@ export async function listBidHistory(
             decidedBy: reviewerId,
             status: { in: ["APPROVED", "REJECTED"] },
           },
+        },
+      });
+    }
+    if (filters.bidDate === "today") {
+      const today = shanghaiDateString(now);
+      const start = new Date(`${today}T00:00:00+08:00`);
+      conditions.push({
+        bidAt: {
+          gte: start,
+          lt: new Date(start.getTime() + 86_400_000),
         },
       });
     }
@@ -208,6 +220,7 @@ export async function listBidHistory(
           id: row.id.toString(),
           title: row.title,
           projectCode: row.projectCode,
+          tenderCode: effectiveTenderCode(row),
           externalId: row.externalId,
           purchaser: row.purchaser,
           regionCode: row.regionCode,

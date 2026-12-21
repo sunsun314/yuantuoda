@@ -36,7 +36,6 @@ export function buildGroupQuotePlanPrompt(input: {
       quoteId: string;
       supplierName: string;
       amount: number;
-      leadDays: number | null;
       credentialExpired: boolean;
     }>;
   }>;

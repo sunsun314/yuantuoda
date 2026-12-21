@@ -74,12 +74,6 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function parseOptionalDate(value: string | Date | null | undefined): Date | null | undefined {
-  if (value === null || value === undefined || value === "") return null;
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isFinite(date.getTime()) ? date : undefined;
-}
-
 /** 报价行入参 → 存储用 snake_case，金额由服务端补齐。 */
 function normalizeQuoteItems(
   input: QuoteItemInput[] | null | undefined,
@@ -317,22 +311,6 @@ export async function upsertQuote(
     };
   }
 
-  const leadDaysRaw =
-    input.leadDays === null || input.leadDays === undefined
-      ? null
-      : Number(input.leadDays);
-  if (
-    leadDaysRaw !== null &&
-    (!Number.isFinite(leadDaysRaw) || leadDaysRaw < 0)
-  ) {
-    return { ok: false, code: "INVALID_INPUT", error: "交期天数不合法" };
-  }
-
-  const validUntil = parseOptionalDate(input.validUntil);
-  if (validUntil === undefined) {
-    return { ok: false, code: "INVALID_INPUT", error: "报价有效期格式不正确" };
-  }
-
   const status = (input.status ?? null) as QuoteStatus | null;
   if (status !== null && !QUOTE_STATUSES.includes(status)) {
     return { ok: false, code: "INVALID_INPUT", error: "报价状态不合法" };
@@ -421,9 +399,6 @@ export async function upsertQuote(
           input.items === undefined || input.items === null
             ? (existing?.items ?? "[]")
             : stringifyJson(normalizedItems.items),
-        validUntil: validUntil ?? null,
-        leadDays: leadDaysRaw === null ? null : Math.trunc(leadDaysRaw),
-        paymentTerms: input.paymentTerms ?? existing?.paymentTerms ?? null,
         status:
           status ??
           (existing?.status === "DRAFT" ? "RECEIVED" : existing?.status) ??
@@ -463,20 +438,18 @@ export async function upsertQuote(
           bizType: "QUOTE",
           bizId: quote.id,
           summary: existing
-            ? `更新报价 ${quote.quoteNo ?? quote.id}，报价总额 ${quotedTotal} 元`
-            : `录入报价 ${quote.quoteNo ?? quote.id}，报价总额 ${quotedTotal} 元`,
+            ? `更新报价：${supplier.name}，报价总额 ${quotedTotal} 元`
+            : `录入报价：${supplier.name}，报价总额 ${quotedTotal} 元`,
           before: existing
             ? {
                 finalCost: existing.finalCost.toString(),
                 status: existing.status,
-                leadDays: existing.leadDays,
               }
             : null,
           after: {
             opportunityId: opportunity.id.toString(),
             supplierId: supplier.id.toString(),
             supplierName: supplier.name,
-            quoteNo: quote.quoteNo,
             goodsCost,
             freightCost,
             taxCost,
@@ -484,7 +457,6 @@ export async function upsertQuote(
             finalCost,
             quotedTotal,
             status: data.status,
-            leadDays: data.leadDays,
           },
         },
         tx,
@@ -702,7 +674,7 @@ export async function selectQuote(
           action: "quote.select",
           bizType: "QUOTE",
           bizId: quote.id,
-          summary: `选定 ${quote.supplier.name} 的报价 ${quote.quoteNo ?? quote.id}，报价总额 ${quotedTotal} 元`,
+          summary: `选定 ${quote.supplier.name} 的报价，报价总额 ${quotedTotal} 元`,
           before: {
             stage: fromStage,
             selectedQuoteId: previousSelectedId ? previousSelectedId.toString() : null,
@@ -805,7 +777,7 @@ export async function createInquiry(
           return {
             ok: false,
             code: "INVALID_INPUT",
-            error: "请先在物料明细中保存分组，再按组询价",
+            error: "请先在产品明细中保存分组，再按组询价",
           };
         }
         for (const requested of requestedGroups) {
@@ -1011,7 +983,7 @@ export async function createInquiry(
 }
 
 /**
- * 规则报价推荐：按落地成本、交期、供应商评分与资质计算综合分。
+ * 规则报价推荐：按落地成本、供应商评分与资质计算综合分。
  * 最终建议由 quote-advice.ts 结合大模型给出。
  * 只推荐有效报价，黑名单供应商不参与；返回排序后的推荐列表。
  */
@@ -1049,37 +1021,22 @@ export async function recommendQuotes(input: {
     const prices = effective.map((row) => decimalToNumber(row.finalCost) ?? 0);
     const minPrice = Math.min(...prices);
     const maxPrice = Math.max(...prices);
-    const leads = effective
-      .map((row) => row.leadDays)
-      .filter((value): value is number => typeof value === "number");
-    const minLead = leads.length > 0 ? Math.min(...leads) : null;
-    const maxLead = leads.length > 0 ? Math.max(...leads) : null;
 
     const items: QuoteRecommendationItem[] = effective.map((row) => {
       const quote = mapQuoteSummary(row);
       const priceRange = maxPrice - minPrice;
       const priceScore =
         priceRange <= 0
-          ? 50
-          : ((maxPrice - quote.finalCost) / priceRange) * 50;
-
-      let deliveryScore = 8;
-      if (row.leadDays !== null && minLead !== null && maxLead !== null) {
-        const range = maxLead - minLead;
-        deliveryScore =
-          range <= 0 ? 20 : (1 - (row.leadDays - minLead) / range) * 20;
-      }
+          ? 60
+          : ((maxPrice - quote.finalCost) / priceRange) * 60;
 
       const rating = decimalToNumber(row.supplier.rating) ?? 0;
-      const ratingScore = (rating / 5) * 15;
+      const ratingScore = (rating / 5) * 20;
       const expired = isCredentialExpired(row.supplier.qualifications);
-      const credentialScore = expired ? 0 : 15;
+      const credentialScore = expired ? 0 : 20;
 
       const reasons: string[] = [];
       if (quote.finalCost === minPrice) reasons.push("落地成本最低");
-      if (row.leadDays !== null && row.leadDays === minLead) {
-        reasons.push(`交期最短（${row.leadDays} 天）`);
-      }
       if (rating >= 4.5) reasons.push(`供应商评分高（${rating.toFixed(1)}）`);
       if (!expired) reasons.push("资质有效");
       if (expired) reasons.push("资质已过期，谨慎采用");
@@ -1087,9 +1044,7 @@ export async function recommendQuotes(input: {
       return {
         ...quote,
         score:
-          Math.round(
-            (priceScore + deliveryScore + ratingScore + credentialScore) * 10,
-          ) / 10,
+          Math.round((priceScore + ratingScore + credentialScore) * 10) / 10,
         reasons,
         recommended: false,
       };
@@ -1403,11 +1358,9 @@ export async function applyGroupQuotePlan(input: {
           if (!verified.ok) return verified;
           nextStage = verified.data.stage;
         }
-        const representative = quotes.find((quote) => quote.id.toString() === priced.quoteId);
         const payloadJson = stringifyJson({
           cost,
           supplierName: priced.supplierName,
-          quoteNo: representative?.quoteNo ?? null,
         });
         const pending = await tx.approval.findFirst({
           where: { opportunityId, type: "FINAL_PRICE", status: "PENDING" },
@@ -1497,7 +1450,7 @@ export async function applyGroupQuotePlan(input: {
 /**
  * 进入报价推荐：SOURCING → QUOTED。
  * 分组询价时要求每个物料组至少有一家已录入单价，定商留到推荐页。
- * 只有收到 ≥ 1 家有效报价才允许推进；推进后「推荐与成本」模块才开放。
+ * 只有收到 ≥ 1 家有效报价才允许推进；推进后「核实」模块才开放。
  */
 export async function startQuoteRecommendation(input: {
   opportunityId: IdInput;

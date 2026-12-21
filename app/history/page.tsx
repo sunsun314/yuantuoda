@@ -1,11 +1,12 @@
 import Link from "next/link";
+import { BidReviewAdvicePanel } from "@/components/bid-review-advice-panel";
 import { BidReviewButton } from "@/components/bid-review-dialog";
 import { buttonClass, Button } from "@/components/button";
 import { cn } from "@/components/cn";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { FilterBar, FilterField } from "@/components/filter-bar";
-import { formatDate } from "@/components/format";
+import { formatDateHour } from "@/components/format";
 import { Money } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
@@ -47,6 +48,7 @@ export default async function BidHistoryPage({
   const status = (firstParam(params.status) || DEFAULT_STATUS) as BidHistoryFilter;
   const executorId = firstParam(params.executor);
   const reviewerId = firstParam(params.reviewer);
+  const bidDate = firstParam(params.bidDate) === "today" ? "today" : "";
   const parsedPage = Number(firstParam(params.page) || "1");
   const page = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
 
@@ -56,6 +58,7 @@ export default async function BidHistoryPage({
       status,
       executorId: executorId || undefined,
       reviewerId: reviewerId || undefined,
+      bidDate: bidDate === "today" ? "today" : undefined,
       page,
       pageSize: PAGE_SIZE,
     }),
@@ -85,10 +88,16 @@ export default async function BidHistoryPage({
   const executors = people.ok ? people.data.executors : [];
   const reviewers = people.ok ? people.data.reviewers : [];
   const statusLabel =
-    STATUS_OPTIONS.find((option) => option.value === status)?.label ??
-    "全部历史";
+    bidDate === "today"
+      ? "今日完成投标"
+      : STATUS_OPTIONS.find((option) => option.value === status)?.label ??
+        "全部历史";
   const hasFilter =
-    Boolean(keyword) || status !== DEFAULT_STATUS || Boolean(executorId) || Boolean(reviewerId);
+    Boolean(keyword) ||
+    status !== DEFAULT_STATUS ||
+    Boolean(executorId) ||
+    Boolean(reviewerId) ||
+    Boolean(bidDate);
 
   const hrefForPage = (nextPage: number) => {
     const query = new URLSearchParams();
@@ -96,6 +105,7 @@ export default async function BidHistoryPage({
     if (status !== DEFAULT_STATUS) query.set("status", status);
     if (executorId) query.set("executor", executorId);
     if (reviewerId) query.set("reviewer", reviewerId);
+    if (bidDate === "today") query.set("bidDate", "today");
     if (nextPage > 1) query.set("page", String(nextPage));
     const value = query.toString();
     return value ? `/history?${value}` : "/history";
@@ -103,11 +113,26 @@ export default async function BidHistoryPage({
 
   const columns: DataTableColumn<BidHistoryItem>[] = [
     {
-      key: "title",
-      header: "项目 / 采购人",
-      width: "w-[30%]",
+      key: "code",
+      header: "编号",
+      width: "w-[15%]",
       render: (item) => {
-        const code = item.projectCode ?? item.externalId ?? "—";
+        const code = item.tenderCode ?? item.projectCode ?? "—";
+        return (
+          <span
+            className="block truncate font-mono text-[12px] tabular-nums text-ink-muted"
+            title={code}
+          >
+            {code}
+          </span>
+        );
+      },
+    },
+    {
+      key: "title",
+      header: "项目名称",
+      width: "w-[25%]",
+      render: (item) => {
         const purchaser = item.purchaser ?? "—";
         const region = item.regionName ?? "—";
         return (
@@ -118,16 +143,16 @@ export default async function BidHistoryPage({
                   ? `/notices/${item.id}`
                   : `/opportunities/${item.id}`
               }
-              className="block truncate text-[13px] font-medium text-ink hover:text-brand"
+              className="block truncate text-[14px] font-medium text-ink hover:text-brand"
               title={item.title}
             >
               {item.title}
             </Link>
             <div
-              className="mt-0.5 truncate text-[11px] text-ink-faint"
-              title={`${code} · ${purchaser} · ${region}`}
+              className="mt-0.5 truncate text-[12px] text-ink-faint"
+              title={`${purchaser} · ${region}`}
             >
-              {code} · {purchaser} · {region}
+              {purchaser} · {region}
             </div>
           </div>
         );
@@ -136,12 +161,12 @@ export default async function BidHistoryPage({
     {
       key: "status",
       header: "状态",
-      width: "w-[14%]",
+      width: "w-[12%]",
       render: (item) => (
         <div className="flex min-w-0 flex-col items-start gap-1">
           <StatusTag kind="history" value={item.historyStatus} />
           <span
-            className="max-w-full truncate text-[10px] text-ink-faint"
+            className="max-w-full truncate text-[11px] text-ink-faint"
             title={`原阶段：${item.stageLabel}`}
           >
             原阶段 {item.stageLabel}
@@ -152,17 +177,17 @@ export default async function BidHistoryPage({
     {
       key: "deadline",
       header: "截止",
-      width: "w-[12%]",
+      width: "w-[11%]",
       render: (item) => (
         <div className="min-w-0">
           <div
-            className="truncate text-[11px] tabular-nums text-ink-muted"
-            title={formatDate(item.bidDeadline)}
+            className="truncate text-[12px] tabular-nums text-ink-muted"
+            title={formatDateHour(item.bidDeadline)}
           >
-            {formatDate(item.bidDeadline).slice(5)}
+            {formatDateHour(item.bidDeadline)}
           </div>
           <div
-            className="truncate text-[10px] text-ink-faint"
+            className="truncate text-[11px] text-ink-faint"
             title={`执行人 ${item.ownerName ?? "未分配"} · 审核人 ${item.reviewerName ?? "未审核"}`}
           >
             {item.ownerName ?? "未分配"} / {item.reviewerName ?? "未审核"}
@@ -173,17 +198,17 @@ export default async function BidHistoryPage({
     {
       key: "supplier",
       header: "供应商 / 投标价",
-      width: "w-[15%]",
+      width: "w-[13%]",
       render: (item) => (
         <div className="min-w-0">
           <div
-            className="truncate text-[11px] text-ink-muted"
+            className="truncate text-[12px] text-ink-muted"
             title={item.selectedSupplierName ?? undefined}
           >
             {item.selectedSupplierName ?? "未定商"}
           </div>
-          <div className="truncate text-[11px] tabular-nums text-ink">
-            <Money value={item.bidPrice} className="text-[11px]" />
+          <div className="truncate text-[12px] tabular-nums text-ink">
+            <Money value={item.bidPrice} className="text-[12px]" />
           </div>
         </div>
       ),
@@ -191,31 +216,31 @@ export default async function BidHistoryPage({
     {
       key: "review",
       header: "复盘",
-      width: "w-[9%]",
+      width: "w-[8%]",
       render: (item) =>
         item.review ? (
           <span
             className={cn(
-              "inline-flex h-5 items-center rounded px-1.5 text-[11px] font-medium",
+              "inline-flex h-5 items-center rounded px-1.5 text-[12px] font-medium",
               REVIEW_TONE[item.review.outcome] ?? "bg-surface text-ink-muted",
             )}
           >
             {bidReviewLabel(item.review.outcome)}
           </span>
         ) : (
-          <span className="text-[11px] text-ink-faint">—</span>
+          <span className="text-[12px] text-ink-faint">—</span>
         ),
     },
     {
       key: "actions",
       header: "操作",
-      width: "w-[20%]",
+      width: "w-[16%]",
       align: "right",
       render: (item) => (
         <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
           <Link
             href={item.stage === "NEW" ? `/notices/${item.id}` : `/opportunities/${item.id}`}
-            className="text-[11px] text-brand hover:text-brand-dark"
+            className="text-[12px] text-brand hover:text-brand-dark"
           >
             查看
           </Link>
@@ -226,7 +251,7 @@ export default async function BidHistoryPage({
           />
           <Link
             href={`/logs?bizType=OPPORTUNITY&bizId=${item.id}`}
-            className="text-[11px] text-ink-muted hover:text-ink"
+            className="text-[12px] text-ink-muted hover:text-ink"
           >
             日志
           </Link>
@@ -248,6 +273,7 @@ export default async function BidHistoryPage({
       />
 
       <form method="get">
+        {bidDate === "today" ? <input type="hidden" name="bidDate" value="today" /> : null}
         <FilterBar
           actions={
             <>
@@ -300,7 +326,7 @@ export default async function BidHistoryPage({
       </form>
 
       <DataTable
-        tableClassName="table-fixed"
+        tableClassName="table-fixed min-w-[1280px]"
         columns={columns}
         rows={items}
         rowKey={(item) => item.id}
@@ -323,6 +349,10 @@ export default async function BidHistoryPage({
         pageSize={PAGE_SIZE}
         hrefForPage={hrefForPage}
       />
+
+      <div className="mt-4">
+        <BidReviewAdvicePanel />
+      </div>
     </>
   );
 }

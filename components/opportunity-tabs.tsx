@@ -23,6 +23,8 @@ export function OpportunityTabs({ id }: { id: string }) {
     (tab) => pathname === `${base}${tab.segment}`,
   );
 
+  if (tabs.length === 0) return null;
+
   return (
     <div className="border-b border-line">
       <nav className="-mb-px flex items-center gap-1" aria-label="商机模块">

@@ -44,7 +44,6 @@ export default function CrawlRunsOverviewPage() {
   useEffect(() => {
     if (!user || !allowed) return;
     let alive = true;
-    setLoading(true);
     setError(null);
 
     Promise.all(
@@ -92,6 +91,19 @@ export default function CrawlRunsOverviewPage() {
       alive = false;
     };
   }, [allowed, reloadToken, user]);
+
+  // 有采集任务运行时，每 5 秒静默刷新一次进度。
+  useEffect(() => {
+    if (!allowed) return;
+    const anyRunning = (summaries ?? []).some(
+      (item) => item.latest?.status === "RUNNING",
+    );
+    if (!anyRunning) return;
+    const timer = window.setInterval(() => {
+      setReloadToken((token) => token + 1);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [allowed, summaries]);
 
   const handleTrigger = async (item: SourceSummary) => {
     if (!user) return;
@@ -152,14 +164,14 @@ export default function CrawlRunsOverviewPage() {
       <ManagementHubTabs />
 
       <section className="card mb-4 px-5 py-4">
-        <div className="text-[13px] leading-6 text-ink-muted">
+        <div className="text-[14px] leading-6 text-ink-muted">
           每个爬虫来源独立管理运行记录。进入来源后可以按状态筛选、查看每轮扫描/新增明细，
           以及跳转到对应的标讯和原文链接。
         </div>
       </section>
 
       {error ? (
-        <div className="card mb-4 px-4 py-3 text-[13px] text-status-danger">
+        <div className="card mb-4 px-4 py-3 text-[14px] text-status-danger">
           {error}
         </div>
       ) : null}
@@ -181,11 +193,11 @@ export default function CrawlRunsOverviewPage() {
                 <Link href={`/crawl-runs/${item.code}`} className="group block">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[12px] font-semibold text-brand">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[13px] font-semibold text-brand">
                         {String(index + 1).padStart(2, "0")}
                       </span>
                       <div className="min-w-0">
-                        <div className="text-[11px] leading-4 text-ink-faint">
+                        <div className="text-[12px] leading-4 text-ink-faint">
                           {item.short}
                         </div>
                         <h2 className="truncate text-[14px] font-semibold text-ink group-hover:text-brand">
@@ -193,18 +205,18 @@ export default function CrawlRunsOverviewPage() {
                         </h2>
                       </div>
                     </div>
-                    <span className="inline-flex items-center rounded bg-surface px-2 py-0.5 text-[11px] text-ink-muted">
+                    <span className="inline-flex items-center rounded bg-surface px-2 py-0.5 text-[12px] text-ink-muted">
                       {item.total} 轮记录
                     </span>
                   </div>
-                  <p className="mt-3 text-[12px] leading-5 text-ink-muted">
+                  <p className="mt-3 text-[13px] leading-5 text-ink-muted">
                     {CRAWLER_SOURCE_DESCRIPTIONS[item.code] ??
                       "按该来源管理采集任务与运行记录。"}
                   </p>
                 </Link>
 
                 <div className="mt-4 flex flex-wrap items-end justify-between gap-2 border-t border-line pt-3">
-                  <div className="min-w-0 text-[12px] leading-5">
+                  <div className="min-w-0 text-[13px] leading-5">
                     <div className="text-ink-faint">最近一轮</div>
                     {item.latest ? (
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -236,7 +248,7 @@ export default function CrawlRunsOverviewPage() {
                     </Button>
                     <Link
                       href={`/crawl-runs/${item.code}`}
-                      className="text-[12px] font-medium text-brand"
+                      className="text-[13px] font-medium text-brand"
                     >
                       管理爬虫 →
                     </Link>

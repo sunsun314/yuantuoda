@@ -7,7 +7,6 @@ import { Button, buttonClass } from "@/components/button";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { formatDate } from "@/components/format";
 import { Money } from "@/components/money";
 import { GroupQuotePlans } from "@/components/group-quote-plans";
 import { canViewCostModule, readDemoUser } from "@/components/demo-user";
@@ -41,7 +40,7 @@ function moneyText(value: number): string {
 }
 
 function quoteLabel(quote: QuoteSummary): string {
-  return quote.quoteNo ? `${quote.quoteNo}（${quote.supplierName}）` : quote.supplierName;
+  return quote.supplierName;
 }
 
 export default function QuotesPage() {
@@ -261,14 +260,6 @@ export default function QuotesPage() {
       ),
     },
     {
-      key: "quoteNo",
-      header: "报价单号",
-      width: "min-w-[80px]",
-      render: (quote) => (
-        <span className="tabular-nums text-[12px] text-ink-muted">{quote.quoteNo ?? "—"}</span>
-      ),
-    },
-    {
       key: "costs",
       header: "成本构成",
       width: "min-w-[150px]",
@@ -334,24 +325,6 @@ export default function QuotesPage() {
       },
     },
     {
-      key: "leadDays",
-      header: "交期",
-      width: "min-w-[60px]",
-      render: (quote) => (
-        <span className="tabular-nums text-[12px] text-ink">
-          {quote.leadDays === null ? "—" : `${quote.leadDays} 天`}
-        </span>
-      ),
-    },
-    {
-      key: "validUntil",
-      header: "有效期",
-      width: "min-w-[85px]",
-      render: (quote) => (
-        <span className="tabular-nums text-[12px] text-ink-muted">{formatDate(quote.validUntil)}</span>
-      ),
-    },
-    {
       key: "status",
       header: "状态",
       width: "min-w-[80px]",
@@ -411,7 +384,7 @@ export default function QuotesPage() {
           </p>
           {selectedQuote ? (
             <p className="mt-1 text-[12px] leading-5 text-status-ok">
-              已选定 {selectedQuote.quoteNo ?? "—"} · {selectedQuote.supplierName} ·{" "}
+              已选定 {selectedQuote.supplierName} ·{" "}
               {moneyText(selectedQuote.finalCost)}
             </p>
           ) : null}

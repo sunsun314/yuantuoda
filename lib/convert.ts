@@ -81,6 +81,76 @@ export function shanghaiYmd(date: Date = new Date()): string {
   return `${pick("year")}${pick("month")}${pick("day")}`;
 }
 
+/** 将 YYYY-MM-DD 解析为 Asia/Shanghai 当天 00:00 对应的 UTC 时间；非法日期返回 null。 */
+export function shanghaiDayStart(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00+08:00`);
+  if (Number.isNaN(date.getTime())) return null;
+  if (shanghaiYmd(date) !== value.replace(/-/g, "")) return null;
+  return date;
+}
+
+/** Asia/Shanghai 的 YYYY-MM-DD，用于日期输入框。 */
+export function shanghaiDateString(date: Date = new Date()): string {
+  const ymd = shanghaiYmd(date);
+  return `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`;
+}
+
+/** Asia/Shanghai 的 YYYY-MM-DD HH:mm，用于解析字段展示/二次解析。 */
+export function shanghaiDateTimeString(
+  date: Date | null | undefined,
+): string | null {
+  if (!date || !Number.isFinite(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")}`;
+}
+
+/** 默认截止日期筛选：今天起 3 个自然日（含今天）。 */
+export function defaultDeadlineDayRange(now: Date = new Date()): {
+  from: string;
+  to: string;
+} {
+  const from = shanghaiDateString(now);
+  const start = new Date(`${from}T00:00:00+08:00`);
+  const to = shanghaiDateString(new Date(start.getTime() + 2 * 86_400_000));
+  return { from, to };
+}
+
+/** 按 Asia/Shanghai 自然日构造日期区间：[开始日 00:00, 结束日次日 00:00)。 */
+export function parseShanghaiDayRange(
+  fromRaw?: string | null,
+  toRaw?: string | null,
+): { ok: true; filter: Prisma.DateTimeFilter } | { ok: false; error: string } {
+  const from = fromRaw?.trim();
+  const to = toRaw?.trim();
+  const fromDate = from ? shanghaiDayStart(from) : null;
+  const toDate = to ? shanghaiDayStart(to) : null;
+
+  if (from && !fromDate) {
+    return { ok: false, error: "截止开始日期格式不合法" };
+  }
+  if (to && !toDate) {
+    return { ok: false, error: "截止结束日期格式不合法" };
+  }
+  if (fromDate && toDate && fromDate.getTime() > toDate.getTime()) {
+    return { ok: false, error: "截止开始日期不能晚于结束日期" };
+  }
+
+  const filter: Prisma.DateTimeFilter = {};
+  if (fromDate) filter.gte = fromDate;
+  if (toDate) filter.lt = new Date(toDate.getTime() + 86_400_000);
+  return { ok: true, filter };
+}
+
 export function addDays(date: Date, days: number): Date {
   return new Date(date.getTime() + days * 86_400_000);
 }

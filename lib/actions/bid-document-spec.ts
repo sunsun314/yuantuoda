@@ -11,7 +11,6 @@ import { pickId } from "../convert";
 import { readFiles } from "../mappers";
 import { stringifyJson } from "../json";
 import { chatJson, getDeepSeekConfig } from "../ai/deepseek";
-import { systemPromptWithSkillRules } from "../skill-rules";
 import { extractDocumentText, isSupportedDocument } from "../../scripts/ai/document-text";
 import {
   PROMPT_VERSION,
@@ -85,13 +84,9 @@ export async function extractBidDocumentSpec(input: {
       };
     }
 
-    const systemPrompt = await systemPromptWithSkillRules(
-      BID_DOCUMENT_SPEC_SYSTEM_PROMPT,
-      "DOCUMENT_GENERATE",
-    );
     const result = await chatJson({
       config,
-      system: systemPrompt,
+      system: BID_DOCUMENT_SPEC_SYSTEM_PROMPT,
       user: buildBidDocumentSpecPrompt(
         {
           title: opportunity.title,

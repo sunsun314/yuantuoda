@@ -26,7 +26,7 @@ export function EmptyState({
       </span>
       <p className="mt-3 text-[14px] font-medium text-ink">{title}</p>
       {description ? (
-        <p className="mt-1 max-w-md text-[13px] leading-5 text-ink-muted">{description}</p>
+        <p className="mt-1 max-w-md text-[14px] leading-6 text-ink-muted">{description}</p>
       ) : null}
       {action ? <div className="mt-4 flex items-center gap-2">{action}</div> : null}
     </div>
