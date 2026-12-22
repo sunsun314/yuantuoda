@@ -382,7 +382,14 @@ function itemsFromMaterialTable(table: MaterialTable): EditableItem[] {
     /名称/,
     /品名/,
   ]);
-  const specIndex = materialColumnIndex(columns, [/规格型号/, /规格/, /型号/]);
+  const specIndex = materialColumnIndex(columns, [
+    /产品细节/,
+    /规格型号/,
+    /规格/,
+    /型号/,
+    /材质/,
+    /技术标准/,
+  ]);
   const unitIndex = materialColumnIndex(columns, [/计量单位/, /^单位$/]);
   const qtyIndex = materialColumnIndex(columns, [/数量/, /采购数量/]);
   const factoryIndex = materialColumnIndex(columns, [/含税出厂/, /出厂价/]);

@@ -3,6 +3,7 @@
  */
 import { parseJson } from "./json";
 import { normalizeMaterialGroups } from "./material-groups";
+import { standardizeMaterialTable } from "./material-standard";
 import type {
   MaterialExtraction,
   MaterialGroupsSource,
@@ -18,30 +19,32 @@ export function readMaterialTable(
   raw: string | null | undefined,
 ): MaterialTable | null {
   const value = parseJson<Partial<MaterialTable> | null>(raw, null);
-  if (
-    !value ||
-    !Array.isArray(value.columns) ||
-    !Array.isArray(value.rows) ||
-    value.columns.length === 0
-  ) {
+  const hasColumns = Array.isArray(value?.columns) && (value.columns?.length ?? 0) > 0;
+  const hasRows = Array.isArray(value?.rows);
+  const hasItems = Array.isArray(value?.items) && (value.items?.length ?? 0) > 0;
+  if (!value || (!hasItems && !(hasColumns && hasRows))) {
     return null;
   }
-  const rows = value.rows.map((row) =>
-    Array.isArray(row) ? row.map((item) => String(item ?? "")) : [],
-  );
-  const groups = normalizeMaterialGroups(value.groups, rows.length);
-  return {
+  const rows = Array.isArray(value.rows)
+    ? value.rows.map((row) =>
+        Array.isArray(row) ? row.map((item) => String(item ?? "")) : [],
+      )
+    : [];
+  const rowCount = hasItems ? value.items!.length : rows.length;
+  const groups = normalizeMaterialGroups(value.groups, rowCount);
+  const base = {
     id:
       typeof value.id === "string"
         ? value.id
         : `${value.sourceFile ?? "附件"}#${value.tableIndex ?? 0}`,
+    items: hasItems ? value.items : undefined,
     tableIndex: Number(value.tableIndex ?? 0) || 0,
     page:
       value.page === null || value.page === undefined
         ? null
         : Number(value.page) || null,
     score: Number(value.score ?? 0) || 0,
-    columns: value.columns.map((item) => String(item)),
+    columns: Array.isArray(value.columns) ? value.columns.map((item) => String(item)) : [],
     rows,
     summaryRow: Array.isArray(value.summaryRow)
       ? value.summaryRow.map((item) => String(item ?? ""))
@@ -63,6 +66,7 @@ export function readMaterialTable(
     groupsModel:
       typeof value.groupsModel === "string" ? value.groupsModel : null,
   };
+  return standardizeMaterialTable(base as never);
 }
 
 

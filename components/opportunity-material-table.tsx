@@ -21,6 +21,7 @@ import {
   ungroupedRowIndexes,
 } from "@/lib/material-groups";
 import type { MaterialGroup, MaterialTable } from "@/lib/types";
+import { STANDARD_MATERIAL_COLUMNS } from "@/lib/material-standard";
 
 function cleanLabel(value: string): string {
   return value.replace(/\s+/g, "");
@@ -43,14 +44,15 @@ function cellText(value: string | undefined): string {
 function columnWeight(header: string): number {
   const value = cleanLabel(header);
   if (/^(序号|行号)$/.test(value)) return 4;
-  if (/^单位$/.test(value)) return 4;
+  if (/^单位$/.test(value)) return 5;
   if (/数量/.test(value)) return 6;
   if (/税率/.test(value)) return 4;
   if (/日期|时间|交期/.test(value)) return 8;
   if (/单价|合价|金额|总价/.test(value)) return 8;
   if (/品牌/.test(value)) return 8;
-  if (/规格|型号/.test(value)) return 18;
-  if (/名称|物料|物资|产品|品名/.test(value)) return 10;
+  if (/产品细节|规格|型号|材质|技术标准/.test(value)) return 22;
+  if (/验收方式|验收标准/.test(value)) return 16;
+  if (/名称|物料|物资|产品|品名|标的/.test(value)) return 12;
   if (/备注/.test(value)) return 14;
   if (/地址|地点/.test(value)) return 14;
   return 8;
@@ -132,7 +134,7 @@ function nextGroupId(groups: MaterialGroup[]): string {
   return `g${n}`;
 }
 
-const MANUAL_COLUMNS = ["序号", "物料名称", "规格型号", "单位", "数量", "备注"];
+const MANUAL_COLUMNS = [...STANDARD_MATERIAL_COLUMNS];
 
 function cloneRows(rows: string[][]): string[][] {
   return rows.map((row) => [...row]);
@@ -142,7 +144,7 @@ function createManualTable(opportunityId: string): MaterialTable {
   return {
     id: `manual:${opportunityId}#0`,
     columns: [...MANUAL_COLUMNS],
-    rows: [["1", "", "", "", "", ""]],
+    rows: [["1", "", "", "", "", "", ""]],
     summaryRow: null,
     sourceFile: "手工录入",
     tableIndex: 0,

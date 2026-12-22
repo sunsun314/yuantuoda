@@ -21,6 +21,7 @@ import { extractXlsxPath } from "./xlsx";
 import { extractZipPath } from "./zip";
 import type { RawFile, RawTable } from "./types";
 import { extractAcceptanceMethod } from "../material-acceptance";
+import { standardizeMaterialTable } from "../material-standard";
 
 export interface ExtractionResult {
   extraction: MaterialExtraction;
@@ -255,10 +256,11 @@ export async function extractMaterialBundle(
       const score = scoreTable(table.rows);
       const cleaned = cleanTable(table, score);
       if (cleaned) {
-        if (!cleaned.acceptanceMethod) {
-          cleaned.acceptanceMethod = acceptanceMethod;
-        }
-        tables.push(cleaned);
+        const standardized = standardizeMaterialTable({
+          ...cleaned,
+          acceptanceMethod: cleaned.acceptanceMethod ?? acceptanceMethod,
+        });
+        tables.push(standardized);
       }
     }
   }

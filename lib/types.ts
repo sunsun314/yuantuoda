@@ -1647,8 +1647,30 @@ export interface MaterialGroup {
 
 export type MaterialGroupsSource = "AI" | "RULE" | "USER";
 
+export interface MaterialTableItem {
+  /** 分组 */
+  groupId: string;
+  groupName: string;
+  /** 序号 */
+  lineNo: string;
+  /** 标的名称 */
+  name: string;
+  /** 产品细节：规格型号 / 材质 / 技术标准等 */
+  detail: string;
+  /** 单位 */
+  unit: string;
+  /** 数量 */
+  qty: string;
+  /** 验收方式 */
+  acceptanceMethod: string;
+  /** 备注 */
+  remark: string;
+}
+
 export interface MaterialTable {
   id: string;
+  /** 标准化后的产品明细（标准存储字段） */
+  items?: MaterialTableItem[];
   columns: string[];
   rows: string[][];
   summaryRow: string[] | null;

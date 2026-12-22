@@ -39,6 +39,10 @@ import { reconcileMaterialExtraction } from "../extract/reconcile";
 import { groupMaterialTable } from "../extract/group-material";
 import { looksGarbledFileName } from "../material-source";
 import { resolveActor, writeLog } from "./log";
+import {
+  STANDARD_MATERIAL_COLUMNS,
+  standardizeMaterialTable,
+} from "../material-standard";
 
 function sameTableRows(a: MaterialTable, b: MaterialTable): boolean {
   if (a.rows.length !== b.rows.length || a.rows.length === 0) return false;
@@ -528,7 +532,18 @@ export async function saveMaterialAcceptance(input: {
       return { ok: false, code: "NOT_FOUND", error: "物料表不存在" };
     }
 
-    const nextTable: MaterialTable = { ...target, acceptanceMethod };
+    const nextTable: MaterialTable = standardizeMaterialTable({
+      ...target,
+      acceptanceMethod,
+      ...(target.items
+        ? {
+            items: target.items.map((item) => ({
+              ...item,
+              acceptanceMethod: acceptanceMethod ?? "",
+            })),
+          }
+        : { items: undefined }),
+    });
     const nextExtraction = replaceTableInExtraction(extraction, nextTable);
     const nextSelected =
       selected?.id === nextTable.id ? nextTable : selected;
@@ -568,7 +583,7 @@ export async function saveMaterialAcceptance(input: {
   }
 }
 
-const DEFAULT_MANUAL_COLUMNS = ["序号", "物料名称", "规格型号", "单位", "数量", "备注"];
+const DEFAULT_MANUAL_COLUMNS = [...STANDARD_MATERIAL_COLUMNS];
 const MAX_MANUAL_ROWS = 500;
 const MAX_MANUAL_COLUMNS = 30;
 
@@ -655,8 +670,9 @@ export async function saveManualMaterialTable(input: {
       target?.id ??
       (selected?.id && targetId === selected.id ? selected.id : null) ??
       `manual:${opportunityId}#0`;
-    const nextTable: MaterialTable = {
+    const nextTable: MaterialTable = standardizeMaterialTable({
       id: nextId,
+      items: undefined,
       columns,
       rows,
       summaryRow: target?.summaryRow ?? null,
@@ -673,7 +689,7 @@ export async function saveManualMaterialTable(input: {
       groupsSource: groups.length > 0 ? "USER" : target?.groupsSource ?? null,
       groupsSavedAt: savedAt,
       groupsModel: target?.groupsModel ?? null,
-    };
+    });
 
     const baseExtraction: MaterialExtraction = extraction ?? {
       sourceType: "mixed",

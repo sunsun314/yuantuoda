@@ -188,9 +188,25 @@ export function withMaterialGroups(
     model?: string | null;
   },
 ): MaterialTable {
+  const normalized = normalizeMaterialGroups(groups, table.rows.length);
+  const groupByRow = new Map<number, { id: string; name: string }>();
+  for (const group of normalized) {
+    for (const rowIndex of group.rowIndexes) {
+      groupByRow.set(rowIndex, { id: group.id, name: group.name });
+    }
+  }
+  const items = table.items?.map((item, index) => {
+    const group = groupByRow.get(index);
+    return {
+      ...item,
+      groupId: group?.id ?? "",
+      groupName: group?.name ?? "",
+    };
+  });
   return {
     ...table,
-    groups: normalizeMaterialGroups(groups, table.rows.length),
+    ...(items ? { items } : {}),
+    groups: normalized,
     groupsSource: meta.source,
     groupsSavedAt: meta.savedAt ?? null,
     groupsModel: meta.model ?? null,

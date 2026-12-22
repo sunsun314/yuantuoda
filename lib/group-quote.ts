@@ -132,7 +132,14 @@ export function buildGroupQuoteItems(
 ): StoredGroupItem[] {
   const columns = table.columns;
   const nameIndex = columnIndex(columns, [/物资名称/, /物料名称/, /名称/, /品名/]);
-  const specIndex = columnIndex(columns, [/规格型号/, /规格/, /型号/]);
+  const specIndex = columnIndex(columns, [
+    /产品细节/,
+    /规格型号/,
+    /规格/,
+    /型号/,
+    /材质/,
+    /技术标准/,
+  ]);
   const unitIndex = columnIndex(columns, [/计量单位/, /^单位$/]);
   const qtyIndex = columnIndex(columns, [/数量/, /采购数量/]);
   const lineIndex = columnIndex(columns, [/序号/, /行号/]);

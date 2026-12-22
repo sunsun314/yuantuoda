@@ -9,6 +9,7 @@
 import type { MaterialTable, RequirementLine } from "./types";
 import { normalizeRequirements } from "./mappers";
 import { extractAcceptanceMethod } from "./material-acceptance";
+import { standardizeMaterialTable } from "./material-standard";
 
 const CRAWLER_SOURCES = new Set(["daqihui", "crccep", "crecgec"]);
 
@@ -247,7 +248,7 @@ export function requirementsToMaterialTable(
   ]);
   // 表头含 物料名称/规格型号/单位/数量，基础分 6；大企汇网页清单是主数据源，略加权。
   const score = input.source === "daqihui" ? 8 : 6;
-  return {
+  return standardizeMaterialTable({
     id: `crawler:${input.source}#0`,
     columns,
     rows: tableRows,
@@ -258,7 +259,7 @@ export function requirementsToMaterialTable(
     score,
     extractedAt: input.extractedAt ?? new Date().toISOString(),
     acceptanceMethod: input.acceptanceMethod ?? null,
-  };
+  });
 }
 
 export function crawlerMaterialTable(input: {
@@ -300,7 +301,7 @@ function productFieldOfHeader(value: string): ProductField | null {
   if (!header) return null;
   if (/物资序号|^序号$|^行号$|^NO$/.test(header)) return "lineNo";
   if (/物资名称|物料名称|产品名称|标的名称|材料名称|货物名称|设备名称|品名|^名称$/.test(header)) return "name";
-  if (/规格型号|型号规格|^规格$|^型号$|规格/.test(header)) return "spec";
+  if (/产品细节|规格型号|型号规格|^规格$|^型号$|规格/.test(header)) return "spec";
   if (/计量单位|^单位$/.test(header)) return "unit";
   if (/数量/.test(header)) return "qty";
   if (/基准价|信息价|网价/.test(header)) return "basePrice";
@@ -400,8 +401,9 @@ export function mergeDaqihuiMaterialTables(
   }
 
   if (rows.length === 0) return primary;
-  return {
+  return standardizeMaterialTable({
     ...primary,
+    items: undefined,
     columns: baseColumns,
     rows,
     summaryRow: primary.summaryRow,
@@ -413,5 +415,5 @@ export function mergeDaqihuiMaterialTables(
     groupsSource: null,
     groupsSavedAt: null,
     groupsModel: null,
-  };
+  });
 }

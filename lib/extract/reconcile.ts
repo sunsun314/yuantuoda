@@ -11,6 +11,7 @@ import {
   type MaterialReconcilePayload,
 } from "../ai/prompts/material-reconcile";
 import type { MaterialExtraction, MaterialTable } from "../types";
+import { standardizeMaterialTable } from "../material-standard";
 
 const AI_TIMEOUT_MS = 60_000;
 const MAX_ROWS = 200;
@@ -88,12 +89,13 @@ export async function reconcileMaterialExtraction(
           ? row.summaryRow.map((item) => text(item).trim())
           : original.summaryRow;
 
-        const next: MaterialTable = {
+        const next: MaterialTable = standardizeMaterialTable({
           ...original,
+          items: undefined,
           columns: columns.length > 0 ? columns : original.columns,
           rows,
           summaryRow,
-        };
+        });
         byId.set(id, next);
         changed = true;
         if (Array.isArray(row.conflicts)) {
