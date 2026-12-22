@@ -10,6 +10,7 @@ import { Money } from "@/components/money";
 import { useToast } from "@/components/toast";
 import {
   generateGroupQuotePlans,
+  getGroupQuoteOptions,
   getGroupQuotePlans,
 } from "@/lib/actions/group-quote-plan";
 import { applyGroupQuotePlan } from "@/lib/actions/quote";
@@ -29,18 +30,21 @@ export function GroupQuotePlans({
   approvalReady = false,
   initialPicks,
   onAdvance,
+  onBack,
 }: {
   opportunityId: string;
   onApplied: () => void;
-  /** lead：投标负责人核对 AI 记录并改选，下一步进入待审批。 */
+  /** lead：投标负责人按当前报价直接改选组合，进入审批后可自审自批。 */
   mode?: "adopt" | "lead";
   /** 已经定商，页面上方有「提交审批」。 */
   approvalReady?: boolean;
   initialPicks?: Record<string, string>;
   onAdvance?: (picks: Record<string, string>) => Promise<void>;
+  onBack?: () => void;
 }) {
   const { show } = useToast();
   const user = useDemoUser();
+  const isLead = mode === "lead";
   const canAdopt = mode === "adopt" && user ? user.role !== "BID_LEAD" : false;
   const initialPicksRef = useRef(initialPicks);
   initialPicksRef.current = initialPicks;
@@ -54,22 +58,33 @@ export function GroupQuotePlans({
     setLoading(true);
     setError(null);
     try {
-      const cached = await getGroupQuotePlans({ opportunityId });
-      if (!cached.ok) {
-        setError(cached.error);
-        return;
-      }
-      let next = cached.data;
-      if (!next || next.plans.length === 0) {
-        const generated = await generateGroupQuotePlans({
-          opportunityId,
-          actorId: readDemoUser()?.id,
-        });
-        if (!generated.ok) {
-          setError(generated.error);
+      let next: GroupQuotePlanSet | null = null;
+      if (isLead) {
+        // 投标负责人调整报价后直接读取当前报价选项，不再调用 AI 重新推荐
+        const options = await getGroupQuoteOptions({ opportunityId });
+        if (!options.ok) {
+          setError(options.error);
           return;
         }
-        next = generated.data;
+        next = options.data;
+      } else {
+        const cached = await getGroupQuotePlans({ opportunityId });
+        if (!cached.ok) {
+          setError(cached.error);
+          return;
+        }
+        next = cached.data;
+        if (!next || next.plans.length === 0) {
+          const generated = await generateGroupQuotePlans({
+            opportunityId,
+            actorId: readDemoUser()?.id,
+          });
+          if (!generated.ok) {
+            setError(generated.error);
+            return;
+          }
+          next = generated.data;
+        }
       }
       setData(next);
       setPicks((current) => {
@@ -85,7 +100,7 @@ export function GroupQuotePlans({
     } finally {
       setLoading(false);
     }
-  }, [opportunityId]);
+  }, [isLead, opportunityId]);
 
   useEffect(() => {
     void load();
@@ -195,22 +210,30 @@ export function GroupQuotePlans({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[14px] font-semibold text-ink">供应商组合推荐</h2>
-              <span
-                className={cn(
-                  "rounded-md px-2 py-0.5 text-[11px] font-medium",
-                  data.source === "AI"
-                    ? "bg-status-ok/10 text-status-ok"
-                    : "bg-status-warn/10 text-status-warn",
-                )}
-              >
-                {data.source === "AI" ? "AI 推荐" : "规则方案"}
-              </span>
+              <h2 className="text-[14px] font-semibold text-ink">
+                {isLead ? "报价组合确认" : "供应商组合推荐"}
+              </h2>
+              {isLead ? (
+                <span className="rounded-md bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand">
+                  当前报价
+                </span>
+              ) : (
+                <span
+                  className={cn(
+                    "rounded-md px-2 py-0.5 text-[11px] font-medium",
+                    data.source === "AI"
+                      ? "bg-status-ok/10 text-status-ok"
+                      : "bg-status-warn/10 text-status-warn",
+                  )}
+                >
+                  {data.source === "AI" ? "AI 推荐" : "规则方案"}
+                </span>
+              )}
             </div>
             <p className="mt-1 max-w-3xl text-[12px] leading-5 text-ink-muted">{data.summary}</p>
             <p className="mt-1 max-w-3xl text-[12px] leading-5 text-ink-muted">
-              {mode === "lead"
-                ? "以下是此前的 AI 推荐记录。可以改每一组的报价，点下一步进入待审批，再自行核价。"
+              {isLead
+                ? "按当前报价明细直接选择每一组的供应商，不再调用 AI 重新推荐。保存组合后进入待审批，投标负责人确认后可直接审批通过。"
                 : canAdopt
                   ? "采用后进入定商，不会立刻送审。确认组合后，再点页面上方的「提交审批」进入核实。"
                   : approvalReady
@@ -218,22 +241,49 @@ export function GroupQuotePlans({
                     : "由业务员采用组合。采用后点页面上方的「提交审批」进入核实。"}
             </p>
           </div>
-          <div className="flex gap-2">
-            <Button variant="secondary" size="sm" onClick={() => void regenerate()} disabled={loading || applying}>
-              重新推荐
-            </Button>
-            <Link
-              href={`/opportunities/${opportunityId}/quotes`}
-              className={buttonClass({ variant: "secondary", size: "sm" })}
-            >
-              返回报价
-            </Link>
+          <div className="flex flex-wrap gap-2">
+            {isLead ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void load()}
+                  disabled={loading || applying}
+                >
+                  刷新报价
+                </Button>
+                <Link
+                  href={`/opportunities/${opportunityId}/quotes`}
+                  className={buttonClass({ variant: "secondary", size: "sm" })}
+                >
+                  编辑 / 新增报价
+                </Link>
+                {onBack ? (
+                  <Button variant="ghost" size="sm" onClick={onBack} disabled={applying}>
+                    返回审批
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => void regenerate()} disabled={loading || applying}>
+                  重新推荐
+                </Button>
+                <Link
+                  href={`/opportunities/${opportunityId}/quotes`}
+                  className={buttonClass({ variant: "secondary", size: "sm" })}
+                >
+                  返回报价
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2">
-        {data.plans.map((plan, index) => {
+      {data.plans.length > 0 ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {data.plans.map((plan, index) => {
           const selected = planKey(plan.picks) === currentKey;
           return (
             <article
@@ -289,17 +339,22 @@ export function GroupQuotePlans({
               </div>
             </article>
           );
-        })}
-      </div>
+          })}
+        </div>
+      ) : null}
 
       <div className="card px-5 py-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 className="text-[13px] font-medium text-ink">自己组织组合</h3>
+            <h3 className="text-[13px] font-medium text-ink">
+              {isLead ? "选择每一组供应商" : "自己组织组合"}
+            </h3>
             <p className="mt-1 text-[12px] leading-5 text-ink-muted">
-              {activePlan
-                ? `当前与「${activePlan.title}」一致。改某一组后即成为自定义组合。`
-                : "当前是自定义组合。每一组都可以换成已录入单价的供应商。"}
+              {isLead
+                ? "每一组都可以选择当前已录入单价的供应商（含新增报价的供应商）。"
+                : activePlan
+                  ? `当前与「${activePlan.title}」一致。改某一组后即成为自定义组合。`
+                  : "当前是自定义组合。每一组都可以换成已录入单价的供应商。"}
             </p>
           </div>
           <div className="text-right">
@@ -342,7 +397,7 @@ export function GroupQuotePlans({
                   .finally(() => setApplying(false));
               }}
             >
-              {applying ? "处理中…" : "下一步"}
+              {applying ? "保存中…" : "保存组合并进入审批"}
             </Button>
           ) : canAdopt ? (
             <Button disabled={!ready || applying} onClick={() => void applyPicks(picks)}>

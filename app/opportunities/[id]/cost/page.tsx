@@ -271,6 +271,7 @@ export default function CostPage() {
   const [adviceLoading, setAdviceLoading] = useState(true);
   const [adviceError, setAdviceError] = useState<string | null>(null);
   const [leadStep, setLeadStep] = useState<"review" | "approval">("review");
+  const [adjustingQuotes, setAdjustingQuotes] = useState(false);
   const [marginAdvice, setMarginAdvice] = useState<MarginAdvice | null>(null);
   const [marginAdviceLoading, setMarginAdviceLoading] = useState(false);
   const [rawInfoDetail, setRawInfoDetail] = useState<ApprovalRawInfo | null>(null);
@@ -624,7 +625,8 @@ export default function CostPage() {
         show(result.error, "error");
         return;
       }
-      show("已进入待审批，请核价");
+      show("组合已保存，请核对并审批");
+      setAdjustingQuotes(false);
       setLeadStep("approval");
       setApprovalSubmitted(true);
       reload();
@@ -654,8 +656,7 @@ export default function CostPage() {
     if (
       opportunity?.groupedInquiry &&
       isBidLead &&
-      leadStep === "review" &&
-      !approvalSubmitted &&
+      (adjustingQuotes || (leadStep === "review" && !approvalSubmitted)) &&
       !signed
     ) {
       return;
@@ -686,6 +687,7 @@ export default function CostPage() {
       alive = false;
     };
   }, [
+    adjustingQuotes,
     approvalSubmitted,
     currentUser,
     id,
@@ -778,8 +780,7 @@ export default function CostPage() {
     Boolean(opportunity?.groupedInquiry) &&
     !signed &&
     isBidLead &&
-    leadStep === "review" &&
-    !approvalSubmitted;
+    (adjustingQuotes || (leadStep === "review" && !approvalSubmitted));
 
   if (opportunity?.groupedInquiry && !signed && !currentUser) {
     return (
@@ -804,6 +805,14 @@ export default function CostPage() {
         mode="lead"
         initialPicks={seeded}
         onAdvance={handleLeadAdvance}
+        onBack={
+          approvalSubmitted
+            ? () => {
+                setAdjustingQuotes(false);
+                setLeadStep("approval");
+              }
+            : undefined
+        }
         onApplied={() => {
           reload();
           router.refresh();
@@ -873,15 +882,30 @@ export default function CostPage() {
           </div>
           <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
             {approvalSubmitted && isBidLead
-              ? "这是待审批的核价单。核对落地成本和建议报价，通过后锁定投标价并进入投递；金额不对可以更正后通过。"
+              ? "这是待审批的核价单。核对落地成本和建议报价，通过后锁定投标价并进入投递；可先调整报价明细/组合，再确认两项结果后直接审批通过。金额不对也可以更正后通过。"
               : "成本卡口径：落地成本 = 货值 + 运费 + 税费 + 其他；建议报价 = 落地成本 ÷（1 − 目标毛利率）。提交后由投标负责人审批；通过后成本卡锁定，阶段进入「投递」。"}
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          {isBidLead && !signed && opportunity?.groupedInquiry && !approvalSubmitted ? (
-            <Button variant="secondary" size="sm" onClick={() => setLeadStep("review")}>
-              返回调整报价
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {isBidLead && !signed ? (
+            <Link
+              href={`/opportunities/${id}/quotes`}
+              className={buttonClass({ variant: "secondary", size: "sm" })}
+            >
+              调整报价明细
+            </Link>
+          ) : null}
+          {isBidLead && !signed && opportunity?.groupedInquiry ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setAdjustingQuotes(true);
+                setLeadStep("review");
+              }}
+            >
+              调整报价组合
             </Button>
           ) : null}
           <Button variant="secondary" size="sm" onClick={reload} disabled={saving || signing}>

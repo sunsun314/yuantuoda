@@ -629,8 +629,11 @@ export interface QuoteItemInput {
   packageNo?: string | null;
   package_no?: string | null;
   groupId?: string | null;
+  group_id?: string | null;
   groupName?: string | null;
+  group_name?: string | null;
   rowIndex?: number | null;
+  row_index?: number | null;
 }
 
 // ------------------------------------------------------------

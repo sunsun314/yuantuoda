@@ -50,6 +50,92 @@ export async function getGroupQuotePlans(input: {
   }
 }
 
+/**
+ * 核实阶段投标负责人调整报价后使用：只按当前已录入报价生成每个物料组的可选项，
+ * 不调用 AI 重新推荐，也不覆盖已保存的 quoteAdviceJson。
+ */
+export async function getGroupQuoteOptions(input: {
+  opportunityId: unknown;
+}): Promise<ActionResult<GroupQuotePlanSet>> {
+  const opportunityId = pickId(input.opportunityId, "opportunityId");
+  if (opportunityId === null) {
+    return { ok: false, code: "INVALID_ID", error: "商机 ID 不合法" };
+  }
+  try {
+    const opportunity = await prisma.opportunity.findUnique({
+      where: { id: opportunityId },
+      select: { id: true, inquiryGroupsJson: true },
+    });
+    if (!opportunity) {
+      return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
+    }
+    const groups = readInquiryGroups(opportunity.inquiryGroupsJson);
+    if (groups.length === 0) {
+      return { ok: false, code: "INVALID_INPUT", error: "这个商机没有按物料组询价" };
+    }
+    const rows = await prisma.supplierQuote.findMany({
+      where: { opportunityId },
+      include: { supplier: true },
+    });
+    const quotes = rows
+      .filter(
+        (row) =>
+          EFFECTIVE_STATUSES.includes(row.status) &&
+          !row.supplier.blacklisted &&
+          row.supplier.status !== "BLACKLISTED",
+      )
+      .map((row) => ({
+        id: row.id.toString(),
+        supplierId: row.supplierId.toString(),
+        supplierName: row.supplier.name,
+        goodsCost: decimalToNumber(row.goodsCost) ?? 0,
+        freightCost: decimalToNumber(row.freightCost) ?? 0,
+        taxCost: decimalToNumber(row.taxCost) ?? 0,
+        otherCost: decimalToNumber(row.otherCost) ?? 0,
+        credentialExpired: isCredentialExpired(row.supplier.qualifications),
+        items: readQuoteItems(row.items),
+      }));
+    const planGroups: GroupPlanGroup[] = groups.map((group) => ({
+      groupId: group.groupId,
+      groupName: group.groupName,
+      options: quotes
+        .map((quote) => ({
+          quoteId: quote.id,
+          supplierId: quote.supplierId,
+          supplierName: quote.supplierName,
+          amount: groupLineAmount(quote.items, group.groupId),
+          credentialExpired: quote.credentialExpired,
+        }))
+        .filter((option) => option.amount > 0)
+        .sort((a, b) => a.amount - b.amount),
+    }));
+    const missing = planGroups.filter((group) => group.options.length === 0);
+    if (missing.length > 0) {
+      return {
+        ok: false,
+        code: "NO_QUOTES",
+        error: `这些物料组还没有已录入的单价：${missing.map((group) => group.groupName).join("、")}`,
+      };
+    }
+    return {
+      ok: true,
+      data: {
+        kind: "GROUP_PLANS",
+        opportunityId: opportunity.id.toString(),
+        summary: "按当前已录入报价生成组合选项（不重新调用 AI 推荐）",
+        source: "RULE",
+        model: null,
+        generatedAt: new Date().toISOString(),
+        groups: planGroups,
+        plans: [],
+      },
+    };
+  } catch (error) {
+    console.error("[getGroupQuoteOptions] 读取报价组合选项失败", error);
+    return { ok: false, error: "报价组合选项加载失败，请稍后重试" };
+  }
+}
+
 export async function generateGroupQuotePlans(input: {
   opportunityId: unknown;
   actorId?: unknown;

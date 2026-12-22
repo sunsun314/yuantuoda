@@ -188,8 +188,15 @@ function normalizeQuoteItems(
       group_id:
         typeof raw.groupId === "string" && raw.groupId
           ? raw.groupId
-          : "",
-      group_name: typeof raw.groupName === "string" ? raw.groupName : "",
+          : typeof raw.group_id === "string"
+            ? raw.group_id
+            : "",
+      group_name:
+        typeof raw.groupName === "string"
+          ? raw.groupName
+          : typeof raw.group_name === "string"
+            ? raw.group_name
+            : "",
       row_index:
         raw.rowIndex === null || raw.rowIndex === undefined
           ? null
@@ -268,6 +275,77 @@ async function syncGroupPricing(
       groupSelectionsJson: stringifyJson(refreshed),
     },
   });
+}
+
+/**
+ * 报价明细变更后，同步按当前组合重算成本卡；若已存在待审批的最终核价，
+ * 同步刷新待审批 payload，避免审批使用旧报价数据。
+ */
+async function refreshGroupedCostAndApproval(
+  tx: Prisma.TransactionClient,
+  opportunityId: number,
+): Promise<void> {
+  const opportunity = await tx.opportunity.findUnique({
+    where: { id: opportunityId },
+    select: { inquiryGroupsJson: true, groupSelectionsJson: true, costJson: true },
+  });
+  if (!opportunity) return;
+  const groups = readInquiryGroups(opportunity.inquiryGroupsJson);
+  const selections = readGroupSelections(opportunity.groupSelectionsJson);
+  if (groups.length === 0 || !selectionsComplete(groups, selections)) return;
+
+  const quoteRows = await tx.supplierQuote.findMany({
+    where: { opportunityId },
+    include: { supplier: { select: { name: true } } },
+  });
+  const quoteInputs: SelectionQuoteInput[] = quoteRows.map((quote) => ({
+    id: quote.id.toString(),
+    supplierId: quote.supplierId.toString(),
+    supplierName: quote.supplier.name,
+    goodsCost: decimalToNumber(quote.goodsCost) ?? 0,
+    freightCost: decimalToNumber(quote.freightCost) ?? 0,
+    taxCost: decimalToNumber(quote.taxCost) ?? 0,
+    otherCost: decimalToNumber(quote.otherCost) ?? 0,
+    items: readQuoteItems(quote.items),
+  }));
+  const priced = costFromSelections(groups, selections, quoteInputs);
+  if (!priced || priced.landedCost <= 0) return;
+
+  const previous = readCostJson(opportunity.costJson);
+  const now = new Date();
+  const cost = buildCostJson(
+    {
+      goodsCost: priced.goodsCost,
+      freightCost: priced.freightCost,
+      taxCost: priced.taxCost,
+      otherCost: priced.otherCost,
+    },
+    previous?.targetMargin ?? DEFAULT_TARGET_MARGIN,
+    {
+      signedAt: previous?.signedAt ?? null,
+      signedBy: previous?.signedBy ?? null,
+    },
+  );
+  await tx.opportunity.update({
+    where: { id: opportunityId },
+    data: { costJson: stringifyJson(cost), updatedAt: now },
+  });
+
+  const pending = await tx.approval.findFirst({
+    where: { opportunityId, type: "FINAL_PRICE", status: "PENDING" },
+    orderBy: { id: "desc" },
+  });
+  if (pending) {
+    await tx.approval.update({
+      where: { id: pending.id },
+      data: {
+        payloadJson: stringifyJson({
+          cost,
+          supplierName: priced.supplierName,
+        }),
+      },
+    });
+  }
 }
 
 /** 生成 QUOTE-004 这类业务编号，事务内读取最大值顺延。 */
@@ -421,6 +499,21 @@ export async function upsertQuote(
         return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
       }
 
+      const stage = opportunity.stage as Stage;
+      const canLeadAdjust = actor.role === "BID_LEAD" || actor.role === "ADMIN";
+      const normalEditable = ["SOURCING", "QUOTED"].includes(stage);
+      const leadEditable = ["SUPPLIER_SELECTED", "VERIFIED"].includes(stage);
+      if (!normalEditable && !leadEditable) {
+        return { ok: false, code: "INVALID_STAGE", error: "当前阶段不能修改报价" };
+      }
+      if (leadEditable && !canLeadAdjust) {
+        return {
+          ok: false,
+          code: "FORBIDDEN",
+          error: "只有投标负责人可以在核实阶段调整报价",
+        };
+      }
+
       const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });
       if (!supplier) {
         return { ok: false, code: "NOT_FOUND", error: "供应商不存在" };
@@ -527,6 +620,7 @@ export async function upsertQuote(
         },
       });
       await syncGroupPricing(tx, opportunityId);
+      await refreshGroupedCostAndApproval(tx, opportunityId);
 
       await writeLog(
         {

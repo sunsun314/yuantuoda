@@ -160,8 +160,14 @@ export default function QuotesPage() {
     (supplier) => !quotedSupplierIds.has(supplier.id),
   );
   const enoughQuotes = validCount >= MIN_EFFECTIVE_QUOTES;
+  const isBidLead = user?.role === "BID_LEAD" || user?.role === "ADMIN";
+  const leadAdjustable =
+    isBidLead && (stage === "SUPPLIER_SELECTED" || stage === "VERIFIED");
   const quoteEditable =
-    stage === null || stage === "SOURCING" || stage === "QUOTED";
+    stage === null ||
+    stage === "SOURCING" ||
+    stage === "QUOTED" ||
+    leadAdjustable;
   const costUnlocked = isModuleUnlocked("cost", {
     stage: stage ?? "SOURCING",
     validQuoteCount: validCount,
@@ -419,9 +425,13 @@ export default function QuotesPage() {
           <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
             {inquiryGroups.length > 0
               ? stage === "SUPPLIER_SELECTED"
-                ? "组合已采用。点页面上方的「提交审批」进入核实。"
+                ? leadAdjustable
+                  ? "当前阶段投标负责人可调整报价明细或录入新报价，返回核实页重新选择组合并审批。"
+                  : "组合已采用。点页面上方的「提交审批」进入核实。"
                 : stage === "VERIFIED"
-                  ? "已提交审批，等待投标负责人核实。"
+                  ? leadAdjustable
+                    ? "已提交审批；投标负责人可调整报价明细或录入新报价，返回核实页重新选择组合后自审自批。"
+                    : "已提交审批，等待投标负责人核实。"
                   : "先按物料组录入各家单价。采用组合后进入定商，再点页面上方的「提交审批」进入核实。"
               : "比价口径：按含税到站汇总报价排序，低价高亮；有效报价指已收到且已完成归一化的报价。"}
           </p>
@@ -437,6 +447,14 @@ export default function QuotesPage() {
           <Button variant="secondary" size="sm" onClick={reload} disabled={loading}>
             刷新
           </Button>
+          {leadAdjustable ? (
+            <Link
+              href={`/opportunities/${id}/cost`}
+              className={buttonClass({ variant: "secondary", size: "sm" })}
+            >
+              返回核实调整组合
+            </Link>
+          ) : null}
           {quoteEditable ? (
             <>
               <Button variant="secondary" size="sm" onClick={openCreateDialog}>
