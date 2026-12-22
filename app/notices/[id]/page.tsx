@@ -13,6 +13,7 @@ import { CLASSIFICATION_LABELS } from "@/lib/notice-display";
 import type { Classification } from "@/components/app-types";
 import { NoticeAiStatusBadges } from "@/components/notice-ai-status";
 import { NoticeCaseAction } from "@/components/notice-case-action";
+import { NoticeDebugAction } from "@/components/notice-debug-dialog";
 import { NoticeVoidAction } from "@/components/notice-void-action";
 import { NoticeEditAction } from "@/components/notice-edit-dialog";
 import { NoticeLogButton } from "@/components/notice-log-timeline";
@@ -147,6 +148,7 @@ export default async function NoticeDetailPage({
               noticeStatus={notice.noticeStatus}
               stage={notice.stage}
             />
+            <NoticeDebugAction noticeId={notice.id} title={notice.title} />
           </>
         }
       />
