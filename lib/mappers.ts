@@ -274,6 +274,8 @@ export function mapNoticeDetail(
     depositRequired: row.depositRequired,
     caRequired: row.caRequired,
     files: readFiles(row.files),
+    fileSupplementedAt: parsed?.notice?.fileSupplementedAt ?? null,
+    fileSupplementNames: parsed?.notice?.fileSupplementNames ?? [],
     parsed,
     aiMissing: parseJsonArray<string>(row.aiMissing).filter(
       (item) => typeof item === "string",

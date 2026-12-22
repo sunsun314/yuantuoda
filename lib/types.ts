@@ -133,6 +133,10 @@ export interface ParsedNoticeMeta {
   convertedAt?: string | null;
   convertedBy?: string | null;
   rejectedReason?: string | null;
+  /** 爬虫检测到重复标讯但源站补充了附件时记录时间 */
+  fileSupplementedAt?: string | null;
+  /** 后续补充的文件名列表 */
+  fileSupplementNames?: string[];
 }
 
 export interface ParsedNotice {
@@ -238,6 +242,10 @@ export interface NoticeDetail extends NoticeListItem {
   depositRequired: boolean | null;
   caRequired: boolean | null;
   files: DemoFile[];
+  /** 源站补充过附件时的时间；为空表示未补充 */
+  fileSupplementedAt: string | null;
+  /** 已补充附件文件名 */
+  fileSupplementNames: string[];
   parsed: ParsedNotice | null;
   aiMissing: string[];
   requirements: RequirementLine[];
@@ -1615,6 +1623,8 @@ export interface MaterialTable {
   page: number | null;
   score: number;
   extractedAt: string;
+  /** 验收方式：解析填充，未解析时由业务员手工填写 */
+  acceptanceMethod?: string | null;
   /** 行分组：AI 预分组 + 人工调整后保存 */
   groups?: MaterialGroup[];
   groupsSource?: MaterialGroupsSource | null;
@@ -1622,7 +1632,7 @@ export interface MaterialTable {
   groupsModel?: string | null;
 }
 
-export type MaterialSourceType = "doc" | "docx" | "pdf" | "zip" | "mixed";
+export type MaterialSourceType = "doc" | "docx" | "pdf" | "xls" | "xlsx" | "zip" | "mixed";
 
 export interface MaterialExtractionFile {
   name: string;

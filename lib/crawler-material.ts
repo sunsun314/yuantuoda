@@ -8,6 +8,7 @@
  */
 import type { MaterialTable, RequirementLine } from "./types";
 import { normalizeRequirements } from "./mappers";
+import { extractAcceptanceMethod } from "./material-acceptance";
 
 const CRAWLER_SOURCES = new Set(["daqihui", "crccep", "crecgec"]);
 
@@ -219,7 +220,11 @@ export function crawlerRequirements(input: {
 /** 用爬虫网页明细构造物料表。 */
 export function requirementsToMaterialTable(
   requirements: RequirementLine[],
-  input: { source: string; extractedAt?: string },
+  input: {
+    source: string;
+    extractedAt?: string;
+    acceptanceMethod?: string | null;
+  },
 ): MaterialTable | null {
   const rows = normalizeRequirements(requirements);
   if (rows.length === 0) return null;
@@ -252,6 +257,7 @@ export function requirementsToMaterialTable(
     page: null,
     score,
     extractedAt: input.extractedAt ?? new Date().toISOString(),
+    acceptanceMethod: input.acceptanceMethod ?? null,
   };
 }
 
@@ -263,7 +269,10 @@ export function crawlerMaterialTable(input: {
   if (!isCrawlerMaterialSource(input.source)) return null;
   const requirements = crawlerRequirements(input);
   if (requirements.length === 0) return null;
-  return requirementsToMaterialTable(requirements, { source: input.source ?? "" });
+  return requirementsToMaterialTable(requirements, {
+    source: input.source ?? "",
+    acceptanceMethod: extractAcceptanceMethod(input.rawText),
+  });
 }
 
 type ProductField =
@@ -396,6 +405,10 @@ export function mergeDaqihuiMaterialTables(
     columns: baseColumns,
     rows,
     summaryRow: primary.summaryRow,
+    acceptanceMethod:
+      primary.acceptanceMethod ??
+      candidates.find((table) => table.acceptanceMethod)?.acceptanceMethod ??
+      null,
     groups: undefined,
     groupsSource: null,
     groupsSavedAt: null,

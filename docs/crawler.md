@@ -339,6 +339,7 @@ https://bid.crccep.cn/#/notice/index?tenderProjectId=<项目ID>
 - 如果「公告公示」打开失败，则回退原逻辑：只有 URL 里带真实详情 ID（`id`、`noticeId`、`projectId`、`tenderProjectId` 等）时才使用 `sourceUrl` 去重；
 - 列表页地址一律忽略；
 - 其余情况按 `externalId` 和标题去重；
+- 本地已存在的重复标书仍会打开详情核对附件数量和文件名：发现源站新增附件时下载并追加到原标讯，同时在标讯详情右上角显示「标讯补充过文件，请重新查看」；
 - 已报名但本地不存在时，即使采购文件下载失败，也先创建商机记录。
 
 ### 真实报名弹窗结构

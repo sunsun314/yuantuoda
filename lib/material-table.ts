@@ -52,6 +52,10 @@ export function readMaterialTable(
       typeof value.extractedAt === "string"
         ? value.extractedAt
         : new Date().toISOString(),
+    acceptanceMethod:
+      typeof value.acceptanceMethod === "string" && value.acceptanceMethod.trim()
+        ? value.acceptanceMethod.trim().slice(0, 500)
+        : null,
     groups: groups.length > 0 ? groups : undefined,
     groupsSource: readGroupsSource(value.groupsSource),
     groupsSavedAt:

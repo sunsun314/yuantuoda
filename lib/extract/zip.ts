@@ -12,6 +12,7 @@ import AdmZip from "adm-zip";
 
 import { extractDocxPath } from "./docx";
 import { extractPdfPath } from "./pdf";
+import { extractXlsxPath } from "./xlsx";
 import type { RawFile } from "./types";
 import { decodeZipEntryName } from "./zip-name";
 
@@ -70,7 +71,7 @@ export async function extractZipPath(
       if (entry.isDirectory) continue;
       const entryName = entryDisplayName(entry);
       const extension = path.extname(entryName).toLowerCase();
-      if (![".doc", ".docx", ".pdf"].includes(extension)) continue;
+      if (![".doc", ".docx", ".pdf", ".xls", ".xlsx"].includes(extension)) continue;
 
       const data = entry.getData();
       totalBytes += data.length;
@@ -106,6 +107,8 @@ export async function extractZipPath(
       try {
         if (extension === ".pdf") {
           results.push(await extractPdfPath(target, innerName));
+        } else if (extension === ".xls" || extension === ".xlsx") {
+          results.push(await extractXlsxPath(target, innerName));
         } else {
           results.push(await extractDocxPath(target, innerName));
         }

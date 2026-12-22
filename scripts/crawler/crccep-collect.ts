@@ -8,7 +8,8 @@
  * - 点击查看进入详情页，找到「采购文件」附件列表；
  * - 下载附件并保存到 storage/crccep/<externalId>/。
  *
- * 劳务、租赁标书仍然跳过；本地已存在的标书按重复处理，不重复入库。
+ * 劳务、租赁标书仍然跳过；本地已存在的标书不重复入库，
+ * 但会打开详情核对附件：源站补充了新文件时下载并追加到原标讯，并写入补充标记。
  */
 import { createHash } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
@@ -30,7 +31,7 @@ import { isSupportedDocument } from "../ai/document-text";
 import type { DemoFile } from "../../lib/types";
 import type { CrccepRegisterResult } from "./crccep-register";
 import { containsExcludedKeyword } from "./crccep-register";
-import { normalizeRequirements } from "../../lib/mappers";
+import { normalizeRequirements, readFiles, readParsed } from "../../lib/mappers";
 import {
   requirementsFromDomTables,
   requirementsFromText,
@@ -72,6 +73,7 @@ export interface CrccepCollectResult {
   skippedNoFiles: number;
   skippedUnregistered: number;
   skippedExcluded: number;
+  supplemented: number;
   failed: number;
   items: CrccepCollectItem[];
   details: CrccepCollectDetail[];
@@ -536,11 +538,19 @@ async function downloadByClick(
   }
 }
 
-export async function downloadAttachments(
+function normalizeAttachmentName(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+interface AttachmentEntry {
+  name: string;
+  download: (externalId: string, index: number) => Promise<DemoFile | null>;
+}
+
+async function collectAttachmentEntries(
   context: BrowserContext,
   detailPage: Page,
-  externalId: string,
-): Promise<DemoFile[]> {
+): Promise<AttachmentEntry[]> {
   // 详情页的「采购文件」区域可能比 DOMContentLoaded 晚几秒渲染，
   // 先显式等待文件区域出现，避免过早判断为“没有附件”。
   await detailPage
@@ -557,7 +567,7 @@ export async function downloadAttachments(
     console.warn(`[crawler:${SOURCE}] 详情页没有找到「采购文件」区域`);
     return [];
   }
-  const files: DemoFile[] = [];
+  const entries: AttachmentEntry[] = [];
   const seen = new Set<string>();
 
   // 真实详情页的附件：文件名 + 右侧下载图标，文件名本身没有 href。
@@ -571,16 +581,13 @@ export async function downloadAttachments(
     const icon = group.locator(".file-preview-icon").first();
     if (!(await icon.count().catch(() => 0))) continue;
     if (!(await isVisible(icon))) continue;
-    const file = await downloadByClick(
-      detailPage,
-      icon,
+    entries.push({
       name,
-      externalId,
-      files.length,
-    );
-    if (file) files.push(file);
+      download: (externalId, itemIndex) =>
+        downloadByClick(detailPage, icon, name, externalId, itemIndex),
+    });
   }
-  if (files.length > 0) return files;
+  if (entries.length > 0) return entries;
 
   const anchors = scope.locator("a[href]");
   const anchorCount = await anchors.count().catch(() => 0);
@@ -602,16 +609,12 @@ export async function downloadAttachments(
     }
     if (seen.has(url)) continue;
     seen.add(url);
-
-    const file = await downloadByRequest(
-      context,
-      detailPage,
-      url,
-      text,
-      externalId,
-      files.length,
-    );
-    if (file) files.push(file);
+    const name = text || filenameFromUrl(url) || `采购文件-${index + 1}`;
+    entries.push({
+      name,
+      download: (externalId, itemIndex) =>
+        downloadByRequest(context, detailPage, url, name, externalId, itemIndex),
+    });
   }
 
   const buttons = scope.locator("button, .el-button, .ant-btn");
@@ -623,18 +626,100 @@ export async function downloadAttachments(
     if (!DOWNLOAD_HINT_PATTERN.test(text)) continue;
     if (seen.has(`button:${text}:${index}`)) continue;
     seen.add(`button:${text}:${index}`);
-
-    const file = await downloadByClick(
-      detailPage,
-      button,
-      text,
-      externalId,
-      files.length,
-    );
-    if (file) files.push(file);
+    entries.push({
+      name: text || `采购文件-${index + 1}`,
+      download: (externalId, itemIndex) =>
+        downloadByClick(detailPage, button, text, externalId, itemIndex),
+    });
   }
 
+  return entries;
+}
+
+export async function downloadAttachments(
+  context: BrowserContext,
+  detailPage: Page,
+  externalId: string,
+): Promise<DemoFile[]> {
+  const entries = await collectAttachmentEntries(context, detailPage);
+  const files: DemoFile[] = [];
+  const seenNames = new Set<string>();
+  for (const [index, entry] of entries.entries()) {
+    const key = normalizeAttachmentName(entry.name);
+    if (key && seenNames.has(key)) continue;
+    if (key) seenNames.add(key);
+    const file = await entry.download(externalId, index);
+    if (file) files.push(file);
+  }
   return files;
+}
+
+/** 已存在标讯再次被爬到时，核对源站附件；发现新增文件则下载并追加到原记录。 */
+async function supplementExistingFiles(
+  context: BrowserContext,
+  detailPage: Page,
+  existing: {
+    id: number;
+    title: string;
+    externalId: string | null;
+    files: string;
+    parsedJson: string | null;
+  },
+): Promise<DemoFile[]> {
+  const entries = await collectAttachmentEntries(context, detailPage);
+  if (entries.length === 0) return [];
+
+  const existingFiles = readFiles(existing.files);
+  const existingNames = new Set(
+    existingFiles.map((file) => normalizeAttachmentName(file.name)),
+  );
+  const sourceEntries = new Map<string, AttachmentEntry>();
+  for (const entry of entries) {
+    const key = normalizeAttachmentName(entry.name);
+    if (!key || sourceEntries.has(key)) continue;
+    sourceEntries.set(key, entry);
+  }
+  const newEntries = [...sourceEntries.entries()]
+    .filter(([key]) => !existingNames.has(key))
+    .map(([, entry]) => entry);
+  if (newEntries.length === 0) return [];
+
+  const externalId =
+    existing.externalId?.trim() ||
+    externalIdFromUrl(detailPage.url(), existing.title);
+  const downloaded: DemoFile[] = [];
+  for (const [offset, entry] of newEntries.entries()) {
+    const file = await entry.download(externalId, existingFiles.length + offset);
+    if (file) downloaded.push(file);
+  }
+  if (downloaded.length === 0) return [];
+
+  const now = new Date();
+  const parsed = readParsed(existing.parsedJson) ?? {
+    classification: "UNKNOWN" as const,
+    fields: {},
+    missing: [],
+  };
+  const previousNames = parsed.notice?.fileSupplementNames ?? [];
+  const nextParsed = {
+    ...parsed,
+    notice: {
+      ...(parsed.notice ?? { status: "NEW" as const }),
+      fileSupplementedAt: now.toISOString(),
+      fileSupplementNames: [
+        ...new Set([...previousNames, ...downloaded.map((file) => file.name)]),
+      ].slice(-30),
+    },
+  };
+  await prisma.opportunity.update({
+    where: { id: existing.id },
+    data: {
+      files: stringifyJson([...existingFiles, ...downloaded]),
+      parsedJson: stringifyJson(nextParsed),
+      updatedAt: now,
+    },
+  });
+  return downloaded;
 }
 
 async function collectDetail(
@@ -828,6 +913,7 @@ export async function collectRegisteredTenders(
     skippedNoFiles: 0,
     skippedUnregistered: 0,
     skippedExcluded: 0,
+    supplemented: 0,
     failed: 0,
     items: [],
     details: [],
@@ -911,12 +997,52 @@ export async function collectRegisteredTenders(
       title: target.title,
     });
     if (preDuplicate.duplicate) {
+      let supplementedFiles: DemoFile[] = [];
+      if (preDuplicate.existingId !== null) {
+        const existing = await prisma.opportunity.findUnique({
+          where: { id: preDuplicate.existingId },
+          select: {
+            id: true,
+            title: true,
+            externalId: true,
+            files: true,
+            parsedJson: true,
+          },
+        });
+        if (existing) {
+          let duplicateDetail: Awaited<ReturnType<typeof openDetail>> | null = null;
+          try {
+            duplicateDetail = await openDetail(context, listPage, target.view);
+            supplementedFiles = await supplementExistingFiles(
+              context,
+              duplicateDetail.page,
+              existing,
+            );
+            if (supplementedFiles.length > 0) {
+              result.supplemented += 1;
+              console.log(
+                `[crawler:${SOURCE}] 已有标讯补充附件：${target.title}（新增 ${supplementedFiles.length} 个）`,
+              );
+            }
+          } catch (error) {
+            console.warn(
+              `[crawler:${SOURCE}] 重复标讯附件核对失败：${target.title}`,
+              error instanceof Error ? error.message : error,
+            );
+          } finally {
+            if (duplicateDetail) await duplicateDetail.close();
+          }
+        }
+      }
       result.skippedDuplicate += 1;
       result.details.push({
         title: target.title,
         status: "SKIPPED_DUPLICATE",
-        files: 0,
-        message: `已存在（${preDuplicate.matchBy}）`,
+        files: supplementedFiles.length,
+        message:
+          supplementedFiles.length > 0
+            ? `已存在（${preDuplicate.matchBy}），补充附件 ${supplementedFiles.length} 个`
+            : `已存在（${preDuplicate.matchBy}）`,
       });
       continue;
     }

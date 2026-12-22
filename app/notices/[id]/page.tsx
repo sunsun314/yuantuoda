@@ -110,6 +110,19 @@ export default async function NoticeDetailPage({
         }
         actions={
           <>
+            {notice.fileSupplementedAt ? (
+              <span
+                title={`最近补充附件：${formatDateTime(notice.fileSupplementedAt)}${
+                  (notice.fileSupplementNames ?? []).length > 0
+                    ? `\n新增文件：${(notice.fileSupplementNames ?? []).join("、")}`
+                    : ""
+                }`}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-status-warn/40 bg-status-warn/10 px-2.5 text-[12px] font-medium text-status-warn"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-status-warn" />
+                标讯补充过文件，请重新查看
+              </span>
+            ) : null}
             <Link href="/notices" className={buttonClass({ variant: "secondary" })}>
               返回列表
             </Link>
@@ -312,19 +325,6 @@ export default async function NoticeDetailPage({
           </div>
         </section>
       </div>
-
-      {notice.rawText ? (
-        <section className="card mt-4 px-5 py-4">
-          <details open>
-            <summary className="cursor-pointer text-[14px] font-semibold text-ink">
-              查看原始公告正文
-            </summary>
-            <pre className="mt-3 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface p-3 text-[12px] leading-6 text-ink-muted">
-              {notice.rawText}
-            </pre>
-          </details>
-        </section>
-      ) : null}
 
       <OpportunityMaterialTable
         opportunityId={notice.id}

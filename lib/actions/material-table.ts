@@ -488,6 +488,86 @@ export async function regenerateMaterialGroups(input: {
   }
 }
 
+/** 单独保存产品明细的「验收方式」字段（已解析表格可手工补充/修改）。 */
+export async function saveMaterialAcceptance(input: {
+  opportunityId: IdInput;
+  tableId: string;
+  acceptanceMethod: string | null;
+  actorId?: IdInput;
+}): Promise<ActionResult<{ table: MaterialTable }>> {
+  const opportunityId = pickId(input.opportunityId, "opportunityId");
+  if (opportunityId === null) {
+    return { ok: false, code: "INVALID_ID", error: "商机 ID 不合法" };
+  }
+  if (!input.tableId?.trim()) {
+    return { ok: false, code: "INVALID_INPUT", error: "表格 ID 不能为空" };
+  }
+  const acceptanceMethod = String(input.acceptanceMethod ?? "").trim().slice(0, 500) || null;
+
+  try {
+    const actor = await resolveActor(input.actorId);
+    const opportunity = await prisma.opportunity.findUnique({
+      where: { id: opportunityId },
+      select: {
+        id: true,
+        title: true,
+        materialTableJson: true,
+        materialExtractionJson: true,
+      },
+    });
+    if (!opportunity) {
+      return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
+    }
+
+    const extraction = readMaterialExtraction(opportunity.materialExtractionJson);
+    const selected = readMaterialTable(opportunity.materialTableJson);
+    const target =
+      extraction?.tables.find((table) => table.id === input.tableId) ??
+      (selected?.id === input.tableId ? selected : null);
+    if (!target) {
+      return { ok: false, code: "NOT_FOUND", error: "物料表不存在" };
+    }
+
+    const nextTable: MaterialTable = { ...target, acceptanceMethod };
+    const nextExtraction = replaceTableInExtraction(extraction, nextTable);
+    const nextSelected =
+      selected?.id === nextTable.id ? nextTable : selected;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.opportunity.update({
+        where: { id: opportunity.id },
+        data: {
+          materialTableJson: nextSelected
+            ? stringifyJson(nextSelected)
+            : opportunity.materialTableJson,
+          materialExtractionJson: nextExtraction
+            ? stringifyJson(nextExtraction)
+            : opportunity.materialExtractionJson,
+          materialTableAt: new Date(),
+        },
+      });
+      await writeLog(
+        {
+          userId: actor.id,
+          userName: actor.name,
+          action: "material.acceptance_save",
+          bizType: "OPPORTUNITY",
+          bizId: opportunity.id,
+          summary: `保存产品明细验收方式：${acceptanceMethod ?? "（清空）"} · ${opportunity.title}`,
+          before: { acceptanceMethod: target.acceptanceMethod ?? null },
+          after: { acceptanceMethod },
+        },
+        tx,
+      );
+    });
+
+    return { ok: true, data: { table: nextTable } };
+  } catch (error) {
+    console.error("[saveMaterialAcceptance] 保存失败", error);
+    return { ok: false, error: "验收方式保存失败，请稍后重试" };
+  }
+}
+
 const DEFAULT_MANUAL_COLUMNS = ["序号", "物料名称", "规格型号", "单位", "数量", "备注"];
 const MAX_MANUAL_ROWS = 500;
 const MAX_MANUAL_COLUMNS = 30;
@@ -502,6 +582,7 @@ export async function saveManualMaterialTable(input: {
   columns?: string[];
   rows: string[][];
   groups?: MaterialGroup[];
+  acceptanceMethod?: string | null;
   actorId?: IdInput;
 }): Promise<ActionResult<{ table: MaterialTable }>> {
   const opportunityId = pickId(input, "opportunityId");
@@ -579,6 +660,10 @@ export async function saveManualMaterialTable(input: {
       columns,
       rows,
       summaryRow: target?.summaryRow ?? null,
+      acceptanceMethod:
+        input.acceptanceMethod !== undefined
+          ? String(input.acceptanceMethod ?? "").trim().slice(0, 500) || null
+          : target?.acceptanceMethod ?? null,
       sourceFile: target?.sourceFile ?? "手工录入",
       tableIndex: target?.tableIndex ?? extraction?.tables.length ?? 0,
       page: target?.page ?? null,

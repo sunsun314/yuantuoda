@@ -15,8 +15,6 @@
 #   APP_USER=bidops
 #   PORT=3000
 #   DATA_DIR=/data/bidops-storage
-#   BACKUP_ROOT=/opt/bidops-backups
-#   SKIP_DB_BACKUP=yes
 #   SKIP_BROWSER_INSTALL=yes       跳过全部 Chromium 安装
 #   SKIP_BROWSER_DEPS=yes          跳过 Chromium 系统依赖安装
 #   FORCE_BROWSER_DEPS=yes         强制重新安装 Chromium 系统依赖
@@ -28,13 +26,12 @@ APP_DIR="${APP_DIR:-/opt/bidops}"
 APP_USER="${APP_USER:-bidops}"
 PORT="${PORT:-3000}"
 DATA_DIR="${DATA_DIR:-/data/bidops-storage}"
-BACKUP_ROOT="${BACKUP_ROOT:-/opt/bidops-backups}"
 ENV_PLAYWRIGHT_PATH="$(grep -E '^PLAYWRIGHT_BROWSERS_PATH=' "$APP_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true)"
 BROWSER_CACHE_DIR="${PLAYWRIGHT_BROWSERS_PATH:-${ENV_PLAYWRIGHT_PATH:-/opt/bidops-browsers}}"
 TARBALL="${1:-/opt/bidops-deploy.tar.gz}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 STAGE="${APP_DIR}-release-${STAMP}"
-BACKUP="${APP_DIR}.bak-${STAMP}"
+PREVIOUS="${APP_DIR}.previous-${STAMP}"
 
 log() { printf '\n\033[1;34m[%s] %s\033[0m\n' "$(date +%H:%M:%S)" "$*"; }
 warn() { printf '\n\033[1;33m[warn] %s\033[0m\n' "$*"; }
@@ -155,12 +152,9 @@ log "升级包：$TARBALL"
 log "旧版本：$APP_DIR"
 log "临时版本：$STAGE"
 
-mkdir -p "$BACKUP_ROOT"
-
 # ------------------------------------------------------------
 # 1. 数据库备份与升级前检查
 # ------------------------------------------------------------
-DB_BACKUP=""
 DB_HOST=""
 DB_PORT=""
 DB_USER=""
@@ -194,23 +188,6 @@ parse_db_url() {
 
 parse_db_url
 
-backup_database() {
-  if [ "${SKIP_DB_BACKUP:-no}" = "yes" ]; then
-    warn "SKIP_DB_BACKUP=yes，跳过数据库备份"
-    return
-  fi
-
-  DB_BACKUP="${BACKUP_ROOT}/bidops-db-${STAMP}.sql.gz"
-  log "备份数据库到 $DB_BACKUP"
-  if ! MYSQL_PWD="$DB_PASS" mysqldump \
-    --single-transaction --quick --no-tablespaces \
-    -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" | gzip >"$DB_BACKUP"; then
-    rm -f "$DB_BACKUP"
-    die "数据库备份失败；如确认无需备份，可设置 SKIP_DB_BACKUP=yes 重试"
-  fi
-  log "数据库备份完成"
-}
-
 # supplier.name 本次新增唯一约束；旧库若有重名，db push 会失败，
 # 因此在切换代码前先检查并给出处理办法。
 check_supplier_duplicates() {
@@ -234,30 +211,18 @@ check_supplier_duplicates() {
 请先在数据库执行下面 SQL 查看，并人工合并或改名后重试：
   SELECT name, COUNT(*) AS c, GROUP_CONCAT(id) AS ids
   FROM Supplier GROUP BY name HAVING c > 1;
-升级前已备份数据库，可直接回滚。"
+请先人工处理重名供应商后再重试。"
   fi
   log "供应商重名检查通过"
 }
 
-backup_database
 check_supplier_duplicates
 
 
 # ------------------------------------------------------------
-# 2. 代码与 .env 备份
+# 2. 不保留旧代码 / 数据库 / .env 备份（仅为切换临时保留旧目录）
 # ------------------------------------------------------------
-log "备份旧代码与环境变量"
-tar -czf "${BACKUP_ROOT}/app-${STAMP}.tar.gz" \
-  -C "$APP_DIR" \
-  --exclude='./node_modules' \
-  --exclude='./.next' \
-  --exclude='./.env' \
-  --exclude='./.data' \
-  --exclude='./storage' \
-  . || warn "旧代码备份失败，请手动确认"
-
-cp -a "$APP_DIR/.env" "${BACKUP_ROOT}/env-${STAMP}"
-chmod 600 "${BACKUP_ROOT}/env-${STAMP}"
+log "跳过升级前备份（不保留备份目录）"
 
 # ------------------------------------------------------------
 # 3. 解压新版本到临时目录
@@ -346,7 +311,8 @@ systemctl stop "$APP_NAME" 2>/dev/null || true
 systemctl stop "${APP_NAME}-ai-worker" 2>/dev/null || true
 
 log "切换代码目录"
-mv "$APP_DIR" "$BACKUP"
+rm -rf "$PREVIOUS"
+mv "$APP_DIR" "$PREVIOUS"
 mv "$STAGE" "$APP_DIR"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
@@ -394,13 +360,9 @@ done
 
 if [ "$healthy" = "yes" ]; then
   install_crawler_scheduler
-  log "升级完成，应用已正常响应"
-  echo
-  echo "备份位置："
-  echo "  旧代码：$BACKUP"
-  echo "  旧代码压缩包：${BACKUP_ROOT}/app-${STAMP}.tar.gz"
-  echo "  环境变量：${BACKUP_ROOT}/env-${STAMP}"
-  [ -n "$DB_BACKUP" ] && echo "  数据库：$DB_BACKUP"
+  # 升级成功：删除切换期间临时保留的旧代码目录，不保留任何备份
+  rm -rf "$PREVIOUS"
+  log "升级完成，应用已正常响应（旧版本目录已清理，不保留备份）"
   echo
   echo "查看日志：journalctl -u ${APP_NAME} -f"
   exit 0
@@ -413,7 +375,8 @@ warn "新版本健康检查失败，开始回滚代码"
 systemctl stop "$APP_NAME" 2>/dev/null || true
 systemctl stop "${APP_NAME}-ai-worker" 2>/dev/null || true
 mv "$APP_DIR" "${APP_DIR}.failed-${STAMP}"
-mv "$BACKUP" "$APP_DIR"
+mv "$PREVIOUS" "$APP_DIR"
+rm -rf "${APP_DIR}.failed-${STAMP}"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 systemctl start "$APP_NAME" 2>/dev/null || true
 if systemctl cat "${APP_NAME}-ai-worker.service" >/dev/null 2>&1; then
@@ -423,7 +386,6 @@ nginx -t >/dev/null 2>&1 && systemctl reload nginx || true
 
 echo
 echo "代码已回滚到旧版本：$APP_DIR"
-echo "失败版本保留在：${APP_DIR}.failed-${STAMP}"
-[ -n "$DB_BACKUP" ] && echo "如需回滚数据库：gunzip < $DB_BACKUP | mysql -u <user> -p <db>"
+echo "失败版本目录已清理，不保留备份"
 echo "请查看日志：journalctl -u ${APP_NAME} -n 100 --no-pager"
 exit 1

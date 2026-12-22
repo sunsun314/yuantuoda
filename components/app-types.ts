@@ -91,6 +91,8 @@ export interface NoticeDetail extends NoticeListItem {
   requirements?: RequirementLine[];
   procurementMethod: string;
   files: DemoFile[];
+  fileSupplementedAt?: string | null;
+  fileSupplementNames?: string[];
   parsedJson: ParsedJson;
   parsedAt: string;
   parseModel: string;

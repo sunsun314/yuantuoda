@@ -17,8 +17,10 @@ import type {
 import { readStorageFile, toStorageKey } from "../storage";
 import { extractDocxPath } from "./docx";
 import { extractPdfPath } from "./pdf";
+import { extractXlsxPath } from "./xlsx";
 import { extractZipPath } from "./zip";
 import type { RawFile, RawTable } from "./types";
+import { extractAcceptanceMethod } from "../material-acceptance";
 
 export interface ExtractionResult {
   extraction: MaterialExtraction;
@@ -171,7 +173,14 @@ function detectSourceType(files: RawFile[]): MaterialSourceType {
   const types = new Set(files.map((file) => file.type));
   if (types.size > 1) return "mixed";
   const only = files[0]?.type;
-  if (only === "doc" || only === "docx" || only === "pdf" || only === "zip") {
+  if (
+    only === "doc" ||
+    only === "docx" ||
+    only === "pdf" ||
+    only === "xls" ||
+    only === "xlsx" ||
+    only === "zip"
+  ) {
     return only;
   }
   return "mixed";
@@ -191,7 +200,9 @@ export async function extractMaterialBundle(
       const key = toStorageKey(file.path);
       if (!key) continue;
       const extension = path.extname(key).toLowerCase();
-      if (![".doc", ".docx", ".pdf", ".zip"].includes(extension)) continue;
+      if (![".doc", ".docx", ".pdf", ".xls", ".xlsx", ".zip"].includes(extension)) {
+        continue;
+      }
 
       const localPath = path.join(
         tempDir,
@@ -201,6 +212,8 @@ export async function extractMaterialBundle(
         await writeFile(localPath, await readStorageFile(key));
         if (extension === ".pdf") {
           rawFiles.push(await extractPdfPath(localPath, file.name));
+        } else if (extension === ".xls" || extension === ".xlsx") {
+          rawFiles.push(await extractXlsxPath(localPath, file.name));
         } else if (extension === ".zip") {
           hasZip = true;
           rawFiles.push(...(await extractZipPath(localPath, file.name)));
@@ -230,12 +243,23 @@ export async function extractMaterialBundle(
   const allTables = rawFiles.flatMap((file) => file.tables);
   applyOverrides(allTables, overrides);
 
+  const acceptanceMethod = extractAcceptanceMethod(
+    rawFiles
+      .map((file) => file.text)
+      .filter(Boolean)
+      .join("\n\n"),
+  );
   const tables: MaterialTable[] = [];
   for (const file of rawFiles) {
     for (const table of file.tables) {
       const score = scoreTable(table.rows);
       const cleaned = cleanTable(table, score);
-      if (cleaned) tables.push(cleaned);
+      if (cleaned) {
+        if (!cleaned.acceptanceMethod) {
+          cleaned.acceptanceMethod = acceptanceMethod;
+        }
+        tables.push(cleaned);
+      }
     }
   }
   tables.sort((a, b) => b.score - a.score);

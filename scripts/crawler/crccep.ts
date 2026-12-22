@@ -88,6 +88,7 @@ function emptyCollection(): CrccepCollectResult {
     skippedNoFiles: 0,
     skippedUnregistered: 0,
     skippedExcluded: 0,
+    supplemented: 0,
     failed: 0,
     items: [],
     details: [],
@@ -119,6 +120,7 @@ function mergeCollection(
   target.skippedNoFiles += source.skippedNoFiles;
   target.skippedUnregistered += source.skippedUnregistered;
   target.skippedExcluded += source.skippedExcluded;
+  target.supplemented += source.supplemented;
   target.failed += source.failed;
   target.items.push(...source.items);
   target.details.push(...source.details);
@@ -325,12 +327,14 @@ async function main(): Promise<void> {
         `上限 ${maxItems} 条；` +
         `报名成功 ${registrationTotal.registered}；` +
         `采集 ${collectionTotal.collected} 条，重复 ${collectionTotal.skippedDuplicate}，` +
+        `补充附件 ${collectionTotal.supplemented} 条，` +
         `无采购文件 ${collectionTotal.skippedNoFiles}，` +
         `劳务/租赁 ${collectionTotal.skippedExcluded}，失败 ${collectionTotal.failed}`,
     });
     console.log(
       `[crawler:${SOURCE}] 完成：报名 ${registrationTotal.registered} 条，` +
-        `采集 ${collectionTotal.collected} 条，无附件 ${collectionTotal.skippedNoFiles}，` +
+        `采集 ${collectionTotal.collected} 条，补充附件 ${collectionTotal.supplemented} 条，` +
+        `无附件 ${collectionTotal.skippedNoFiles}，` +
         `劳务/租赁 ${collectionTotal.skippedExcluded}，失败 ${collectionTotal.failed}`,
     );
   } catch (error) {

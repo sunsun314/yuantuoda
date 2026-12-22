@@ -25,11 +25,9 @@
 #   APP_USER=bidops
 #   PORT=3000
 #   DATA_DIR=/data/bidops-storage
-#   BACKUP_ROOT=/opt/bidops-backups
 #   BASELINE_PASSWORD=demo123        初始化账号密码
 #   RESET_STORAGE=yes                是否清空历史附件（默认 yes）
 #   RESET_CRAWLER_STATE=yes          是否清空大企汇登录态（默认 no）
-#   DB_BACKUP=yes                    是否在清空前备份数据库（默认 no）
 #   SKIP_BROWSER_INSTALL=yes         跳过全部 Chromium 安装
 #   SKIP_BROWSER_DEPS=yes            跳过 Chromium 系统依赖安装
 #   FORCE_BROWSER_DEPS=yes           强制重新安装 Chromium 系统依赖
@@ -41,17 +39,14 @@ APP_DIR="${APP_DIR:-/opt/bidops}"
 APP_USER="${APP_USER:-bidops}"
 PORT="${PORT:-3000}"
 DATA_DIR="${DATA_DIR:-/data/bidops-storage}"
-BACKUP_ROOT="${BACKUP_ROOT:-/opt/bidops-backups}"
 ENV_PLAYWRIGHT_PATH="$(grep -E '^PLAYWRIGHT_BROWSERS_PATH=' "$APP_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '"' || true)"
 BROWSER_CACHE_DIR="${PLAYWRIGHT_BROWSERS_PATH:-${ENV_PLAYWRIGHT_PATH:-/opt/bidops-browsers}}"
 TARBALL="${1:-/opt/bidops-deploy.tar.gz}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 STAGE="${APP_DIR}-release-${STAMP}"
-OLD_CODE="${APP_DIR}.old-${STAMP}"
-DB_BACKUP_FILE=""
+PREVIOUS="${APP_DIR}.previous-${STAMP}"
 RESET_STORAGE="${RESET_STORAGE:-yes}"
 RESET_CRAWLER_STATE="${RESET_CRAWLER_STATE:-no}"
-DB_BACKUP="${DB_BACKUP:-no}"
 BASELINE_PASSWORD="${BASELINE_PASSWORD:-demo123}"
 SCRIPT_VERSION="2026-12-09.2"
 
@@ -186,8 +181,6 @@ log "旧版本：$APP_DIR"
 log "新版本临时目录：$STAGE"
 log "升级后：数据库重建、历史附件清空（RESET_STORAGE=$RESET_STORAGE）"
 
-mkdir -p "$BACKUP_ROOT"
-
 # ------------------------------------------------------------
 # 1. 解析数据库连接，按需备份
 # ------------------------------------------------------------
@@ -242,27 +235,10 @@ storage_dir_from_env() {
 
 storage_dir_from_env
 
-if [ "$DB_BACKUP" = "yes" ]; then
-  command -v mysqldump >/dev/null 2>&1 || die "DB_BACKUP=yes 但未找到 mysqldump"
-  DB_BACKUP_FILE="${BACKUP_ROOT}/bidops-db-${STAMP}.sql.gz"
-  log "备份旧数据库到 $DB_BACKUP_FILE"
-  if ! MYSQL_PWD="$DB_PASS" mysqldump \
-    --single-transaction --quick --no-tablespaces \
-    -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" | gzip >"$DB_BACKUP_FILE"; then
-    rm -f "$DB_BACKUP_FILE"
-    die "数据库备份失败；如确认不需要备份，请直接重试（默认 DB_BACKUP=no）"
-  fi
-else
-  warn "DB_BACKUP=no：本次不备份旧数据库，清空后无法恢复"
-fi
-
 # ------------------------------------------------------------
-# 2. 备份 .env，并在临时目录准备新版本
+# 2. 不保留备份，在临时目录准备新版本
 # ------------------------------------------------------------
-log "备份 .env"
-cp -a "$APP_DIR/.env" "${BACKUP_ROOT}/env-${STAMP}"
-chmod 600 "${BACKUP_ROOT}/env-${STAMP}"
-
+log "跳过升级前备份（不保留备份目录）"
 log "解压新版本"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
@@ -389,7 +365,8 @@ chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
 # 6. 切换代码并启动
 # ------------------------------------------------------------
 log "切换代码目录"
-mv "$APP_DIR" "$OLD_CODE"
+rm -rf "$PREVIOUS"
+mv "$APP_DIR" "$PREVIOUS"
 mv "$STAGE" "$APP_DIR"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
@@ -451,15 +428,12 @@ done
 
 if [ "$healthy" = "yes" ]; then
   install_crawler_scheduler
-  log "全量升级完成"
+  rm -rf "$PREVIOUS"
+  log "全量升级完成（旧版本目录已清理，不保留备份）"
   echo
   echo "访问地址：http://<ECS公网IP>/"
   echo "登录账号：demo / manager / bidlead"
   echo "登录密码：$BASELINE_PASSWORD"
-  echo
-  echo "旧代码目录：$OLD_CODE"
-  echo "旧 .env 备份：${BACKUP_ROOT}/env-${STAMP}"
-  [ -n "$DB_BACKUP_FILE" ] && echo "旧数据库备份：$DB_BACKUP_FILE"
   echo
   echo "已清空：数据库全部业务数据、共享存储历史附件"
   echo "需重新配置：大企汇爬虫账号、企业资料、供应商、Skill 自定义规则"
@@ -472,9 +446,7 @@ fi
 warn "新版本健康检查失败，未自动回滚"
 echo
 echo "新版本代码保留在：$APP_DIR"
-echo "旧版本代码保留在：$OLD_CODE"
+rm -rf "$PREVIOUS"
+echo "失败版本保留在：$APP_DIR"
 echo "查看日志：journalctl -u ${APP_NAME} -n 100 --no-pager"
-if [ -n "$DB_BACKUP_FILE" ]; then
-  echo "如需恢复旧数据库：gunzip < $DB_BACKUP_FILE | mysql -u $DB_USER -p $DB_NAME"
-fi
 exit 1
