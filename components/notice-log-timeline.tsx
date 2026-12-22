@@ -43,9 +43,11 @@ function AiStatusDiff({ log }: { log: OperationLogItem }) {
 export function NoticeLogButton({
   noticeId,
   title,
+  appearance = "button",
 }: {
   noticeId: string;
   title: string;
+  appearance?: "button" | "link";
 }) {
   const [open, setOpen] = useState(false);
   const [logs, setLogs] = useState<OperationLogItem[] | null>(null);
@@ -79,9 +81,19 @@ export function NoticeLogButton({
 
   return (
     <>
-      <Button variant="secondary" onClick={openDialog}>
-        操作记录
-      </Button>
+      {appearance === "link" ? (
+        <button
+          type="button"
+          className="text-[12px] text-brand hover:text-brand-dark"
+          onClick={openDialog}
+        >
+          日志
+        </button>
+      ) : (
+        <Button variant="secondary" onClick={openDialog}>
+          操作记录
+        </Button>
+      )}
 
       {open ? (
         <div

@@ -9,7 +9,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { requireBidLead } from "../authz";
 import { decimalToNumber, pickId, shanghaiYmd } from "../convert";
-import { categoryName, regionName } from "../dictionaries";
+import { regionName } from "../dictionaries";
+import { loadCategoryNameMap } from "../category-dict";
 import { nextDueFor } from "../flow";
 import { stringifyJson, parseJson } from "../json";
 import { readMaterialTable } from "../material-table";
@@ -111,6 +112,7 @@ export async function listApprovals(
       }),
     ]);
 
+    const categoryNameMap = await loadCategoryNameMap();
     return {
       ok: true,
       data: {
@@ -229,7 +231,9 @@ export async function listApprovals(
                 tenderCode: opportunity.tenderCode,
                 projectCode: opportunity.projectCode,
                 regionName: regionName(opportunity.regionCode),
-                categoryName: categoryName(opportunity.categoryCode),
+                categoryName: opportunity.categoryCode
+                  ? categoryNameMap.get(opportunity.categoryCode) ?? null
+                  : null,
                 publishAt: opportunity.publishAt
                   ? opportunity.publishAt.toISOString()
                   : null,

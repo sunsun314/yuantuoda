@@ -17,8 +17,9 @@ import type {
 } from "@/components/app-types";
 import { useToast } from "@/components/toast";
 import { RegionSelect } from "@/components/region-select";
-import { CATEGORY_OPTIONS } from "@/lib/dictionaries";
+import type { SupplierCategory } from "@/components/supplier-types";
 import { updateNotice } from "@/lib/actions/notice";
+import { listCategories } from "@/lib/actions/category-dict";
 
 type TabKey = "basic" | "parsed" | "requirements";
 
@@ -154,6 +155,7 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
   const [form, setForm] = useState<FormState>(() => toForm(notice));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [categoryOptions, setCategoryOptions] = useState<SupplierCategory[]>([]);
 
   useEffect(() => {
     if (open) {
@@ -162,6 +164,19 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
       setTab("basic");
     }
   }, [open, notice]);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    listCategories()
+      .then((result) => {
+        if (alive && result.ok) setCategoryOptions(result.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [open]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -352,11 +367,17 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                       onChange={(event) => update("categoryCode", event.target.value)}
                     >
                       <option value="">未填写</option>
-                      {CATEGORY_OPTIONS.map((item) => (
+                      {categoryOptions.map((item) => (
                         <option key={item.code} value={item.code}>
                           {item.name}
                         </option>
                       ))}
+                      {form.categoryCode &&
+                      !categoryOptions.some((item) => item.code === form.categoryCode) ? (
+                        <option value={form.categoryCode}>
+                          {notice.category !== "—" ? notice.category : `${form.categoryCode}（历史品类）`}
+                        </option>
+                      ) : null}
                     </select>
                   </Field>
                   <Field label="发布时间">

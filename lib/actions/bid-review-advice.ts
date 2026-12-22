@@ -16,7 +16,8 @@ import {
 } from "../ai/prompts/bid-review-advice";
 import { decimalToNumber } from "../convert";
 import { readCostJson } from "../cost";
-import { categoryName, noticeSourceName, regionName } from "../dictionaries";
+import { noticeSourceName, regionName } from "../dictionaries";
+import { loadCategoryNameMap } from "../category-dict";
 import { readParsed } from "../mappers";
 import { prisma } from "../db";
 import type { ActionResult, BidReviewAdviceReport } from "../types";
@@ -533,6 +534,7 @@ export async function generateBidReviewAdvice(input: {
     let exceptionCount = 0;
     let feedbackCount = 0;
     const cases: ReviewCaseCard[] = [];
+    const categoryNameMap = await loadCategoryNameMap();
 
     for (const row of rows) {
       const review = row.review;
@@ -567,7 +569,9 @@ export async function generateBidReviewAdvice(input: {
         source: noticeSourceName(row.source),
         region: regionName(row.regionCode),
         category:
-          categoryName(row.categoryCode) ?? parsed?.fields.product ?? null,
+          (row.categoryCode ? categoryNameMap.get(row.categoryCode) : null) ??
+          parsed?.fields.product ??
+          null,
         purchaser: row.purchaser ? truncateText(row.purchaser, 40) : null,
         budgetAmount,
         bidPrice,

@@ -5,7 +5,8 @@
  * 模型不可用或输出无效时，回落到规则基准 12%。
  */
 import { prisma } from "../db";
-import { categoryName, regionName } from "../dictionaries";
+import { regionName } from "../dictionaries";
+import { resolveCategoryName } from "../category-dict";
 import { decimalToNumber, pickId } from "../convert";
 import { chatJson, getDeepSeekConfig } from "../ai/deepseek";
 import {
@@ -55,8 +56,9 @@ async function buildInput(opportunityId: number): Promise<MarginAdvicePromptInpu
   const selectedIds = new Set(selections.map((item) => item.quoteId));
   const selectedQuotes = quotes.filter((quote) => selectedIds.has(quote.id.toString()));
   const cost = readCostJson(opportunity.costJson);
+  const categoryLabel = await resolveCategoryName(opportunity.categoryCode);
   const product = uniqueText([
-    categoryName(opportunity.categoryCode),
+    categoryLabel,
     fields?.product,
     ...selections.map((item) => item.groupName),
   ]);

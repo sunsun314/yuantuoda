@@ -2,7 +2,8 @@ import * as XLSX from "xlsx";
 
 import { resolveActor, writeLog } from "@/lib/actions/log";
 import { getSessionUser } from "@/lib/auth-session";
-import { CATEGORY_OPTIONS, REGION_OPTIONS } from "@/lib/dictionaries";
+import { REGION_OPTIONS } from "@/lib/dictionaries";
+import { listCategoryOptions } from "@/lib/category-dict";
 import { prisma } from "@/lib/db";
 import { stringifyJson } from "@/lib/json";
 import type { SupplierImportResult, SupplierType } from "@/lib/types";
@@ -61,13 +62,11 @@ function resolveRegion(
 
 function resolveCategory(
   raw: string,
+  categories: Array<{ code: string; name: string }>,
 ): { code: string; name: string } | null {
   if (!raw) return null;
-  const match = CATEGORY_OPTIONS.find(
-    (item) =>
-      item.name.includes(raw) ||
-      raw.includes(item.name) ||
-      (item.short ? raw.includes(item.short) : false),
+  const match = categories.find(
+    (item) => item.name.includes(raw) || raw.includes(item.name),
   );
   return match ? { code: match.code, name: match.name } : null;
 }
@@ -144,6 +143,7 @@ export async function POST(request: Request): Promise<Response> {
       })
       .filter((row) => row.name);
 
+    const categoryOptions = await listCategoryOptions();
     const existingRows = await prisma.supplier.findMany({
       where: { name: { in: names.map((row) => row.name) } },
       select: { name: true },
@@ -175,7 +175,7 @@ export async function POST(request: Request): Promise<Response> {
       const province = row.province || null;
       const city = row.city || null;
       const region = resolveRegion(province ?? "", city ?? "");
-      const category = resolveCategory(row.primaryCategory ?? "");
+      const category = resolveCategory(row.primaryCategory ?? "", categoryOptions);
       const supplierType = parseSupplierType(row.supplierTypeRaw ?? "");
 
       const imported = {

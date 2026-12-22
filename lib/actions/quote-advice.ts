@@ -5,7 +5,7 @@
  * 模型失败时自动回落到规则建议，保证演示不空场。
  */
 import { prisma } from "../db";
-import { categoryName } from "../dictionaries";
+import { resolveCategoryName } from "../category-dict";
 import { decimalToNumber, pickId } from "../convert";
 import { chatJson, getDeepSeekConfig } from "../ai/deepseek";
 import { isCredentialExpired, readParsed } from "../mappers";
@@ -123,7 +123,7 @@ export async function generateQuoteAdvice(
     const ctx: QuoteAdviceContext = {
       title: opportunity.title,
       purchaser: opportunity.purchaser ?? null,
-      categoryName: categoryName(opportunity.categoryCode),
+      categoryName: await resolveCategoryName(opportunity.categoryCode),
       budgetAmount: decimalToNumber(opportunity.budgetAmount),
       bidDeadline: opportunity.bidDeadline
         ? opportunity.bidDeadline.toISOString()

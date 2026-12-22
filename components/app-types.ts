@@ -78,6 +78,9 @@ export interface NoticeListItem {
   aiScreening?: "PASSED" | "FAILED" | "UNKNOWN";
   /** 是否附带招标文件 */
   hasFiles?: boolean;
+  /** 作废时间和最近一次作废原因（仅 ABANDONED 有值） */
+  voidedAt?: string | null;
+  voidReason?: string | null;
   /** 记录首次入库时间 */
   createdAt?: string;
 }

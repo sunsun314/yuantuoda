@@ -54,7 +54,14 @@ export type QuoteStatus = "DRAFT" | "RECEIVED" | "NORMALIZED" | "INVALID";
 /** 标讯分类结果 */
 export type Classification = "SIMPLE" | "COMPLEX" | "UNKNOWN";
 
-export type BizType = "OPPORTUNITY" | "SUPPLIER" | "QUOTE" | "USER" | "SKILL" | "SYSTEM";
+export type BizType =
+  | "OPPORTUNITY"
+  | "SUPPLIER"
+  | "QUOTE"
+  | "USER"
+  | "SKILL"
+  | "CATEGORY"
+  | "SYSTEM";
 
 // ------------------------------------------------------------
 // 标讯解析结果（opportunity.parsed_json）
@@ -183,6 +190,12 @@ export interface SupplierCategory {
   name: string;
 }
 
+/** 品类字典项（category_dict） */
+export interface CategoryOption {
+  code: string;
+  name: string;
+}
+
 /** supplier.photos 元素：实体证明照片 */
 export interface SupplierPhoto {
   name: string;
@@ -232,6 +245,9 @@ export interface NoticeListItem {
   aiScreening: "PASSED" | "FAILED" | "UNKNOWN";
   isCore: boolean;
   hasFiles: boolean;
+  /** 作废时间和最近一次作废原因（仅 ABANDONED 有值） */
+  voidedAt?: string | null;
+  voidReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -666,8 +682,12 @@ export interface GenerateInquiryChecklistInput {
 
 export type IdInput = string | number | bigint;
 
+export type NoticeListScope = "ACTIVE" | "VOIDED" | "ALL";
+
 export interface ListNoticesParams {
   keyword?: string | null;
+  /** 标讯状态范围：ACTIVE 正常标讯（默认）/ VOIDED 已作废 / ALL 全部 */
+  scope?: NoticeListScope | null;
   /** 2 位省前缀或 6 位地区码（440000 / 44） */
   region?: string | null;
   /** 数据来源 code：ccgp / ggzy / gd_zfcg / crccep / crecgec / daqihui / demo */

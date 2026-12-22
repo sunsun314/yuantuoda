@@ -9,7 +9,8 @@
  */
 import { prisma } from "../db";
 import { pickId, decimalToNumber } from "../convert";
-import { categoryName, noticeSourceName, regionName } from "../dictionaries";
+import { noticeSourceName, regionName } from "../dictionaries";
+import { resolveCategoryName } from "../category-dict";
 import { stringifyJson } from "../json";
 import { readFiles, readParsed } from "../mappers";
 import { loadNoticeDocumentText } from "../notice-document-text";
@@ -136,7 +137,7 @@ export async function screenNotice(input: {
         title: row.title,
         purchaser: row.purchaser,
         region: regionName(row.regionCode),
-        category: categoryName(row.categoryCode),
+        category: await resolveCategoryName(row.categoryCode),
         budgetAmount: decimalToNumber(row.budgetAmount),
         bidDeadline: row.bidDeadline ? row.bidDeadline.toISOString() : null,
         source: noticeSourceName(row.source),

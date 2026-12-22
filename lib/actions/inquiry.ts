@@ -5,7 +5,7 @@
  * 生成可直接复制的话术；模型不可用时用规则兜底，保证演示不空场。
  */
 import { prisma } from "../db";
-import { categoryName } from "../dictionaries";
+import { resolveCategoryName } from "../category-dict";
 import { decimalToNumber, pickId } from "../convert";
 import { chatJson, getDeepSeekConfig } from "../ai/deepseek";
 import {
@@ -84,7 +84,7 @@ export async function generateInquiryChecklist(
     const ctx: InquiryChecklistContext = {
       title: row.title,
       purchaser: row.purchaser ?? null,
-      categoryName: categoryName(row.categoryCode),
+      categoryName: await resolveCategoryName(row.categoryCode),
       budgetAmount: decimalToNumber(row.budgetAmount),
       bidDeadline: row.bidDeadline ? row.bidDeadline.toISOString() : null,
       fields,

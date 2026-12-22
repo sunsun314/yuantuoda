@@ -16,7 +16,7 @@
 import type { Prisma, Supplier } from "@prisma/client";
 
 import { decimalToNumber, pickId } from "../convert";
-import { categoryName } from "../dictionaries";
+import { loadCategoryNameMap } from "../category-dict";
 import { prisma } from "../db";
 import { stringifyJson } from "../json";
 import { supplierKeywordScore } from "../supplier-search";
@@ -118,10 +118,11 @@ type ParsedCategories =
   | { ok: false; error: string };
 
 /** [{code,name}]；code 必填，name 缺省用字典回填。 */
-function parseCategories(value: unknown): ParsedCategories {
+async function parseCategories(value: unknown): Promise<ParsedCategories> {
   if (!Array.isArray(value)) {
     return { ok: false, error: "供应商品类格式不正确" };
   }
+  const categoryNameMap = await loadCategoryNameMap();
   const seen = new Set<string>();
   const list: SupplierCategory[] = [];
   for (const item of value) {
@@ -136,9 +137,10 @@ function parseCategories(value: unknown): ParsedCategories {
     if (seen.has(code)) continue;
     seen.add(code);
     const name =
-      typeof record.name === "string" && record.name.trim()
+      categoryNameMap.get(code) ??
+      (typeof record.name === "string" && record.name.trim()
         ? record.name.trim()
-        : categoryName(code) ?? code;
+        : code);
     list.push({ code, name });
   }
   return { ok: true, value: list };
@@ -386,7 +388,7 @@ export async function createSupplier(
     return invalid("请选择有效的供应商类型");
   }
 
-  const categories = parseCategories(input.categories);
+  const categories = await parseCategories(input.categories);
   if (!categories.ok) {
     return invalid(categories.error);
   }
@@ -562,7 +564,7 @@ export async function updateSupplier(
   }
 
   if (input.categories !== undefined) {
-    const categories = parseCategories(input.categories);
+    const categories = await parseCategories(input.categories);
     if (!categories.ok) {
       return invalid(categories.error);
     }

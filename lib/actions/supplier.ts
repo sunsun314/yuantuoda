@@ -4,7 +4,8 @@ import type { Supplier } from "@prisma/client";
 
 import { prisma } from "../db";
 import { decimalToNumber, pickId } from "../convert";
-import { categoryName, regionName, regionShortName } from "../dictionaries";
+import { regionName, regionShortName } from "../dictionaries";
+import { resolveCategoryName } from "../category-dict";
 import {
   readParsed,
   readSupplierCategories,
@@ -261,7 +262,7 @@ export async function matchSuppliers(
     const targetCategory = opportunity.categoryCode;
     const targetRegion = opportunity.regionCode;
     const categoryLabel =
-      categoryName(targetCategory) ?? targetCategory ?? "目标品类";
+      (await resolveCategoryName(targetCategory)) ?? targetCategory ?? "目标品类";
     const regionLabel =
       regionShortName(targetRegion) ?? targetRegion ?? "目标地区";
 
@@ -466,7 +467,8 @@ async function prepareRecommendContext(opportunityId: number): Promise<
   });
   const targetCategory = opportunity.categoryCode;
   const targetRegion = opportunity.regionCode;
-  const categoryLabel = categoryName(targetCategory) ?? targetCategory ?? "目标品类";
+  const categoryLabel =
+    (await resolveCategoryName(targetCategory)) ?? targetCategory ?? "目标品类";
   const regionLabel = regionShortName(targetRegion) ?? targetRegion ?? "目标地区";
   const parsed = readParsed(opportunity.parsedJson);
   const basisRows = await prisma.supplierSelectionBasis.findMany({

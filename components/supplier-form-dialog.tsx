@@ -13,9 +13,11 @@ import { Button } from "@/components/button";
 import { cn } from "@/components/cn";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { RegionMultiSelect, RegionSelect } from "@/components/region-select";
-import { CATEGORY_OPTIONS } from "@/lib/dictionaries";
+import { CategoryDictDialog } from "@/components/category-dict-dialog";
+import { listCategories } from "@/lib/actions/category-dict";
 import {
   SUPPLIER_TYPE_OPTIONS,
+  type SupplierCategory,
   type SupplierDetail,
   type SupplierInput,
   type SupplierPhoto,
@@ -148,6 +150,19 @@ function ChipGroup({
 const NUMBER_PATTERN = /^\d*(\.\d*)?$/;
 const INTEGER_PATTERN = /^\d*$/;
 
+/** 品类字典 + 编辑旧供应商时保留的历史品类，避免历史值在下拉中消失。 */
+function mergeCategoryOptions(
+  base: SupplierCategory[],
+  extra: SupplierCategory[],
+): SupplierCategory[] {
+  const map = new Map<string, SupplierCategory>();
+  for (const item of base) map.set(item.code, item);
+  for (const item of extra) {
+    if (item.code && !map.has(item.code)) map.set(item.code, item);
+  }
+  return [...map.values()];
+}
+
 export function SupplierFormDialog({
   mode,
   initial,
@@ -163,14 +178,44 @@ export function SupplierFormDialog({
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [photoPreview, setPhotoPreview] = useState<{ src: string; alt: string } | null>(null);
+  const [categoryOptions, setCategoryOptions] = useState<SupplierCategory[]>([]);
+  const [categoryLoading, setCategoryLoading] = useState(true);
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [categoryDialogOpen, setCategoryDialogOpen] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setCategoryLoading(true);
+    listCategories()
+      .then((result) => {
+        if (!alive) return;
+        if (result.ok) {
+          setCategoryOptions(result.data);
+          setCategoryError(null);
+        } else {
+          setCategoryError(result.error);
+        }
+      })
+      .catch(() => {
+        if (alive) setCategoryError("品类字典加载失败");
+      })
+      .finally(() => {
+        if (alive) setCategoryLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !saving) onClose();
+      if (event.key === "Escape" && !saving && !categoryDialogOpen) onClose();
     };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [onClose, saving]);
+  }, [onClose, saving, categoryDialogOpen]);
+
+  const chipOptions = mergeCategoryOptions(categoryOptions, initial?.categories ?? []);
 
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -284,7 +329,7 @@ export function SupplierFormDialog({
       remark: form.remark.trim(),
       categories: form.categoryCodes.map((code) => ({
         code,
-        name: CATEGORY_OPTIONS.find((item) => item.code === code)?.name ?? code,
+        name: chipOptions.find((item) => item.code === code)?.name ?? code,
       })),
       regions: form.regionCodes,
       ...(numbers.capacity !== undefined ? { capacity: numbers.capacity } : {}),
@@ -445,9 +490,25 @@ export function SupplierFormDialog({
               />
             </Field>
 
-            <Field label="品类" className="col-span-2">
+            <Field
+              label={
+                <span className="inline-flex items-center gap-1.5">
+                  <span>品类</span>
+                  <button
+                    type="button"
+                    onClick={() => setCategoryDialogOpen(true)}
+                    className="inline-flex h-5 items-center gap-0.5 rounded border border-brand/40 bg-brand-soft px-1.5 text-[11px] leading-none text-brand transition-colors hover:bg-brand hover:text-white"
+                    title="维护品类字典"
+                  >
+                    <span className="text-[12px] leading-none">＋</span>
+                    <span>添加</span>
+                  </button>
+                </span>
+              }
+              className="col-span-2"
+            >
               <ChipGroup
-                options={CATEGORY_OPTIONS}
+                options={chipOptions}
                 selected={form.categoryCodes}
                 onToggle={(code) =>
                   update(
@@ -457,7 +518,11 @@ export function SupplierFormDialog({
                       : [...form.categoryCodes, code],
                   )
                 }
-                emptyHint="暂无品类字典"
+                emptyHint={
+                  categoryLoading
+                    ? "品类加载中…"
+                    : categoryError ?? "暂无品类字典，点击「＋ 添加」维护"
+                }
               />
             </Field>
 
@@ -620,6 +685,27 @@ export function SupplierFormDialog({
         </div>
       </div>
     </div>
+      <CategoryDictDialog
+        open={categoryDialogOpen}
+        categories={categoryOptions}
+        onClose={() => setCategoryDialogOpen(false)}
+        onChanged={(items, createdCode) => {
+          setCategoryOptions(items);
+          const available = mergeCategoryOptions(items, initial?.categories ?? []);
+          setForm((current) => {
+            let codes = current.categoryCodes.filter((code) =>
+              available.some((item) => item.code === code),
+            );
+            if (createdCode && !codes.includes(createdCode)) {
+              codes = [...codes, createdCode];
+            }
+            const same =
+              codes.length === current.categoryCodes.length &&
+              codes.every((code, index) => code === current.categoryCodes[index]);
+            return same ? current : { ...current, categoryCodes: codes };
+          });
+        }}
+      />
       <ImageLightbox
         open={Boolean(photoPreview)}
         src={photoPreview?.src ?? null}

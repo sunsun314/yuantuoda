@@ -21,7 +21,7 @@
  * 页面不直接 import lib/actions/*，后端拆文件时只改这里。
  */
 
-import { categoryName, regionName, regionShortName } from "@/lib/dictionaries";
+import { regionName, regionShortName } from "@/lib/dictionaries";
 import {
   createSupplier as actionCreateSupplier,
   deleteSupplier as actionDeleteSupplier,
@@ -90,14 +90,14 @@ function toCategories(value: unknown): SupplierCategory[] {
     if (typeof raw === "string") {
       const code = raw.trim();
       if (!code) continue;
-      result.push({ code, name: categoryName(code) ?? code });
+      result.push({ code, name: code });
       continue;
     }
     const row = asRow(raw);
     const code = text(row.code, "");
     const name = text(row.name, "");
     if (!code && !name) continue;
-    result.push({ code: code || name, name: name || categoryName(code) || code });
+    result.push({ code: code || name, name: name || code });
   }
   return result;
 }

@@ -151,6 +151,20 @@ export default async function NoticeDetailPage({
         }
       />
 
+      {notice.stage === "ABANDONED" ? (
+        <div className="mb-4 rounded-md border border-status-danger/30 bg-status-danger/5 px-4 py-3">
+          <div className="text-[13px] font-medium text-status-danger">该标讯已作废</div>
+          <div className="mt-1 text-[12px] leading-5 text-ink-muted">
+            {notice.voidReason ? `作废原因：${notice.voidReason}` : "未记录作废原因"}
+            {notice.voidedAt ? ` · 作废时间：${formatDateTime(notice.voidedAt)}` : ""}
+          </div>
+        </div>
+      ) : notice.stage === "FAILED" ? (
+        <div className="mb-4 rounded-md border border-status-danger/30 bg-status-danger/5 px-4 py-3">
+          <div className="text-[13px] font-medium text-status-danger">该标讯已流标</div>
+        </div>
+      ) : null}
+
       <div className="mb-3 flex flex-wrap items-center gap-2 text-[12px] text-ink-muted">
         <span>AI 状态</span>
         <NoticeAiStatusBadges

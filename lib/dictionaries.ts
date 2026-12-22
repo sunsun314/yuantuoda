@@ -34,14 +34,6 @@ export const REGION_OPTIONS: DictOption[] = REGION_TREE.flatMap((province) => [
   })),
 ]);
 
-export const CATEGORY_OPTIONS: DictOption[] = [
-  { code: "0101", name: "劳保用品", short: "劳保" },
-  { code: "0201", name: "五金配件", short: "五金" },
-  { code: "0301", name: "低压电气", short: "电气" },
-  { code: "0401", name: "办公用品", short: "办公" },
-  { code: "0501", name: "包装材料", short: "包装" },
-];
-
 /** 标讯来源：code 存库，name 用于列表与详情展示。 */
 export const NOTICE_SOURCE_OPTIONS: DictOption[] = [
   { code: "ccgp", name: "中国政府采购网", short: "政府采购网" },
@@ -143,7 +135,3 @@ export function citiesOfProvince(
   );
 }
 
-export function categoryName(code: string | null | undefined): string | null {
-  if (!code) return null;
-  return CATEGORY_OPTIONS.find((item) => item.code === code)?.name ?? null;
-}

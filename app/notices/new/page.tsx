@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, buttonClass } from "@/components/button";
 import { PageHeader } from "@/components/page-header";
 import { useToast } from "@/components/toast";
 import type { Classification } from "@/components/app-types";
 import { RegionSelect } from "@/components/region-select";
-import { CATEGORY_OPTIONS } from "@/lib/dictionaries";
+import type { SupplierCategory } from "@/components/supplier-types";
 import { PARSE_FIELD_LABELS, readParsedField } from "@/lib/notice-display";
 import { createManualNotice } from "@/lib/actions/notice";
+import { listCategories } from "@/lib/actions/category-dict";
 
 interface UploadedFile {
   name: string;
@@ -100,6 +101,19 @@ export default function ManualNoticePage() {
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [categoryOptions, setCategoryOptions] = useState<SupplierCategory[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    listCategories()
+      .then((result) => {
+        if (alive && result.ok) setCategoryOptions(result.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -272,7 +286,7 @@ export default function ManualNoticePage() {
                 onChange={(event) => update("categoryCode", event.target.value)}
               >
                 <option value="">未填写</option>
-                {CATEGORY_OPTIONS.map((item) => (
+                {categoryOptions.map((item) => (
                   <option key={item.code} value={item.code}>
                     {item.name}
                   </option>

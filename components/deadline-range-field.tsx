@@ -13,11 +13,13 @@ export function DeadlineRangeField({
   initialTo = "",
   label = "截止时间",
   className = "w-[320px]",
+  disabled = false,
 }: {
   initialFrom?: string;
   initialTo?: string;
   label?: string;
   className?: string;
+  disabled?: boolean;
 }) {
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
@@ -30,17 +32,29 @@ export function DeadlineRangeField({
   const cleared = !from && !to;
 
   return (
-    <div className={cn("flex flex-col gap-1", className)}>
+    <div
+      className={cn(
+        "flex flex-col gap-1",
+        disabled && "opacity-60",
+        className,
+      )}
+    >
       <span className="text-[12px] leading-4 text-ink-muted">{label}</span>
-      <div className="flex h-9 w-full items-center gap-1 rounded-md border border-line bg-white px-2 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/10">
+      <div
+        className={cn(
+          "flex h-9 w-full items-center gap-1 rounded-md border border-line px-2 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/10",
+          disabled ? "bg-surface" : "bg-white",
+        )}
+      >
         <input
           type="date"
           name="deadlineFrom"
           value={from}
           onChange={(event) => setFrom(event.target.value)}
           max={to || undefined}
+          disabled={disabled}
           aria-label={`${label}开始`}
-          className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0.5 text-[12px] tabular-nums text-ink focus:outline-none"
+          className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0.5 text-[12px] tabular-nums text-ink focus:outline-none disabled:cursor-not-allowed"
         />
         <span className="shrink-0 text-[11px] text-ink-faint">至</span>
         <input
@@ -49,10 +63,11 @@ export function DeadlineRangeField({
           value={to}
           onChange={(event) => setTo(event.target.value)}
           min={from || undefined}
+          disabled={disabled}
           aria-label={`${label}结束`}
-          className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0.5 text-[12px] tabular-nums text-ink focus:outline-none"
+          className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0.5 text-[12px] tabular-nums text-ink focus:outline-none disabled:cursor-not-allowed"
         />
-        {from || to ? (
+        {!disabled && (from || to) ? (
           <button
             type="button"
             onClick={() => {
@@ -67,7 +82,9 @@ export function DeadlineRangeField({
           </button>
         ) : null}
       </div>
-      {cleared ? <input type="hidden" name="deadlineRange" value="all" /> : null}
+      {!disabled && cleared ? (
+        <input type="hidden" name="deadlineRange" value="all" />
+      ) : null}
     </div>
   );
 }

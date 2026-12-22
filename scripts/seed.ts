@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 
 import { prisma } from "../lib/db";
+import { ensureDefaultCategory } from "../lib/category-dict";
 import { resolveStoragePath, storageUrl } from "../lib/storage";
 import { addDays, addHours } from "../lib/convert";
 import { parseJson, parseJsonArray } from "../lib/json";
@@ -171,7 +172,7 @@ const CORE_NOTICES: SeedNotice[] = [
     purchaser: "某机械制造企业生产保障部",
     agency: "某省招标中心",
     regionCode: "440600",
-    categoryCode: "0201",
+    categoryCode: "0101",
     budgetAmount: 460000,
     deadlineDays: 14,
     caRequired: false,
@@ -239,7 +240,7 @@ const CORE_NOTICES: SeedNotice[] = [
     purchaser: "某区教育局",
     agency: "某市公共资源交易中心",
     regionCode: "440300",
-    categoryCode: "0401",
+    categoryCode: "0101",
     budgetAmount: 860000,
     deadlineDays: 21,
     caRequired: true,
@@ -285,15 +286,15 @@ const CORE_NOTICES: SeedNotice[] = [
 
 const BG_PRODUCTS: Array<{ name: string; categoryCode: string; spec: string }> = [
   { name: "劳保用品", categoryCode: "0101", spec: "防护手套、安全帽等，详见清单" },
-  { name: "五金配件", categoryCode: "0201", spec: "螺栓、螺母、垫片，按国标供货" },
-  { name: "低压电气元件", categoryCode: "0301", spec: "断路器、接触器，主流品牌" },
-  { name: "办公桌椅", categoryCode: "0401", spec: "钢木结构，含安装" },
-  { name: "包装纸箱", categoryCode: "0501", spec: "三层瓦楞，按尺寸定制" },
+  { name: "五金配件", categoryCode: "0101", spec: "螺栓、螺母、垫片，按国标供货" },
+  { name: "低压电气元件", categoryCode: "0101", spec: "断路器、接触器，主流品牌" },
+  { name: "办公桌椅", categoryCode: "0101", spec: "钢木结构，含安装" },
+  { name: "包装纸箱", categoryCode: "0101", spec: "三层瓦楞，按尺寸定制" },
   { name: "安全帽与防护鞋", categoryCode: "0101", spec: "ABS 安全帽、防砸防护鞋" },
-  { name: "不锈钢管件", categoryCode: "0201", spec: "304 材质，DN15-DN100" },
-  { name: "配电箱", categoryCode: "0301", spec: "明装/暗装，含元器件" },
-  { name: "打印耗材", categoryCode: "0401", spec: "硒鼓、墨盒，原装或兼容" },
-  { name: "缠绕膜", categoryCode: "0501", spec: "PE 拉伸膜，50cm 宽" },
+  { name: "不锈钢管件", categoryCode: "0101", spec: "304 材质，DN15-DN100" },
+  { name: "配电箱", categoryCode: "0101", spec: "明装/暗装，含元器件" },
+  { name: "打印耗材", categoryCode: "0101", spec: "硒鼓、墨盒，原装或兼容" },
+  { name: "缠绕膜", categoryCode: "0101", spec: "PE 拉伸膜，50cm 宽" },
 ];
 
 const BG_PURCHASERS = [
@@ -412,11 +413,13 @@ interface SeedSupplier {
   remark: string | null;
 }
 
-const LABOR: SupplierCategory = { code: "0101", name: "劳保用品" };
-const HARDWARE: SupplierCategory = { code: "0201", name: "五金配件" };
-const ELECTRIC: SupplierCategory = { code: "0301", name: "低压电气" };
-const OFFICE: SupplierCategory = { code: "0401", name: "办公用品" };
-const PACKAGING: SupplierCategory = { code: "0501", name: "包装材料" };
+/** 默认品类字典只保留「钢板」一个品类，演示数据统一使用该品类。 */
+const STEEL: SupplierCategory = { code: "0101", name: "钢板" };
+const LABOR: SupplierCategory = STEEL;
+const HARDWARE: SupplierCategory = STEEL;
+const ELECTRIC: SupplierCategory = STEEL;
+const OFFICE: SupplierCategory = STEEL;
+const PACKAGING: SupplierCategory = STEEL;
 
 const SUPPLIERS: SeedSupplier[] = [
   {
@@ -1054,7 +1057,11 @@ async function seedSuppliers(): Promise<Map<string, number>> {
       contactName: supplier.contactName,
       contactPhone: supplier.contactPhone,
       wechat: `微信：wx-${supplier.supplierCode.toLowerCase()}；联系人 ${supplier.contactName}；手机 ${supplier.contactPhone}`,
-      categories: JSON.stringify(supplier.categories),
+      categories: JSON.stringify(
+        Array.from(
+          new Map(supplier.categories.map((item) => [item.code, item])).values(),
+        ),
+      ),
       regions: JSON.stringify(supplier.regions),
       capacity: supplier.capacity,
       moq: supplier.moq,
@@ -1382,6 +1389,7 @@ export async function seed(): Promise<SeedStats> {
 
   await seedUsers();
   await seedSkills();
+  await ensureDefaultCategory();
 
   const core = [...CORE_NOTICES];
   const background = buildBackgroundNotices();

@@ -6,6 +6,7 @@ import { prisma } from "../db";
 import { decimalToNumber, parseShanghaiDayRange, pickId, shanghaiYmd } from "../convert";
 import { stringifyJson } from "../json";
 import { CRAWLER_SOURCE_OPTIONS } from "../dictionaries";
+import { loadCategoryNameMap } from "../category-dict";
 import {
   CLASSIFICATION_LABELS,
   PARSE_FIELD_LABELS,
@@ -36,6 +37,44 @@ import { generateInquiryChecklist } from "./inquiry";
 
 const PROVINCE_SUFFIX = "0000";
 
+interface VoidInfo {
+  voidedAt: string | null;
+  voidReason: string | null;
+}
+
+/** 从操作日志读取 ABANDONED 标讯的最近作废时间与原因。 */
+async function loadVoidInfo(ids: number[]): Promise<Map<number, VoidInfo>> {
+  const result = new Map<number, VoidInfo>();
+  if (ids.length === 0) return result;
+  const logs = await prisma.operationLog.findMany({
+    where: {
+      bizType: "OPPORTUNITY",
+      bizId: { in: ids },
+      action: "opportunity.stage_change",
+      afterJson: { contains: '"stage":"ABANDONED"' },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { bizId: true, createdAt: true, afterJson: true },
+  });
+  for (const log of logs) {
+    if (log.bizId === null || result.has(log.bizId)) continue;
+    let voidReason: string | null = null;
+    try {
+      const parsed = JSON.parse(log.afterJson ?? "null") as { reason?: unknown };
+      if (typeof parsed?.reason === "string" && parsed.reason.trim()) {
+        voidReason = parsed.reason.trim();
+      }
+    } catch {
+      // 忽略脏日志
+    }
+    result.set(log.bizId, {
+      voidedAt: log.createdAt.toISOString(),
+      voidReason,
+    });
+  }
+  return result;
+}
+
 /**
  * 标讯列表（标讯 = opportunity 表里尚未立项的记录，同一张表）。
  * filters: { keyword?, region?, stage?, page?, pageSize? }
@@ -53,24 +92,31 @@ export async function listNotices(
     const where: Prisma.OpportunityWhereInput = {};
     const and: Prisma.OpportunityWhereInput[] = [];
     const now = new Date();
-
-    const deadline = filters.deadline ?? "ACTIVE";
-    if (!["ACTIVE", "EXPIRED", "ALL"].includes(deadline)) {
-      return { ok: false, code: "INVALID_INPUT", error: "截止状态取值不合法" };
-    }
-    if (deadline === "ACTIVE") {
-      and.push({ OR: [{ bidDeadline: null }, { bidDeadline: { gt: now } }] });
+    const scope = filters.scope ?? "ACTIVE";
+    if (!["ACTIVE", "VOIDED", "ALL"].includes(scope)) {
+      return { ok: false, code: "INVALID_INPUT", error: "标讯状态取值不合法" };
     }
 
-    const dayRange = parseShanghaiDayRange(filters.deadlineFrom, filters.deadlineTo);
-    if (!dayRange.ok) {
-      return { ok: false, code: "INVALID_INPUT", error: dayRange.error };
-    }
+    // 正常标讯沿用截止筛选；已作废 / 全部标讯不受截止状态和日期窗口限制
+    if (scope === "ACTIVE") {
+      const deadline = filters.deadline ?? "ACTIVE";
+      if (!["ACTIVE", "EXPIRED", "ALL"].includes(deadline)) {
+        return { ok: false, code: "INVALID_INPUT", error: "截止状态取值不合法" };
+      }
+      if (deadline === "ACTIVE") {
+        and.push({ OR: [{ bidDeadline: null }, { bidDeadline: { gt: now } }] });
+      }
 
-    const deadlineFilter: Prisma.DateTimeFilter = { ...dayRange.filter };
-    if (deadline === "EXPIRED") deadlineFilter.lte = now;
-    if (Object.keys(deadlineFilter).length > 0) {
-      where.bidDeadline = deadlineFilter;
+      const dayRange = parseShanghaiDayRange(filters.deadlineFrom, filters.deadlineTo);
+      if (!dayRange.ok) {
+        return { ok: false, code: "INVALID_INPUT", error: dayRange.error };
+      }
+
+      const deadlineFilter: Prisma.DateTimeFilter = { ...dayRange.filter };
+      if (deadline === "EXPIRED") deadlineFilter.lte = now;
+      if (Object.keys(deadlineFilter).length > 0) {
+        where.bidDeadline = deadlineFilter;
+      }
     }
 
     const keyword = filters.keyword?.trim();
@@ -101,7 +147,7 @@ export async function listNotices(
       where.stage = filters.stage;
     }
 
-    if (filters.unassignedOnly) {
+    if (filters.unassignedOnly && scope === "ACTIVE") {
       // 与主看板「可报名未跟进」口径保持一致
       and.push({
         source: { in: [...CRAWLER_SOURCE_OPTIONS.map((item) => item.code), "manual"] },
@@ -148,10 +194,12 @@ export async function listNotices(
       }
     }
 
-    // 立项前作废会把阶段改为 ABANDONED，这些记录改到 AI成交反馈查看。
-    and.push({
-      stage: { notIn: ["ABANDONED", "FAILED"] },
-    });
+    // 标讯状态范围：正常标讯排除作废/流标；已作废只查 ABANDONED；全部不过滤阶段。
+    if (scope === "VOIDED") {
+      and.push({ stage: "ABANDONED" });
+    } else if (scope === "ACTIVE") {
+      and.push({ stage: { notIn: ["ABANDONED", "FAILED"] } });
+    }
 
     // AI 标讯只展示尚未立项的标讯；已立项记录继续在 AI执行 / AI成交反馈查看。
     // 注意：MySQL 中 NULL NOT LIKE 结果仍为 NULL，不能直接用 NOT (projectCode LIKE ...)，
@@ -181,9 +229,26 @@ export async function listNotices(
       }),
     ]);
 
+    const categoryNameMap = await loadCategoryNameMap();
+    const items = rows.map((row) => mapNoticeListItem(row, categoryNameMap));
+    const abandonedIds = rows
+      .filter((row) => row.stage === "ABANDONED")
+      .map((row) => row.id);
+    if (abandonedIds.length > 0) {
+      const voidInfo = await loadVoidInfo(abandonedIds);
+      for (const item of items) {
+        if (item.stage !== "ABANDONED") continue;
+        const info = voidInfo.get(Number(item.id));
+        if (info) {
+          item.voidedAt = info.voidedAt;
+          item.voidReason = info.voidReason;
+        }
+      }
+    }
+
     return {
       ok: true,
-      data: { items: rows.map(mapNoticeListItem), total },
+      data: { items, total },
     };
   } catch (error) {
     console.error("[listNotices] 查询标讯失败", error);
@@ -209,10 +274,18 @@ export async function getNotice(
       return { ok: false, code: "NOT_FOUND", error: "标讯不存在或已被删除" };
     }
 
-    return {
-      ok: true,
-      data: mapNoticeDetail(row, { quoteCount: row._count.quotes }),
-    };
+    const categoryNameMap = await loadCategoryNameMap();
+    const detail = mapNoticeDetail(
+      row,
+      { quoteCount: row._count.quotes },
+      categoryNameMap,
+    );
+    if (row.stage === "ABANDONED") {
+      const info = (await loadVoidInfo([row.id])).get(row.id);
+      detail.voidedAt = info?.voidedAt ?? null;
+      detail.voidReason = info?.voidReason ?? null;
+    }
+    return { ok: true, data: detail };
   } catch (error) {
     console.error("[getNotice] 查询标讯详情失败", error);
     return { ok: false, error: "标讯详情加载失败，请稍后重试" };

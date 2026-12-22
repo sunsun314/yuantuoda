@@ -18,6 +18,7 @@ const BIZ_TYPES = [
   { value: "OPPORTUNITY", label: "商机 / 标讯" },
   { value: "QUOTE", label: "报价" },
   { value: "SUPPLIER", label: "供应商" },
+  { value: "CATEGORY", label: "品类" },
   { value: "SKILL", label: "技能" },
   { value: "SYSTEM", label: "系统" },
 ];
@@ -26,6 +27,7 @@ const BIZ_LABELS: Record<string, string> = {
   OPPORTUNITY: "商机",
   QUOTE: "报价",
   SUPPLIER: "供应商",
+  CATEGORY: "品类",
   USER: "用户",
   SKILL: "技能",
   SYSTEM: "系统",

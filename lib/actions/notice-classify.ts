@@ -9,7 +9,7 @@
  */
 import { prisma } from "../db";
 import { pickId, decimalToNumber } from "../convert";
-import { categoryName } from "../dictionaries";
+import { resolveCategoryName } from "../category-dict";
 import { stringifyJson } from "../json";
 import { readFiles, readParsed } from "../mappers";
 import { loadNoticeDocumentText } from "../notice-document-text";
@@ -117,7 +117,7 @@ export async function classifyNotice(input: {
       const ctx: NoticeClassifyContext = {
         title: row.title,
         purchaser: row.purchaser,
-        category: categoryName(row.categoryCode),
+        category: await resolveCategoryName(row.categoryCode),
         budgetAmount: decimalToNumber(row.budgetAmount),
         fields: fields as Record<string, unknown>,
         missing: parsed?.missing ?? [],

@@ -8,7 +8,7 @@ import {
 } from "./convert";
 import { effectiveTenderCode } from "./tender-title";
 import { parseJson, parseJsonArray } from "./json";
-import { categoryName, noticeSourceName, regionName } from "./dictionaries";
+import { noticeSourceName, regionName } from "./dictionaries";
 import { stageLabel } from "./flow";
 import type {
   Classification,
@@ -212,7 +212,10 @@ export function withDeadlineFallback(
   };
 }
 
-export function mapNoticeListItem(row: Opportunity): NoticeListItem {
+export function mapNoticeListItem(
+  row: Opportunity,
+  categoryNameMap?: Map<string, string> | null,
+): NoticeListItem {
   const parsed = readParsed(row.parsedJson);
   const noticeStatus = readNoticeStatus(row.parsedJson);
   const files = readFiles(row.files);
@@ -232,7 +235,9 @@ export function mapNoticeListItem(row: Opportunity): NoticeListItem {
     regionCode: row.regionCode,
     regionName: regionName(row.regionCode),
     categoryCode: row.categoryCode,
-    categoryName: categoryName(row.categoryCode),
+    categoryName: row.categoryCode
+      ? categoryNameMap?.get(row.categoryCode) ?? null
+      : null,
     budgetAmount: decimalToNumber(row.budgetAmount),
     bidDeadline: row.bidDeadline ? row.bidDeadline.toISOString() : null,
     daysLeft: daysLeft(row.bidDeadline),
@@ -256,8 +261,9 @@ export interface NoticeDetailOptions {
 export function mapNoticeDetail(
   row: Opportunity & { owner?: User | null },
   options: NoticeDetailOptions = {},
+  categoryNameMap?: Map<string, string> | null,
 ): NoticeDetail {
-  const base = mapNoticeListItem(row);
+  const base = mapNoticeListItem(row, categoryNameMap);
   const parsed = withDeadlineFallback(readParsed(row.parsedJson), row.bidDeadline);
   const caseNo =
     parsed?.notice?.caseNo ??

@@ -4,7 +4,8 @@ import { prisma } from "../db";
 import { effectiveTenderCode } from "../tender-title";
 import { daysLeft, decimalToNumber, idToString, pickId } from "../convert";
 import { isEffectiveQuote, isTerminal, stageLabel } from "../flow";
-import { categoryName, regionName } from "../dictionaries";
+import { regionName } from "../dictionaries";
+import { resolveCategoryName } from "../category-dict";
 import {
   costFromSelections,
   readGroupSelections,
@@ -130,6 +131,7 @@ export async function getOpportunity(
         ? row.projectCode
         : null);
 
+    const categoryLabel = await resolveCategoryName(row.categoryCode);
     const detail: OpportunityDetail = {
       id: row.id.toString(),
       title: row.title,
@@ -144,7 +146,7 @@ export async function getOpportunity(
       regionCode: row.regionCode,
       regionName: regionName(row.regionCode),
       categoryCode: row.categoryCode,
-      categoryName: categoryName(row.categoryCode),
+      categoryName: categoryLabel,
       budgetAmount: decimalToNumber(row.budgetAmount),
       bidDeadline: row.bidDeadline ? row.bidDeadline.toISOString() : null,
       daysLeft: daysLeft(row.bidDeadline),

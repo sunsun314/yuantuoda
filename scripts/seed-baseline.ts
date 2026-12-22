@@ -14,6 +14,7 @@
 import { createHash } from "node:crypto";
 
 import { prisma } from "../lib/db";
+import { ensureDefaultCategory } from "../lib/category-dict";
 import { ensureAllSkillDefaults } from "../lib/skill-defaults";
 
 const PASSWORD = process.env.BASELINE_PASSWORD || "demo123";
@@ -52,9 +53,10 @@ async function main(): Promise<void> {
   }
 
   await ensureAllSkillDefaults();
+  await ensureDefaultCategory();
 
   console.log(
-    `[seed-baseline] 已创建 ${USERS.length} 个登录账号（密码：${PASSWORD}）和内置 Skill 默认版本`,
+    `[seed-baseline] 已创建 ${USERS.length} 个登录账号（密码：${PASSWORD}）、内置 Skill 默认版本和默认品类（钢板）`,
   );
   console.log(
     `[seed-baseline] 账号：${USERS.map((user) => user.username).join(" / ")}`,

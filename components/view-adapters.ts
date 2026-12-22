@@ -67,6 +67,9 @@ const ACTION_LABELS: Record<string, string> = {
   "document.generate": "生成报价文件",
   "bid.review": "成交复盘",
   "supplier.create": "新增供应商",
+  "category.create": "新增品类",
+  "category.rename": "修改品类",
+  "category.delete": "删除品类",
 };
 
 function text(value: unknown, fallback = ""): string {
@@ -177,6 +180,8 @@ export function toNoticeListItem(item: ApiNoticeListItem): ViewNoticeListItem {
     confidence: item.confidence ?? null,
     aiScreening: item.aiScreening,
     hasFiles: item.hasFiles,
+    voidedAt: item.voidedAt ?? null,
+    voidReason: item.voidReason ?? null,
     createdAt: item.createdAt ?? item.updatedAt,
   };
 }

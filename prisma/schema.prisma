@@ -210,6 +210,22 @@ model Supplier {
 }
 
 // ============================================================
+// 3.1 品类字典（供应商与标讯共用，页面内维护）
+// ============================================================
+
+model CategoryDict {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique
+  name      String   @unique
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([sortOrder])
+  @@map("category_dict")
+}
+
+// ============================================================
 // 4. 供应商报价
 // ============================================================
 
