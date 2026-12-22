@@ -137,6 +137,8 @@ export interface ParsedNoticeMeta {
   fileSupplementedAt?: string | null;
   /** 后续补充的文件名列表 */
   fileSupplementNames?: string[];
+  /** 过期未完成标讯自动清理附件的时间 */
+  filesCleanedAt?: string | null;
 }
 
 export interface ParsedNotice {
@@ -246,6 +248,8 @@ export interface NoticeDetail extends NoticeListItem {
   fileSupplementedAt: string | null;
   /** 已补充附件文件名 */
   fileSupplementNames: string[];
+  /** 过期未完成标讯附件清理时间 */
+  filesCleanedAt: string | null;
   parsed: ParsedNotice | null;
   aiMissing: string[];
   requirements: RequirementLine[];

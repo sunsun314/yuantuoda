@@ -24,6 +24,7 @@ import { PageHeader } from "@/components/page-header";
 import { SummaryGrid } from "@/components/summary-grid";
 import { toNoticeDetail } from "@/components/view-adapters";
 import { getNotice } from "@/lib/actions/notice";
+import { filterExistingFiles } from "@/lib/storage";
 import {
   ensureOpportunityMaterialTable,
   getOpportunityMaterialExtraction,
@@ -87,8 +88,12 @@ export default async function NoticeDetailPage({
   }
 
   const parsed = notice.parsedJson;
+  const existingFiles = await filterExistingFiles(notice.files);
+  const filesCleaned =
+    Boolean(notice.filesCleanedAt) ||
+    (notice.files.length > 0 && existingFiles.length === 0);
   const tenderFile =
-    notice.files.find((file) => file.type === "TENDER") ?? notice.files[0];
+    existingFiles.find((file) => file.type === "TENDER") ?? existingFiles[0];
   const previewSrc = tenderFile
     ? tenderFile.path.startsWith("/files/")
       ? `/preview/${tenderFile.path.slice("/files/".length)}`
@@ -199,7 +204,9 @@ export default async function NoticeDetailPage({
                   {tenderFile.name} · {fileSizeLabel(tenderFile.size)}
                 </span>
               ) : (
-                <span className="text-[12px] text-ink-faint">未附带</span>
+                <span className="text-[12px] text-ink-faint">
+                  {filesCleaned ? "已清理" : "未附带"}
+                </span>
               )}
             </div>
             {tenderFile ? (
@@ -233,8 +240,12 @@ export default async function NoticeDetailPage({
           ) : (
             <div className="h-[720px]">
               <EmptyState
-                title="暂无招标文件预览"
-                description="该条未附带 PDF / Word / Excel 文件；解析结果仍可查看。"
+                title={filesCleaned ? "原始文件已清理" : "暂无招标文件预览"}
+                description={
+                  filesCleaned
+                    ? "该标讯已过截止时间且未完成投标，系统已自动清理原始招标文件以释放磁盘空间；解析结果和正文数据仍可查看。"
+                    : "该条未附带 PDF / Word / Excel 文件；解析结果仍可查看。"
+                }
                 action={
                   <Link href="/notices" className={buttonClass({ variant: "secondary" })}>
                     返回 AI 投标标讯列表

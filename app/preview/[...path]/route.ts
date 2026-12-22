@@ -167,6 +167,16 @@ export async function GET(
       fileHref,
     );
   } catch {
-    return new Response("Not Found", { status: 404 });
+    return new Response(
+      `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8" /><title>文件已清理或不存在</title></head>` +
+        `<body style="margin:0;padding:48px 24px;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;color:#374151;text-align:center;background:#f5f6f8;">` +
+        `<h1 style="font-size:18px;color:#111827;">文件已清理或不存在</h1>` +
+        `<p style="font-size:13px;">该文件可能因标讯已截止且未完成投标而被系统自动清理。</p>` +
+        `</body></html>`,
+      {
+        status: 404,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      },
+    );
   }
 }

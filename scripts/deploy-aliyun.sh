@@ -691,6 +691,9 @@ main() {
   install_nginx
   install_ai_worker
   install_crawler_scheduler
+  if [ -f "$APP_DIR/scripts/setup-cleanup-timer.sh" ]; then
+    APP_NAME="$APP_NAME" APP_DIR="$APP_DIR" APP_USER="$APP_USER" bash "$APP_DIR/scripts/setup-cleanup-timer.sh" || warn "过期附件清理定时任务安装失败"
+  fi
   install_crawler_deps
   print_summary
 }

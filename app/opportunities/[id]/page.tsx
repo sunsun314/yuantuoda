@@ -12,6 +12,7 @@ import {
 } from "@/lib/actions/material-table";
 import { getNotice } from "@/lib/actions/notice";
 import { getOpportunity } from "@/lib/actions/opportunity";
+import { filterExistingFiles } from "@/lib/storage";
 
 function previewHref(filePath: string): string {
   return filePath.startsWith("/files/")
@@ -53,7 +54,11 @@ export default async function OpportunityDetailPage({
           materialTable && table.id === materialTable.id ? materialTable : table,
         );
 
-  const files = notice?.files ?? opportunity.files ?? [];
+  const rawFiles = notice?.files ?? opportunity.files ?? [];
+  const files = await filterExistingFiles(rawFiles);
+  const filesCleaned =
+    Boolean(notice?.filesCleanedAt) ||
+    (rawFiles.length > 0 && files.length === 0);
   const primaryFile = files.find((file) => file.type === "TENDER") ?? files[0];
   const previewSrc = primaryFile ? previewHref(primaryFile.path) : null;
   return (
@@ -188,7 +193,11 @@ export default async function OpportunityDetailPage({
             </div>
           </details>
         ) : (
-          <p className="px-5 py-4 text-[13px] text-ink-faint">该标讯没有原始公告文件。</p>
+          <p className="px-5 py-4 text-[13px] text-ink-faint">
+            {filesCleaned
+              ? "该标讯已过截止时间且未完成投标，原始公告文件已自动清理。"
+              : "该标讯没有原始公告文件。"}
+          </p>
         )}
       </section>
 

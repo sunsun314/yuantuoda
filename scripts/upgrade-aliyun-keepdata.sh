@@ -360,6 +360,9 @@ done
 
 if [ "$healthy" = "yes" ]; then
   install_crawler_scheduler
+  if [ -f "$APP_DIR/scripts/setup-cleanup-timer.sh" ]; then
+    APP_NAME="$APP_NAME" APP_DIR="$APP_DIR" APP_USER="$APP_USER" bash "$APP_DIR/scripts/setup-cleanup-timer.sh" || warn "过期附件清理定时任务安装失败"
+  fi
   # 升级成功：删除切换期间临时保留的旧代码目录，不保留任何备份
   rm -rf "$PREVIOUS"
   log "升级完成，应用已正常响应（旧版本目录已清理，不保留备份）"

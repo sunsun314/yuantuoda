@@ -276,6 +276,7 @@ export function mapNoticeDetail(
     files: readFiles(row.files),
     fileSupplementedAt: parsed?.notice?.fileSupplementedAt ?? null,
     fileSupplementNames: parsed?.notice?.fileSupplementNames ?? [],
+    filesCleanedAt: parsed?.notice?.filesCleanedAt ?? null,
     parsed,
     aiMissing: parseJsonArray<string>(row.aiMissing).filter(
       (item) => typeof item === "string",

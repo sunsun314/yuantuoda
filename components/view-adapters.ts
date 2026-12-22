@@ -195,6 +195,7 @@ export function toNoticeDetail(item: ApiNoticeDetail): ViewNoticeDetail {
     files: toFiles(item.files),
     fileSupplementedAt: item.fileSupplementedAt ?? null,
     fileSupplementNames: item.fileSupplementNames ?? [],
+    filesCleanedAt: item.filesCleanedAt ?? null,
     parsedJson: toParsedJson(item.parsed),
     parsedAt: item.parsedAt ?? "",
     parseModel: item.parseModel ?? "demo-precomputed",

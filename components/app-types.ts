@@ -93,6 +93,7 @@ export interface NoticeDetail extends NoticeListItem {
   files: DemoFile[];
   fileSupplementedAt?: string | null;
   fileSupplementNames?: string[];
+  filesCleanedAt?: string | null;
   parsedJson: ParsedJson;
   parsedAt: string;
   parseModel: string;

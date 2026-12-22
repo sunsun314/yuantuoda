@@ -273,6 +273,22 @@ export async function removeStorageFile(key: string): Promise<void> {
   }
 }
 
+/** 过滤掉物理文件已不存在的文件记录，避免页面预览/下载时 404。 */
+export async function filterExistingFiles<T extends { path: string }>(
+  files: T[],
+): Promise<T[]> {
+  const checked: Array<T | null> = [];
+  for (const file of files) {
+    const key = toStorageKey(file.path);
+    if (!key) {
+      checked.push(file);
+      continue;
+    }
+    checked.push((await storageFileExists(key)) ? file : null);
+  }
+  return checked.filter((file): file is T => file !== null);
+}
+
 /** 读取 /files 路由传入的路径段。 */
 export function keyFromSegments(segments: string[] | undefined): string | null {
   if (!segments || segments.length === 0) return null;
