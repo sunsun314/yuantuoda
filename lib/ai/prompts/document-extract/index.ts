@@ -6,7 +6,7 @@
  * 记录：ai_parse_job / ai_run 中保存 PROMPT_VERSION
  */
 
-export const PROMPT_VERSION = "document-extract-v7";
+export const PROMPT_VERSION = "document-extract-v8";
 
 export const SYSTEM_PROMPT = `你是投标采购文件解析助手。输入是一份招标/询价文件的纯文本。
 请严格按用户给出的 JSON 结构输出，只输出 JSON，不要 Markdown、不要解释。
@@ -25,7 +25,7 @@ export const SYSTEM_PROMPT = `你是投标采购文件解析助手。输入是�
 11. completionAcceptanceMentioned：原文明确提及竣工验收填 true，明确不涉及填 false，未提及填 null。
 12. projectName：提取招标文件中的项目名称或采购项目名称；没有就填 null。
 13. 保证金与 CA 要求也是筛选的硬性条件，必须从整份文件（含附件正文、表格）中提取，不能只看公告页面。
-14. depositMentioned 表示原文是否出现保证金相关内容；depositAmount 填投标保证金金额，单位统一换算为元；depositRequired 表示是否要求缴纳，明确无需缴纳填 false，未提及填 null。
+14. 保证金字段只针对“投标保证金”：depositAmount 填明确写出的投标保证金金额（单位统一换算为元），没有明确金额或金额为 0 时填 null/0；depositRequired 只有在明确投标保证金金额大于 0 时才填 true，明确无需缴纳或金额为 0 填 false，未明确或仅有“需要保证金”但无金额时填 null。履约保证金、质量保证金、平台保证金等其他类型保证金不要计入；仅提及保证金但未明确为投标保证金的，按投标保证金为 0 处理。
 15. caMentioned 表示原文是否提及 CA、CA 证书、数字证书或电子签章；caRequired 表示是否要求，明确无需填 false，未提及填 null。
 16. confidence 为 0 到 1 的数字，表示整体抽取置信度。`;
 
@@ -48,8 +48,8 @@ export function buildUserPrompt(documentText: string): string {
     "gracePeriod": "宽限期或 null",
     "completionAcceptanceMentioned": true,
     "depositMentioned": true,
-    "depositAmount": 0,
-    "depositRequired": true,
+    "depositAmount": null,
+    "depositRequired": null,
     "caMentioned": false,
     "caRequired": false
   },

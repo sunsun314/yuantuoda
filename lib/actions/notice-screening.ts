@@ -100,7 +100,11 @@ export async function screenNotice(input: {
       "";
     const signals = extractScreeningSignals(documentText);
     const fields = mergeScreeningSignals(parsed?.fields ?? {}, signals);
-    const ruleDecision = screeningRuleDecision(row.source, signals);
+    const ruleDecision = screeningRuleDecision(row.source, {
+      ...signals,
+      depositAmount: fields.depositAmount ?? signals.depositAmount,
+      depositRequired: fields.depositRequired ?? signals.depositRequired,
+    });
 
     let status: "PASSED" | "FAILED" | "UNKNOWN";
     let reason: string;
@@ -205,7 +209,10 @@ export async function screenNotice(input: {
       where: { id: noticeId },
       data: {
         parsedJson: stringifyJson(nextParsed),
-        depositRequired: fields.depositRequired ?? row.depositRequired,
+        depositRequired:
+          fields.depositAmount !== null && fields.depositAmount !== undefined
+            ? fields.depositAmount > 0
+            : fields.depositRequired ?? row.depositRequired,
         caRequired: fields.caRequired ?? row.caRequired,
         updatedAt: new Date(),
       },

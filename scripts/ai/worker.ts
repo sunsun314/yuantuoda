@@ -241,7 +241,9 @@ async function processJob(
       data: {
         ...(bidDeadline ? { bidDeadline } : {}),
         depositRequired:
-          mergedFields.depositRequired ?? opportunity.depositRequired,
+          mergedFields.depositAmount !== null && mergedFields.depositAmount !== undefined
+            ? mergedFields.depositAmount > 0
+            : mergedFields.depositRequired ?? opportunity.depositRequired,
         caRequired: mergedFields.caRequired ?? opportunity.caRequired,
         parsedJson: stringifyJson(merged),
         aiMissing: stringifyJson(merged.missing ?? []),

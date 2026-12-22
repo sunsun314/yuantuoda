@@ -180,7 +180,10 @@ export async function classifyNotice(input: {
       data: {
         parsedJson: stringifyJson(nextParsed),
         parseConfidence: confidence,
-        depositRequired: fields.depositRequired ?? row.depositRequired,
+        depositRequired:
+          fields.depositAmount !== null && fields.depositAmount !== undefined
+            ? fields.depositAmount > 0
+            : fields.depositRequired ?? row.depositRequired,
         caRequired: fields.caRequired ?? row.caRequired,
         updatedAt: new Date(),
       },

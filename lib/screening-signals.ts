@@ -58,57 +58,65 @@ function detectDeposit(text: string): {
   required: boolean | null;
   evidence: string | null;
 } {
-  const mentioned = text.includes("保证金");
+  const source = text || "";
+  const mentioned = source.includes("保证金");
   if (!mentioned) {
     return { mentioned: false, amount: null, required: null, evidence: null };
   }
 
+  const firstIndex = source.indexOf("保证金");
+  const evidence = evidenceAround(source, firstIndex, 3);
+  const compactText = compact(source);
+
+  // 只有明确提及「投标保证金」时才可能视为需要缴纳；
+  // 仅泛泛提及保证金但未明确为投标保证金的，按投标保证金 0 处理。
+  const bidMatches = [...compactText.matchAll(/投标保证金/g)];
+  if (bidMatches.length === 0) {
+    return { mentioned: true, amount: 0, required: false, evidence };
+  }
+
+  // 明确无需缴纳 / 不收取 / 免缴 / 保证金为 0。
   const noDeposit =
-    /(?:无需|不需|不需要|不收取|不收|免收|(?<!可)免缴|不要求|不缴纳|不提交|不设|无)\s*(?:缴纳|提交|交纳|递交|提供|收取)?\s*(?:投标|履约|响应|报价|竞价|谈判|询比|采购)?\s*保证金/.test(
-      text,
+    /(?:无需|不需(?:要)?|不收取|不收|免收|免缴|不要求|不缴纳|不提交|不设|无)[^。；]{0,20}?(?:缴纳|提交|交纳|递交|提供|收取)?[^。；]{0,12}?投标保证金/.test(
+      compactText,
     ) ||
-    /保证金[^。；\n]{0,16}?[：:]\s*(?:无|0|零)/.test(text) ||
-    /保证金[^。；\n]{0,16}?(?:为|是)\s*(?:人民币)?\s*(?:0|零)\s*(?:元|万元)?/.test(text);
-
-  const requiredMention =
-    /(?:需要|需|须|应|要求|必须)[^。；\n]{0,12}?(?:缴纳|提交|交纳|递交|提供|收取)[^。；\n]{0,12}?保证金/.test(
-      text,
+    /投标保证金[^。；]{0,35}?(?:(?:无需|不需(?:要)?|不收取|免收|免缴|不要求|不缴纳|不提交|不设)[^。；]{0,10}?(?:缴纳|提交|交纳|递交|提供|收取)?|[:：]?\s*(?:无|零|(?<![0-9])0(?:\.0+)?(?![0-9.]))\s*(?:元|万元)?)/.test(
+      compactText,
     );
-
-  const firstIndex = text.indexOf("保证金");
-  const evidence = evidenceAround(text, firstIndex, 3);
-
   if (noDeposit) {
     return { mentioned: true, amount: 0, required: false, evidence };
   }
 
-  // 把“保证金”附近的金额都找出来，排除标的额、预算、注册资本等干扰项。
   const candidates: Array<{
     value: number;
     index: number;
     preceding: string;
   }> = [];
-  const keywordRe = /保证金/g;
-  let keyword: RegExpExecArray | null;
-  while ((keyword = keywordRe.exec(text))) {
-    const start = keyword.index;
-    const end = Math.min(text.length, start + 240);
-    const windowText = text.slice(start, end);
+  let sawZero = false;
+  for (const keyword of bidMatches) {
+    const start = keyword.index ?? 0;
+    const end = Math.min(compactText.length, start + 240);
+    const windowText = compactText.slice(start, end);
     const amountRe = /(?:人民币)?\s*([0-9][0-9,，]*(?:\.[0-9]+)?)\s*(万元|万|元)/g;
     let amount: RegExpExecArray | null;
     while ((amount = amountRe.exec(windowText))) {
       const absolute = start + amount.index;
-      const preceding = text.slice(Math.max(0, absolute - 55), absolute);
+      const preceding = compactText.slice(Math.max(0, absolute - 55), absolute);
       // 已经跨到下一句，通常不是同一个保证金条款。
-      if (/[。；\n]/.test(text.slice(start, absolute)) && absolute - start > 90) {
+      if (/[。；]/.test(compactText.slice(start, absolute)) && absolute - start > 90) {
         continue;
       }
       if (NON_DEPOSIT_CONTEXT.test(preceding)) continue;
-      candidates.push({
-        value: amountToYuan(amount[1], amount[2]),
-        index: absolute,
-        preceding,
-      });
+      // 排除其他类型保证金的金额干扰。
+      if (/履约保证金|质量保证金|平台保证金|农民工工资保证金|诚信保证金/.test(preceding)) {
+        continue;
+      }
+      const value = amountToYuan(amount[1], amount[2]);
+      if (value === 0) {
+        sawZero = true;
+        continue;
+      }
+      candidates.push({ value, index: absolute, preceding });
     }
   }
 
@@ -118,30 +126,32 @@ function detectDeposit(text: string): {
       candidates.findIndex((item) => item.index === candidate.index) === index,
   );
 
-  let amount: number | null = null;
-  if (unique.length > 0) {
-    // 表格里“需缴纳投标保证金（元）”后面经常连续出现标的额、注册资本、保证金，
-    // 保证金通常是该段最后一个金额。只有一个候选时直接使用。
-    if (unique.length > 1 && /需缴纳\s*投标保证金/.test(text)) {
-      amount = unique[unique.length - 1].value;
-    } else {
-      const labelled = unique.find((candidate) =>
-        /保证金|缴纳|提交|交纳/.test(candidate.preceding),
-      );
-      amount = (labelled ?? unique[0]).value;
-    }
+  if (unique.length === 0) {
+    // 明确金额为 0 视为无需缴纳；只有 depositRequired=true 但无金额时不视为需要保证金。
+    return {
+      mentioned: true,
+      amount: sawZero ? 0 : null,
+      required: sawZero ? false : null,
+      evidence,
+    };
   }
 
-  const required =
-    amount !== null && amount > 0
-      ? true
-      : requiredMention
-        ? true
-        : null;
+  let selected = unique[0];
+  if (unique.length > 1 && /需缴纳\s*投标保证金/.test(compactText)) {
+    selected = unique[unique.length - 1];
+  } else {
+    selected =
+      unique.find((candidate) => /投标保证金|缴纳|提交|交纳/.test(candidate.preceding)) ??
+      unique[0];
+  }
 
-  return { mentioned: true, amount, required, evidence };
+  return {
+    mentioned: true,
+    amount: selected.value,
+    required: selected.value > 0 ? true : null,
+    evidence,
+  };
 }
-
 function detectCa(text: string): {
   mentioned: boolean;
   required: boolean | null;
@@ -209,12 +219,25 @@ export function mergeScreeningSignals(
   fields: ParsedFields,
   signals: ScreeningSignals,
 ): ParsedFields {
+  const depositAmount =
+    signals.depositAmount ?? fields.depositAmount ?? null;
+  // v7：只有明确金额 > 0 才认为需要缴纳；仅 depositRequired=true 但金额为空/0 归一化为 null/false。
+  const explicitNoDeposit =
+    signals.depositRequired === false ||
+    fields.depositRequired === false ||
+    depositAmount === 0;
+  const depositRequired =
+    depositAmount !== null && depositAmount > 0
+      ? true
+      : explicitNoDeposit
+        ? false
+        : null;
   return {
     ...fields,
     depositMentioned:
       signals.depositMentioned || fields.depositMentioned === true,
-    depositAmount: signals.depositAmount ?? fields.depositAmount ?? null,
-    depositRequired: signals.depositRequired ?? fields.depositRequired ?? null,
+    depositAmount,
+    depositRequired,
     caMentioned: signals.caMentioned || fields.caMentioned === true,
     caRequired: signals.caRequired ?? fields.caRequired ?? null,
   };
@@ -235,8 +258,8 @@ export function screeningRuleDecision(
   signals: ScreeningSignals,
 ): ScreeningRuleDecision | null {
   const label = noticeSourceName(source);
-  const depositPositive =
-    (signals.depositAmount ?? 0) > 0 || signals.depositRequired === true;
+  // v7：仅显式投标保证金金额 > 0 才判定为有保证金；depositRequired=true 但无金额不拦截。
+  const depositPositive = (signals.depositAmount ?? 0) > 0;
   const amountText =
     signals.depositAmount && signals.depositAmount > 0
       ? `（${formatAmount(signals.depositAmount)} 元）`
