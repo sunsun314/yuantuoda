@@ -26,6 +26,8 @@ const STAGE: Record<string, { label: string; tone: Tone }> = {
   LOST: { label: "未中标", tone: "red" },
   ABANDONED: { label: "已放弃", tone: "gray" },
   FAILED: { label: "流标", tone: "red" },
+  REVIEWED: { label: "已反馈", tone: "green" },
+  UNREVIEWED: { label: "未反馈", tone: "orange" },
 };
 
 const QUOTE: Record<string, { label: string; tone: Tone }> = {

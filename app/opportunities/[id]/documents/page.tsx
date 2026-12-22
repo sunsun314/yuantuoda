@@ -359,7 +359,7 @@ export default function DocumentsPage() {
                 重试
               </Button>
               <Link href={`/opportunities/${id}`} className={buttonClass({ variant: "ghost" })}>
-                返回商机详情
+                返回立项
               </Link>
             </>
           }
@@ -538,9 +538,9 @@ export default function DocumentsPage() {
         </div>
       </section>
 
-      <div className="grid grid-cols-3 gap-4">
+      <div>
         {/* 文件列表 */}
-        <section className="col-span-2">
+        <section>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <h2 className="text-[14px] font-semibold text-ink">报价文件</h2>
@@ -604,26 +604,6 @@ export default function DocumentsPage() {
           </p>
 
         </section>
-
-        <aside className="space-y-4">
-          <section className="card px-5 py-4">
-            <h2 className="text-[14px] font-semibold text-ink">下一步</h2>
-            <p className="mt-1.5 text-[12px] leading-5 text-ink-muted">
-              投递阶段生成报价文件后，在这里完成投标，阶段进入「完成」。如需修改报价，回到比价表重新选定后，成本卡与报价文件需要重新生成。
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Link
-                href={`/opportunities/${id}/quotes`}
-                className={buttonClass({ variant: "secondary", size: "sm" })}
-              >
-                查看比价
-              </Link>
-              <Link href={`/opportunities/${id}`} className={buttonClass({ variant: "ghost", size: "sm" })}>
-                返回商机详情
-              </Link>
-            </div>
-          </section>
-        </aside>
       </div>
       {hasFiles && (stage === "PRICED" || documentReady) ? (
         <section className="card mt-4 px-5 py-4">

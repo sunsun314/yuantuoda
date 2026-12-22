@@ -110,8 +110,6 @@ export default async function NoticeDetailPage({
             <span>{notice.purchaser}</span>
             <span className="text-ink-faint">·</span>
             <span>{notice.region}</span>
-            <span className="text-ink-faint">·</span>
-            <span>发布 {formatDate(notice.publishAt)}</span>
           </span>
         }
         actions={
@@ -180,6 +178,12 @@ export default async function NoticeDetailPage({
         items={[
           { label: "招标编号", value: notice.tenderCode || "—" },
           { label: "采购人", value: notice.purchaser },
+          {
+            label: "发布时间",
+            value: (
+              <span className="tabular-nums">{formatDateTime(notice.publishAt)}</span>
+            ),
+          },
           {
             label: "投标截止",
             value: (

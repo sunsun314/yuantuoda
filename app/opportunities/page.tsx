@@ -4,7 +4,7 @@ import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { DeadlineRangeField } from "@/components/deadline-range-field";
 import { EmptyState } from "@/components/empty-state";
 import { FilterBar, FilterField } from "@/components/filter-bar";
-import { formatDateHour } from "@/components/format";
+import { formatDateHour, formatDateTime } from "@/components/format";
 import { Money } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
@@ -40,6 +40,8 @@ export default async function ActiveBidsPage({
   const deadlineRange = firstParam(params.deadlineRange);
   const deadlineFromParam = firstParam(params.deadlineFrom);
   const deadlineToParam = firstParam(params.deadlineTo);
+  const publishFrom = firstParam(params.publishFrom);
+  const publishTo = firstParam(params.publishTo);
   const defaultRange = defaultDeadlineDayRange();
   const hasExplicitDeadlineDates = Boolean(deadlineFromParam || deadlineToParam);
   const useDefaultDeadlineRange =
@@ -64,6 +66,8 @@ export default async function ActiveBidsPage({
       ownerId: owner || undefined,
       deadlineFrom: deadlineFrom || undefined,
       deadlineTo: deadlineTo || undefined,
+      publishFrom: publishFrom || undefined,
+      publishTo: publishTo || undefined,
       page,
       pageSize: PAGE_SIZE,
     }),
@@ -96,7 +100,8 @@ export default async function ActiveBidsPage({
     stage !== "ALL" ||
     Boolean(owner) ||
     useDefaultDeadlineRange ||
-    Boolean(deadlineFromParam || deadlineToParam);
+    Boolean(deadlineFromParam || deadlineToParam) ||
+    Boolean(publishFrom || publishTo);
 
   const hrefForPage = (nextPage: number) => {
     const query = new URLSearchParams();
@@ -109,6 +114,8 @@ export default async function ActiveBidsPage({
       if (deadlineFromParam) query.set("deadlineFrom", deadlineFromParam);
       if (deadlineToParam) query.set("deadlineTo", deadlineToParam);
     }
+    if (publishFrom) query.set("publishFrom", publishFrom);
+    if (publishTo) query.set("publishTo", publishTo);
     if (nextPage > 1) query.set("page", String(nextPage));
     const value = query.toString();
     return value ? `/opportunities?${value}` : "/opportunities";
@@ -143,6 +150,16 @@ export default async function ActiveBidsPage({
         >
           {item.title}
         </Link>
+      ),
+    },
+    {
+      key: "publishAt",
+      header: "发布时间",
+      width: "min-w-[130px]",
+      render: (item) => (
+        <span className="text-[13px] tabular-nums text-ink-muted">
+          {formatDateTime(item.publishAt)}
+        </span>
       ),
     },
     {
@@ -298,6 +315,16 @@ export default async function ActiveBidsPage({
             key={`deadline-${deadlineFrom}-${deadlineTo}`}
             initialFrom={deadlineFrom}
             initialTo={deadlineTo}
+          />
+          <DeadlineRangeField
+            key={`publish-${publishFrom}-${publishTo}`}
+            label="发布时间"
+            initialFrom={publishFrom}
+            initialTo={publishTo}
+            fromName="publishFrom"
+            toName="publishTo"
+            rangeName=""
+            className="w-[280px]"
           />
         </FilterBar>
       </form>

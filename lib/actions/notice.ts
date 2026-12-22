@@ -201,6 +201,17 @@ export async function listNotices(
       and.push({ stage: { notIn: ["ABANDONED", "FAILED"] } });
     }
 
+    // 标讯列表不再展示「已超过投标截止时间且尚未立项」的标讯。
+    // 未填写截止时间、尚未到期，或已立项的数据不受此条件影响。
+    and.push({
+      OR: [
+        { bidDeadline: null },
+        { bidDeadline: { gt: now } },
+        { projectCode: { startsWith: "BID-" } },
+        { parsedJson: { contains: '"status":"PROJECT_CREATED"' } },
+      ],
+    });
+
     // AI 标讯只展示尚未立项的标讯；已立项记录继续在 AI执行 / AI成交反馈查看。
     // 注意：MySQL 中 NULL NOT LIKE 结果仍为 NULL，不能直接用 NOT (projectCode LIKE ...)，
     // 否则 projectCode 为空的标讯会被误排除。这里显式保留 NULL。

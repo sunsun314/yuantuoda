@@ -127,6 +127,18 @@ export async function listActiveBids(
       where.bidDeadline = dayRange.filter;
     }
 
+    const publishRange = parseShanghaiDayRange(filters.publishFrom, filters.publishTo);
+    if (!publishRange.ok) {
+      return {
+        ok: false,
+        code: "INVALID_INPUT",
+        error: publishRange.error.replace(/^截止/g, "发布"),
+      };
+    }
+    if (Object.keys(publishRange.filter).length > 0) {
+      where.publishAt = publishRange.filter;
+    }
+
     where.AND = and;
 
     const [total, rows] = await prisma.$transaction([
@@ -163,6 +175,7 @@ export async function listActiveBids(
         regionName: regionName(row.regionCode),
         stage: row.stage as Stage,
         stageLabel: stageLabel(row.stage),
+        publishAt: row.publishAt ? row.publishAt.toISOString() : null,
         bidDeadline: row.bidDeadline ? row.bidDeadline.toISOString() : "",
         daysLeft: left ?? 0,
         ownerName: row.owner?.displayName ?? null,

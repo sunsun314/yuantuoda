@@ -25,6 +25,7 @@ import {
   normalizeCrawlTitle,
 } from "../../lib/crawler-dedup";
 import { stringifyJson } from "../../lib/json";
+import { parsePublishedAtFromText } from "../../lib/crawl-publish-time";
 import { splitTenderTitle } from "../../lib/tender-title";
 import { safeFileName, writeStorageFile } from "../../lib/storage";
 import { isSupportedDocument } from "../ai/document-text";
@@ -727,6 +728,7 @@ async function collectDetail(
   detailPage: Page,
   fallbackTitle: string,
   preferredUrl?: string | null,
+  listRowText?: string | null,
 ): Promise<{
   title: string;
   detailUrl: string;
@@ -734,6 +736,7 @@ async function collectDetail(
   body: string;
   tables: string[][][];
   files: DemoFile[];
+  publishAt: Date | null;
 }> {
   // 详情是在当前页切换视图，body 里还包含隐藏的列表；只取详情容器。
   const detailScope = detailPage
@@ -775,7 +778,10 @@ async function collectDetail(
   const detailUrl = normalizeDetailUrl(preferredUrl) ?? detailPage.url();
   const externalId = externalIdFromUrl(detailUrl, title);
   const files = await downloadAttachments(context, detailPage, externalId);
-  return { title, detailUrl, externalId, body, tables, files };
+  // 铁建云链详情页通常没有「发布时间」，列表卡片有；优先取列表卡片，详情正文兜底。
+  const publishAt =
+    parsePublishedAtFromText(listRowText) ?? parsePublishedAtFromText(body);
+  return { title, detailUrl, externalId, body, tables, files, publishAt };
 }
 
 async function createOpportunity(params: {
@@ -785,6 +791,7 @@ async function createOpportunity(params: {
   body: string;
   tables?: string[][][];
   files: DemoFile[];
+  publishAt?: Date | null;
 }): Promise<number | null> {
   const sourceUrl = normalizeDetailUrl(params.detailUrl);
   const explicitCode = textAfterLabel(params.body, [
@@ -851,7 +858,7 @@ async function createOpportunity(params: {
       purchaser,
       regionCode: null,
       budgetAmount: null,
-      publishAt: null,
+      publishAt: params.publishAt ?? null,
       signupDeadline: null,
       bidDeadline: null,
       openAt: null,
@@ -1007,9 +1014,24 @@ export async function collectRegisteredTenders(
             externalId: true,
             files: true,
             parsedJson: true,
+            publishAt: true,
           },
         });
         if (existing) {
+          const listPublishAt = parsePublishedAtFromText(rowText);
+          if (!existing.publishAt && listPublishAt) {
+            await prisma.opportunity
+              .update({
+                where: { id: existing.id },
+                data: { publishAt: listPublishAt, updatedAt: new Date() },
+              })
+              .catch((error) => {
+                console.warn(
+                  `[crawler:${SOURCE}] 回填发布时间失败：${target.title}`,
+                  error instanceof Error ? error.message : error,
+                );
+              });
+          }
           let duplicateDetail: Awaited<ReturnType<typeof openDetail>> | null = null;
           try {
             duplicateDetail = await openDetail(context, listPage, target.view);
@@ -1056,6 +1078,7 @@ export async function collectRegisteredTenders(
         detail.page,
         target.title,
         noticeUrl,
+        rowText,
       );
 
       // 已报名的标书即使附件下载失败，也要先入库，避免本地库一直缺失。

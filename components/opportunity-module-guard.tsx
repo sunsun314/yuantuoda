@@ -111,7 +111,7 @@ export function OpportunityModuleGuard({
           href={`/opportunities/${id}`}
           className={buttonClass({ variant: "secondary" })}
         >
-          返回商机详情
+          返回立项
         </Link>
       </div>
     </section>

@@ -764,7 +764,7 @@ export default function CostPage() {
                 重试
               </Button>
               <Link href={`/opportunities/${id}`} className={buttonClass({ variant: "ghost" })}>
-                返回商机详情
+                返回立项
               </Link>
             </>
           }

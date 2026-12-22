@@ -33,7 +33,7 @@ export default async function OpportunityLayout({
   if (!opportunity) {
     return (
       <>
-        <PageHeader title="商机详情" subtitle="商机不存在或已被移除" />
+        <PageHeader title="立项" subtitle="商机不存在或已被移除" />
         <div className="card">
           <EmptyState
             title={`未找到商机 ${id}`}

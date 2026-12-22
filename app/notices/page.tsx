@@ -12,6 +12,7 @@ import { EmptyState } from "@/components/empty-state";
 import { FilterBar, FilterField } from "@/components/filter-bar";
 import {
   formatDateHour,
+  formatDateTime,
   formatDateTimeSeconds,
   remainingLabel,
   remainingToneClass,
@@ -49,14 +50,6 @@ const SCREENING_OPTIONS = [
   { value: "FAILED", label: "AI 识别不通过" },
   { value: "UNKNOWN", label: "未识别" },
 ];
-
-const DEADLINE_OPTIONS = [
-  { value: "ACTIVE", label: "进行中" },
-  { value: "EXPIRED", label: "已截止" },
-  { value: "ALL", label: "全部" },
-] as const;
-
-type DeadlineFilter = (typeof DEADLINE_OPTIONS)[number]["value"];
 
 const SCOPE_OPTIONS = [
   { value: "ACTIVE", label: "正常标讯" },
@@ -122,7 +115,8 @@ function NoticesContent() {
   const scope: ScopeFilter =
     rawScope === "VOIDED" || rawScope === "ALL" ? rawScope : "ACTIVE";
   const isActiveScope = scope === "ACTIVE";
-  const deadline = (searchParams.get("deadline") ?? "ACTIVE") as DeadlineFilter;
+  // 已超过截止时间且尚未立项的标讯不再查询；列表固定按未截止口径查询。
+  const deadline = "ACTIVE" as const;
   const deadlineRange = searchParams.get("deadlineRange") ?? "";
   const deadlineFromParam = searchParams.get("deadlineFrom") ?? "";
   const deadlineToParam = searchParams.get("deadlineTo") ?? "";
@@ -230,7 +224,7 @@ function NoticesContent() {
     classification !== "ALL" ||
     screening !== "ALL" ||
     source !== "ALL" ||
-    (isActiveScope && (unassigned || deadline !== "ACTIVE"));
+    (isActiveScope && unassigned);
 
   const scopeLabel =
     scope === "VOIDED"
@@ -248,11 +242,7 @@ function NoticesContent() {
             : useDefaultDeadlineRange
               ? "近 3 天截止标讯"
               : deadlineRange === "all"
-                ? deadline === "ACTIVE"
-                  ? "全部进行中标讯"
-                  : deadline === "EXPIRED"
-                    ? "已截止标讯"
-                    : "全部标讯"
+                ? "全部进行中标讯"
                 : "筛选结果";
 
   if (!data && loading) return <NoticesFallback />;
@@ -285,7 +275,6 @@ function NoticesContent() {
     if (scope !== "ACTIVE") params.set("scope", scope);
     if (isActiveScope) {
       if (unassigned) params.set("unassigned", "1");
-      if (deadline !== "ACTIVE") params.set("deadline", deadline);
       if (deadlineRange === "all" && !hasExplicitDeadlineDates) {
         params.set("deadlineRange", "all");
       } else {
@@ -309,7 +298,6 @@ function NoticesContent() {
     const nextScope: ScopeFilter =
       rawNextScope === "VOIDED" || rawNextScope === "ALL" ? rawNextScope : "ACTIVE";
     const nextIsActiveScope = nextScope === "ACTIVE";
-    const nextDeadline = String(data.get("deadline") ?? "ACTIVE");
     const nextDeadlineFrom = nextIsActiveScope
       ? String(data.get("deadlineFrom") ?? "").trim()
       : "";
@@ -341,9 +329,6 @@ function NoticesContent() {
     if (nextScope !== "ACTIVE") params.set("scope", nextScope);
     if (nextIsActiveScope) {
       if (nextUnassigned) params.set("unassigned", "1");
-      if (nextDeadline && nextDeadline !== "ACTIVE") {
-        params.set("deadline", nextDeadline);
-      }
       if (nextDeadlineFrom) params.set("deadlineFrom", nextDeadlineFrom);
       if (nextDeadlineTo) params.set("deadlineTo", nextDeadlineTo);
       if (!nextDeadlineFrom && !nextDeadlineTo && nextDeadlineRange === "all") {
@@ -393,7 +378,7 @@ function NoticesContent() {
     {
       key: "code",
       header: "编号",
-      width: "w-[12%]",
+      width: "w-[10%]",
       render: (notice) => {
         const code = notice.tenderCode || notice.projectCode || "—";
         return (
@@ -409,7 +394,7 @@ function NoticesContent() {
     {
       key: "createdAt",
       header: "探测时间",
-      width: "w-[13%]",
+      width: "w-[12%]",
       render: (notice) => (
         <span
           className="block truncate text-[12px] tabular-nums text-ink-muted"
@@ -420,9 +405,25 @@ function NoticesContent() {
       ),
     },
     {
+      key: "publishAt",
+      header: "发布时间",
+      width: "w-[11%]",
+      render: (notice) => {
+        const publishText = formatDateTime(notice.publishAt);
+        return (
+          <span
+            className="block truncate text-[12px] tabular-nums text-ink-muted"
+            title={publishText}
+          >
+            {publishText}
+          </span>
+        );
+      },
+    },
+    {
       key: "title",
       header: "标讯名称",
-      width: "w-[25%]",
+      width: "w-[22%]",
       render: (notice) => {
         const isVoided = notice.stage === "ABANDONED";
         const isFailed = notice.stage === "FAILED";
@@ -470,7 +471,7 @@ function NoticesContent() {
     {
       key: "aiScreening",
       header: "AI筛选",
-      width: "w-[9%]",
+      width: "w-[8%]",
       render: (notice) => {
         const value = notice.aiScreening ?? "UNKNOWN";
         return (
@@ -502,7 +503,7 @@ function NoticesContent() {
     {
       key: "aiClassification",
       header: "AI分类",
-      width: "w-[9%]",
+      width: "w-[8%]",
       render: (notice) => {
         const value = notice.classification ?? "UNKNOWN";
         return (
@@ -534,7 +535,7 @@ function NoticesContent() {
     {
       key: "aiCompleteness",
       header: "数据完备",
-      width: "w-[9%]",
+      width: "w-[8%]",
       render: (notice) => (
         <NoticeAiStatusField
           field="completeness"
@@ -546,7 +547,7 @@ function NoticesContent() {
     {
       key: "deadline",
       header: "截止",
-      width: "w-[10%]",
+      width: "w-[9%]",
       render: (notice) => {
         const deadlineText = formatDateHour(notice.bidDeadline);
         return (
@@ -573,7 +574,7 @@ function NoticesContent() {
       key: "actions",
       header: "操作",
       align: "right",
-      width: "w-[13%]",
+      width: "w-[12%]",
       render: (notice) => {
         const isClosed = notice.stage === "ABANDONED" || notice.stage === "FAILED";
         return (
@@ -719,22 +720,6 @@ function NoticesContent() {
             </select>
           </FilterField>
 
-          <FilterField label="截止状态" className="w-[110px]">
-            <select
-              key={`deadline-${deadline}-${isActiveScope ? "on" : "off"}`}
-              name="deadline"
-              defaultValue={deadline}
-              disabled={!isActiveScope}
-              className="select w-full disabled:cursor-not-allowed disabled:bg-surface disabled:text-ink-faint"
-            >
-              {DEADLINE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </FilterField>
-
           <DeadlineRangeField
             key={`deadline-${deadlineFrom}-${deadlineTo}-${isActiveScope ? "on" : "off"}`}
             initialFrom={deadlineFrom}
@@ -746,7 +731,7 @@ function NoticesContent() {
       </form>
 
       <DataTable
-        tableClassName="table-fixed min-w-[1320px]"
+        tableClassName="table-fixed min-w-[1440px]"
         columns={columns}
         rows={items}
         rowKey={(notice) => notice.id}
@@ -754,7 +739,7 @@ function NoticesContent() {
         empty={
           <EmptyState
             title="没有符合条件的标讯"
-            description="默认只展示正常标讯（未截止、未立项、未作废）；切换「标讯状态」可查询已作废或全部标讯。已立项项目请在「AI投标执行」或「AI成交反馈」查看。"
+            description="标讯列表不展示已超过投标截止时间且尚未立项的标讯；默认展示正常标讯，切换「标讯状态」可查询已作废或全部标讯。已立项项目请在「AI投标执行」或「AI成交反馈」查看。"
             action={
               <Button variant="secondary" onClick={resetFilters}>
                 重置筛选

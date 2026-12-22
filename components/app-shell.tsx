@@ -157,7 +157,7 @@ function breadcrumb(pathname: string): string {
     if (pathname.endsWith("/quotes")) return "询价";
     if (pathname.endsWith("/cost")) return "核实";
     if (pathname.endsWith("/documents")) return "投递";
-    return "商机详情";
+    return "立项";
   }
   return "";
 }

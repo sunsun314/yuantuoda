@@ -7,7 +7,6 @@ import { Button, buttonClass } from "@/components/button";
 import { PageHeader } from "@/components/page-header";
 import { useToast } from "@/components/toast";
 import type { Classification } from "@/components/app-types";
-import { RegionSelect } from "@/components/region-select";
 import type { SupplierCategory } from "@/components/supplier-types";
 import { PARSE_FIELD_LABELS, readParsedField } from "@/lib/notice-display";
 import { createManualNotice } from "@/lib/actions/notice";
@@ -24,13 +23,11 @@ interface FormState {
   tenderCode: string;
   purchaser: string;
   agency: string;
-  regionCode: string;
   categoryCode: string;
   budgetAmount: string;
   publishAt: string;
   signupDeadline: string;
   bidDeadline: string;
-  openAt: string;
   sourceUrl: string;
   depositRequired: string;
   caRequired: string;
@@ -45,13 +42,11 @@ const INITIAL_FORM: FormState = {
   tenderCode: "",
   purchaser: "",
   agency: "",
-  regionCode: "",
   categoryCode: "",
   budgetAmount: "",
   publishAt: "",
   signupDeadline: "",
   bidDeadline: "",
-  openAt: "",
   sourceUrl: "",
   depositRequired: "",
   caRequired: "",
@@ -190,13 +185,11 @@ export default function ManualNoticePage() {
         tenderCode: form.tenderCode.trim() || null,
         purchaser: form.purchaser.trim() || null,
         agency: form.agency.trim() || null,
-        regionCode: form.regionCode || null,
         categoryCode: form.categoryCode || null,
         budgetAmount,
         publishAt: toIso(form.publishAt),
         signupDeadline: toIso(form.signupDeadline),
         bidDeadline: toIso(form.bidDeadline),
-        openAt: toIso(form.openAt),
         sourceUrl: form.sourceUrl.trim() || null,
         depositRequired:
           form.depositRequired === "" ? null : form.depositRequired === "true",
@@ -273,12 +266,6 @@ export default function ManualNoticePage() {
                 onChange={(event) => update("agency", event.target.value)}
               />
             </Field>
-            <Field label="项目地区">
-              <RegionSelect
-                value={form.regionCode}
-                onChange={(value) => update("regionCode", value)}
-              />
-            </Field>
             <Field label="品目">
               <select
                 className="select w-full"
@@ -331,14 +318,6 @@ export default function ManualNoticePage() {
                 className="input"
                 value={form.bidDeadline}
                 onChange={(event) => update("bidDeadline", event.target.value)}
-              />
-            </Field>
-            <Field label="开标时间">
-              <input
-                type="datetime-local"
-                className="input"
-                value={form.openAt}
-                onChange={(event) => update("openAt", event.target.value)}
               />
             </Field>
             <Field label="是否需要保证金">

@@ -2,10 +2,9 @@
 
 /**
  * AI成交反馈列表：
- * - 已完成：SUBMITTED / WON / LOST；
- * - 已过期：仍处于入围→文件就绪，但投标截止时间已过；
- * - 已作废：ABANDONED；流标：FAILED；
- * - 正常进行中（入围→文件就绪且未过截止）不会出现在这里。
+ * - 只展示投递已完成的项目：SUBMITTED / WON / LOST；
+ * - 筛选状态表示反馈信息是否已填写：REVIEWED / UNREVIEWED / ALL；
+ * - 已过期、已作废、流标及正常进行中的项目不会出现在这里。
  */
 import type { Prisma } from "@prisma/client";
 
@@ -18,6 +17,7 @@ import { effectiveTenderCode } from "../tender-title";
 import { stageLabel } from "../flow";
 import type {
   ActionResult,
+  BidHistoryFilter,
   BidHistoryItem,
   BidHistoryStatus,
   BidReviewOutcome,
@@ -28,18 +28,6 @@ import type {
 } from "../types";
 
 const COMPLETED_STAGES: Stage[] = ["SUBMITTED", "WON", "LOST"];
-const EXPIRABLE_STAGES: Stage[] = [
-  "SHORTLISTED",
-  "SOURCING",
-  "QUOTED",
-  "SUPPLIER_SELECTED",
-  "VERIFIED",
-  "PRICED",
-  "DOC_READY",
-];
-
-/** 历史里“已过期”的范围：已立项但过截止的项目 + 从未立项、已过截止的标讯。 */
-const EXPIRED_STAGES: Stage[] = [...EXPIRABLE_STAGES, "NEW"];
 
 function reviewerNameOf(
   approvals: Array<{ type: string; decidedByName: string | null }>,
@@ -81,21 +69,9 @@ export async function listHistoryPeople(): Promise<
   }
 }
 
-function historyStatusOf(
-  stage: Stage,
-  bidDeadline: Date | null,
-  now: Date,
-): BidHistoryStatus | null {
-  if (stage === "WON" || stage === "LOST" || stage === "SUBMITTED") return stage;
-  if (stage === "ABANDONED" || stage === "FAILED") return stage;
-  if (
-    (EXPIRABLE_STAGES.includes(stage) || stage === "NEW") &&
-    bidDeadline &&
-    bidDeadline <= now
-  ) {
-    return "EXPIRED";
-  }
-  return null;
+function completedHistoryStatus(stage: Stage): BidHistoryStatus {
+  if (stage === "WON" || stage === "LOST") return stage;
+  return "SUBMITTED";
 }
 
 export async function listBidHistory(
@@ -108,30 +84,21 @@ export async function listBidHistory(
       Math.max(1, Math.trunc(Number(filters.pageSize ?? 20)) || 20),
     );
     const now = new Date();
-    const status = filters.status ?? "ALL";
+    const rawStatus = filters.status ?? "ALL";
+    if (!["ALL", "REVIEWED", "UNREVIEWED"].includes(rawStatus)) {
+      return { ok: false, code: "INVALID_INPUT", error: "反馈状态取值不合法" };
+    }
+    const status = rawStatus as BidHistoryFilter;
 
-    const conditions: Prisma.OpportunityWhereInput[] = [];
+    // 标讯的投递状态统一限定为已完成：仅展示已投标 / 中标 / 未中标项目。
+    const conditions: Prisma.OpportunityWhereInput[] = [
+      { stage: { in: COMPLETED_STAGES } },
+    ];
 
-    if (status === "COMPLETED") {
-      conditions.push({ stage: { in: COMPLETED_STAGES } });
-    } else if (status === "EXPIRED") {
-      conditions.push({
-        stage: { in: EXPIRED_STAGES },
-        bidDeadline: { lte: now },
-      });
-    } else if (status === "ABANDONED" || status === "FAILED") {
-      conditions.push({ stage: status });
-    } else if (status === "SUBMITTED" || status === "WON" || status === "LOST") {
-      conditions.push({ stage: status });
-    } else {
-      conditions.push({
-        OR: [
-          { stage: { in: COMPLETED_STAGES } },
-          { stage: "ABANDONED" },
-          { stage: "FAILED" },
-          { stage: { in: EXPIRED_STAGES }, bidDeadline: { lte: now } },
-        ],
-      });
+    if (status === "REVIEWED") {
+      conditions.push({ review: { isNot: null } });
+    } else if (status === "UNREVIEWED") {
+      conditions.push({ review: { is: null } });
     }
 
     const keyword = filters.keyword?.trim();
@@ -213,8 +180,7 @@ export async function listBidHistory(
     const items: BidHistoryItem[] = rows
       .map((row) => {
         const stage = row.stage as Stage;
-        const historyStatus = historyStatusOf(stage, row.bidDeadline, now);
-        if (!historyStatus) return null;
+        const historyStatus = completedHistoryStatus(stage);
         const selected = row.quotes.find((quote) => quote.isSelected);
         return {
           id: row.id.toString(),

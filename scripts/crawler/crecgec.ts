@@ -39,6 +39,7 @@ import { extractLineItems } from "./extract";
 import { generateItemsPdf } from "./items-pdf";
 import { isSupportedDocument } from "../ai/document-text";
 import { shanghaiDateTimeString } from "../../lib/convert";
+import { parseChineseDateTime, parsePublishedAtFromText } from "../../lib/crawl-publish-time";
 import {
   extractTenderCodeFromText,
   splitTenderTitle,
@@ -62,6 +63,8 @@ interface Candidate {
   title: string;
   href: string;
   externalId: string;
+  /** 列表页显示的发布时间文本，详情页缺失时兜底 */
+  publishDate: string;
   /** notice=招标公告，inquiry=询价采购；优先招标公告（通常有招标文件） */
   kind: "notice" | "inquiry";
 }
@@ -346,6 +349,7 @@ async function findNextCandidate(
             title: row.title,
             href: opened.href,
             externalId: opened.externalId,
+            publishDate: row.publishDate,
             kind: opened.href.includes("noticexj-detail")
               ? "inquiry"
               : "notice",
@@ -531,6 +535,8 @@ async function processCandidate(
   ]);
   const openAt = parseChineseDate(body, ["开标时间"]);
   const signupDeadline = parseChineseDate(body, ["报名截止时间"]);
+  const publishAt =
+    parsePublishedAtFromText(body) ?? parseChineseDateTime(next.publishDate);
 
   const lineItems = await extractLineItems(page);
   const { files: downloadedFiles, note: downloadNote } = await downloadAttachments(
@@ -623,7 +629,7 @@ async function processCandidate(
         purchaser,
         regionCode: null,
         budgetAmount,
-        publishAt: new Date(),
+        publishAt,
         signupDeadline,
         bidDeadline,
         openAt,

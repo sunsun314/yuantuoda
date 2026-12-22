@@ -442,12 +442,6 @@ export default function QuotesPage() {
               <Button variant="secondary" size="sm" onClick={openCreateDialog}>
                 录入报价
               </Button>
-              <Link
-                href={`/opportunities/${id}/match`}
-                className={buttonClass({ variant: "secondary" })}
-              >
-                询价供应商
-              </Link>
             </>
           ) : null}
           {inquiryGroups.length === 0 && canEnterCost && canViewCostModule(user?.role) ? (
@@ -486,7 +480,7 @@ export default function QuotesPage() {
                   重试
                 </Button>
                 <Link href={`/opportunities/${id}`} className={buttonClass({ variant: "ghost" })}>
-                  返回商机详情
+                  返回立项
                 </Link>
               </>
             }

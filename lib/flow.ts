@@ -89,7 +89,7 @@ export const OPPORTUNITY_MODULES: Array<{
   segment: string;
 }> = [
   // 商机详情已合并原「原始信息」内容，保留一个入口用于随时切回查看
-  { module: "overview", label: "商机详情", segment: "" },
+  { module: "overview", label: "立项", segment: "" },
   { module: "match", label: "供应商匹配", segment: "/match" },
   { module: "quotes", label: "询价", segment: "/quotes" },
   { module: "cost", label: "核实", segment: "/cost" },
@@ -146,7 +146,7 @@ export function moduleLockHint(
 ): string {
   const stage = String(state.stage ?? "NEW") as Stage;
   if (stage === "ABANDONED" || stage === "FAILED") {
-    return "项目已结束，仅保留商机详情与操作日志可查看。";
+    return "项目已结束，仅保留立项与操作日志可查看。";
   }
   switch (module) {
     case "match":
@@ -173,7 +173,7 @@ export function currentWorkflowStep(
   const match = { module: "match" as const, label: "供应商匹配", href: `${base}/match` };
   const cost = { module: "cost" as const, label: "核实", href: `${base}/cost` };
   const documents = { module: "documents" as const, label: "投递", href: `${base}/documents` };
-  const overview = { module: "overview" as const, label: "商机详情", href: base };
+  const overview = { module: "overview" as const, label: "立项", href: base };
 
   if (stage === "NEW") return overview;
   if (stage === "SHORTLISTED") return match;
@@ -204,7 +204,7 @@ export function moduleFromPath(
 }
 
 export function moduleLabel(module: OpportunityModule): string {
-  if (module === "overview") return "商机详情";
+  if (module === "overview") return "立项";
   if (module === "original") return "原始信息";
   return OPPORTUNITY_MODULES.find((item) => item.module === module)?.label ?? module;
 }

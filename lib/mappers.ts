@@ -239,6 +239,7 @@ export function mapNoticeListItem(
       ? categoryNameMap?.get(row.categoryCode) ?? null
       : null,
     budgetAmount: decimalToNumber(row.budgetAmount),
+    publishAt: row.publishAt ? row.publishAt.toISOString() : null,
     bidDeadline: row.bidDeadline ? row.bidDeadline.toISOString() : null,
     daysLeft: daysLeft(row.bidDeadline),
     stage: row.stage as Stage,
@@ -274,7 +275,6 @@ export function mapNoticeDetail(
     ...base,
     source: row.source,
     sourceUrl: row.sourceUrl,
-    publishAt: row.publishAt ? row.publishAt.toISOString() : null,
     signupDeadline: row.signupDeadline ? row.signupDeadline.toISOString() : null,
     openAt: row.openAt ? row.openAt.toISOString() : null,
     depositRequired: row.depositRequired,

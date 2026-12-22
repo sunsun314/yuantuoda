@@ -14,12 +14,19 @@ export function DeadlineRangeField({
   label = "截止时间",
   className = "w-[320px]",
   disabled = false,
+  fromName = "deadlineFrom",
+  toName = "deadlineTo",
+  rangeName = "deadlineRange",
 }: {
   initialFrom?: string;
   initialTo?: string;
   label?: string;
   className?: string;
   disabled?: boolean;
+  fromName?: string;
+  toName?: string;
+  /** 清空时提交的“全部”标记字段名；传空字符串表示不提交 */
+  rangeName?: string;
 }) {
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
@@ -48,7 +55,7 @@ export function DeadlineRangeField({
       >
         <input
           type="date"
-          name="deadlineFrom"
+          name={fromName}
           value={from}
           onChange={(event) => setFrom(event.target.value)}
           max={to || undefined}
@@ -59,7 +66,7 @@ export function DeadlineRangeField({
         <span className="shrink-0 text-[11px] text-ink-faint">至</span>
         <input
           type="date"
-          name="deadlineTo"
+          name={toName}
           value={to}
           onChange={(event) => setTo(event.target.value)}
           min={from || undefined}
@@ -74,16 +81,16 @@ export function DeadlineRangeField({
               setFrom("");
               setTo("");
             }}
-            title="清空截止日期"
-            aria-label="清空截止日期"
+            title="清空日期"
+            aria-label="清空日期"
             className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[13px] text-ink-faint hover:bg-surface hover:text-ink"
           >
             ×
           </button>
         ) : null}
       </div>
-      {!disabled && cleared ? (
-        <input type="hidden" name="deadlineRange" value="all" />
+      {!disabled && cleared && rangeName ? (
+        <input type="hidden" name={rangeName} value="all" />
       ) : null}
     </div>
   );

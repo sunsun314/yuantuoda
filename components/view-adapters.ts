@@ -170,7 +170,7 @@ export function toNoticeListItem(item: ApiNoticeListItem): ViewNoticeListItem {
     category: item.categoryName ?? item.categoryCode ?? "—",
     categoryCode: item.categoryCode ?? "",
     budgetAmount: item.budgetAmount == null ? null : Number(item.budgetAmount),
-    publishAt: item.updatedAt,
+    publishAt: item.publishAt ?? "",
     signupDeadline: "",
     bidDeadline: item.bidDeadline ?? "",
     stage: item.stage,
@@ -190,7 +190,7 @@ export function toNoticeDetail(item: ApiNoticeDetail): ViewNoticeDetail {
   return {
     ...toNoticeListItem(item),
     sourceUrl: item.sourceUrl ?? null,
-    publishAt: item.publishAt ?? item.updatedAt,
+    publishAt: item.publishAt ?? "",
     description: text(item.parsed?.classificationReason, "—"),
     procurementMethod: "公开招标",
     openAt: item.openAt ?? "",

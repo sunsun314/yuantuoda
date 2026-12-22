@@ -234,6 +234,8 @@ export interface NoticeListItem {
   categoryCode: string | null;
   categoryName: string | null;
   budgetAmount: number | null;
+  /** 公告/标讯发布时间（采集源实际发布时间，未必等于入库时间） */
+  publishAt: string | null;
   bidDeadline: string | null;
   /** 距截止剩余天数，已截止为负数 */
   daysLeft: number | null;
@@ -254,7 +256,6 @@ export interface NoticeListItem {
 
 export interface NoticeDetail extends NoticeListItem {
   sourceUrl: string | null;
-  publishAt: string | null;
   signupDeadline: string | null;
   openAt: string | null;
   depositRequired: boolean | null;
@@ -724,6 +725,8 @@ export interface ActiveBidListItem {
   regionName: string | null;
   stage: Stage;
   stageLabel: string;
+  /** 公告/标讯发布时间 */
+  publishAt: string | null;
   bidDeadline: string;
   daysLeft: number;
   ownerName: string | null;
@@ -787,7 +790,7 @@ export interface BidHistoryItem {
   updatedAt: string;
 }
 
-export type BidHistoryFilter = "ALL" | "COMPLETED" | BidHistoryStatus;
+export type BidHistoryFilter = "ALL" | "REVIEWED" | "UNREVIEWED";
 
 export interface ListBidHistoryParams {
   keyword?: string | null;
@@ -1105,6 +1108,10 @@ export interface ListActiveBidsParams {
   deadlineFrom?: string | null;
   /** 截止日期结束（YYYY-MM-DD，按 Asia/Shanghai 自然日，含当天） */
   deadlineTo?: string | null;
+  /** 发布日期起始（YYYY-MM-DD，按 Asia/Shanghai 自然日，含当天） */
+  publishFrom?: string | null;
+  /** 发布日期结束（YYYY-MM-DD，按 Asia/Shanghai 自然日，含当天） */
+  publishTo?: string | null;
   page?: number | null;
   pageSize?: number | null;
 }
