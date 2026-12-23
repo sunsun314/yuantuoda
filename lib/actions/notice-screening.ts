@@ -15,6 +15,7 @@ import { stringifyJson } from "../json";
 import { readFiles, readParsed } from "../mappers";
 import { loadNoticeDocumentText } from "../notice-document-text";
 import {
+  correctAiScreeningResult,
   extractScreeningSignals,
   mergeScreeningSignals,
   screeningRuleDecision,
@@ -98,7 +99,7 @@ export async function screenNotice(input: {
       (await loadNoticeDocumentText(readFiles(row.files))) ||
       row.rawText ||
       "";
-    const signals = extractScreeningSignals(documentText);
+    const signals = extractScreeningSignals(documentText, parsed?.fields ?? {});
     const fields = mergeScreeningSignals(parsed?.fields ?? {}, signals);
     const ruleDecision = screeningRuleDecision(row.source, {
       ...signals,
@@ -181,9 +182,21 @@ export async function screenNotice(input: {
             : status === "PASSED"
               ? "符合当前业务规则"
               : "不符合当前业务规则";
+        const corrected = correctAiScreeningResult(
+          row.source,
+          status,
+          reason,
+          signals,
+        );
+        status = corrected.status;
+        reason = corrected.reason;
         confidence = normalizedConfidence(value.confidence);
-        source = "AI";
-        model = `deepseek:${config.model}`;
+        source = corrected.status !== (value.passed ? "PASSED" : "FAILED")
+          ? "RULE"
+          : "AI";
+        model = corrected.status !== (value.passed ? "PASSED" : "FAILED")
+          ? "rule:ai-fact-check"
+          : `deepseek:${config.model}`;
       } catch (error) {
         const message = error instanceof Error ? error.message.slice(0, 200) : "模型调用失败";
         const fallback = ruleFallback(parsed, row.bidDeadline, `AI 筛选失败：${message}`);

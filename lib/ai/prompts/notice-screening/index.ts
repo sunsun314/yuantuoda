@@ -7,7 +7,7 @@
 
 import type { Classification } from "../../../types";
 
-export const PROMPT_VERSION = "notice-screening-v2";
+export const PROMPT_VERSION = "notice-screening-v3";
 
 export const NOTICE_SCREENING_SYSTEM_PROMPT = `你是投标业务标讯筛选助手。请根据项目信息和公司的业务执行规则，判断该标讯是否值得跟进。
 请严格输出 JSON，不要 Markdown、不要解释。
@@ -21,7 +21,9 @@ export const NOTICE_SCREENING_SYSTEM_PROMPT = `你是投标业务标讯筛选助
 4. reason 必须说明具体依据（命中了哪条规则、缺失了什么），不要空泛。
 5. 不得编造规则或项目事实；不确定时保守判为不通过。
 6. 保证金和 CA 判断必须基于附件原文及结构化字段 depositMentioned、depositAmount、depositRequired、caMentioned、caRequired。附件里已经提取到保证金金额时，不得写成“原文未提及保证金”。保证金只指“投标保证金”：仅 depositRequired=true 但 depositAmount 为空或为 0 时，不视为有保证金；履约保证金、质量保证金、平台保证金等其他类型不计入；明确无需缴纳或金额为 0 时视为无保证金。
-7. confidence 为 0 到 1 的数字。
+7. 期限换算必须严格核对：1 个月 = 30 天，1 年 = 360 天，18 个月 = 540 天。例如 180 天 = 6 个月、360 天 = 12 个月，都不足 18 个月，绝不能写成“180 天（≥18 个月）”或据此判不通过。输入中如果提供了 paymentCycleMaxDays、paymentCycleExceedsLimit，必须以系统计算结果为准，不得自行改算。
+8. reason 中涉及期限时必须写出准确换算（如“最长 360 天，约 12 个月，不足 18 个月”）；不得编造原文。只有付款条件中明确出现“竣工验收/完工”等表述时才可据此判不通过，不能把项目验收、质量要求等非付款条款误当成付款条件。
+9. confidence 为 0 到 1 的数字。
 
 输出结构：
 {
@@ -53,6 +55,12 @@ export interface NoticeScreeningContext {
 }
 
 export function buildNoticeScreeningPrompt(ctx: NoticeScreeningContext): string {
+  const derived = {
+    paymentCycleMaxDays: ctx.fields.paymentCycleMaxDays ?? null,
+    paymentCycleExceedsLimit: ctx.fields.paymentCycleExceedsLimit ?? null,
+    paymentCompletionAcceptanceMentioned:
+      ctx.fields.paymentCompletionAcceptanceMentioned ?? null,
+  };
   return `请判断下面的标讯是否值得跟进，并输出 JSON：
 
 项目信息：
@@ -83,6 +91,9 @@ ${JSON.stringify(
     null,
     2,
   )}
+
+系统辅助计算（按规则折算，不可改写）：
+${JSON.stringify(derived, null, 2)}
 
 原文摘录：
 ---

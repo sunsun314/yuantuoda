@@ -102,6 +102,12 @@ export interface ParsedFields {
   gracePeriod?: string | null;
   /** 原文是否提及竣工验收 */
   completionAcceptanceMentioned?: boolean | null;
+  /** 付款周期中折算出的最长天数（1个月按30天、1年按360天） */
+  paymentCycleMaxDays?: number | null;
+  /** 付款周期是否达到18个月（540天） */
+  paymentCycleExceedsLimit?: boolean | null;
+  /** 付款条件中是否提及竣工验收/完工 */
+  paymentCompletionAcceptanceMentioned?: boolean | null;
   /** 特殊情况，仅人工填写 */
   specialNotes?: string | null;
 }

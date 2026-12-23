@@ -209,9 +209,10 @@ async function processJob(
 
   const extracted = parseExtraction(result.json);
   const before = readParsed(opportunity.parsedJson);
+  const baseFields = mergeFields(before?.fields, extracted.fields);
   const mergedFields = mergeScreeningSignals(
-    mergeFields(before?.fields, extracted.fields),
-    extractScreeningSignals(documentText),
+    baseFields,
+    extractScreeningSignals(documentText, baseFields),
   );
   const missingSource =
     extracted.missing && extracted.missing.length > 0

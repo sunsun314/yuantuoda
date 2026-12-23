@@ -13,8 +13,15 @@ export interface ScreeningSignals {
   depositRequired: boolean | null;
   caMentioned: boolean;
   caRequired: boolean | null;
+  /** 付款周期最长折算天数（1 个月=30 天，1 年=360 天） */
+  paymentCycleMaxDays: number | null;
+  /** 付款周期是否 >= 18 个月（540 天） */
+  paymentCycleExceedsLimit: boolean | null;
+  /** 付款条件中是否提及竣工验收/完工 */
+  paymentCompletionAcceptanceMentioned: boolean | null;
   depositEvidence: string | null;
   caEvidence: string | null;
+  paymentEvidence: string | null;
 }
 
 export interface ScreeningRuleDecision {
@@ -188,18 +195,151 @@ function detectCa(text: string): {
   return { mentioned: true, required: required ? true : null, evidence };
 }
 
-export function extractScreeningSignals(text: string): ScreeningSignals {
+const CN_DIGITS: Record<string, number> = {
+  零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9,
+};
+
+function parseChineseNumber(raw: string): number | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (value === "半") return 0.5;
+  if (/^\d+(?:\.\d+)?$/.test(value)) return Number(value);
+  let total = 0;
+  let current = 0;
+  let seen = false;
+  for (const char of value) {
+    if (char === "十") {
+      total += (current || 1) * 10;
+      current = 0;
+      seen = true;
+    } else if (char in CN_DIGITS) {
+      current = CN_DIGITS[char];
+      seen = true;
+    } else {
+      return null;
+    }
+  }
+  return seen ? total + current : null;
+}
+
+function durationToDays(value: number, unit: string): number {
+  if (unit === "年") return value * 360;
+  if (unit === "个月" || unit === "月") return value * 30;
+  if (unit === "周") return value * 7;
+  return value;
+}
+
+/** 从付款周期文本中取最长期限并折算为天。 */
+export function parsePaymentDurationDays(
+  text: string,
+): { maxDays: number | null; matched: string | null } {
+  if (!text) return { maxDays: null, matched: null };
+  const pattern = /(\d+(?:\.\d+)?|[零一二两三四五六七八九十半]+)\s*(个月|年|月|周|天|日)/g;
+  let maxDays: number | null = null;
+  let matched: string | null = null;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text))) {
+    const value = parseChineseNumber(match[1]);
+    if (value === null || !Number.isFinite(value) || value <= 0) continue;
+    // 排除 2026年/12月 这类日期
+    if (
+      match[2] === "年" &&
+      value >= 100 &&
+      value <= 2100
+    ) {
+      continue;
+    }
+    const days = durationToDays(value, match[2]);
+    if (days > (maxDays ?? 0)) {
+      maxDays = Math.round(days * 100) / 100;
+      matched = match[0];
+    }
+  }
+  return { maxDays, matched };
+}
+
+function extractPaymentSignals(
+  text: string,
+  fields: ParsedFields,
+): {
+  maxDays: number | null;
+  exceedsLimit: boolean | null;
+  completionMentioned: boolean | null;
+  evidence: string | null;
+} {
+  const source = text || "";
+  const structuredCycle = (fields.paymentCycle ?? "").trim();
+  const paymentSentences = source
+    .split(/[。；;\n\r]/)
+    .map((line) => compact(line))
+    .filter(
+      (line) =>
+        /付款|支付|账期|结算|回款|发票|质保金|尾款|付清/.test(line) &&
+        /(天|日|个月|月|年|周)/.test(line),
+    )
+    .slice(0, 8);
+  const paymentText = [
+    fields.payment ?? "",
+    fields.paymentCycle ?? "",
+    ...paymentSentences,
+  ]
+    .filter(Boolean)
+    .join("；");
+  const rawDurationSource = structuredCycle || paymentSentences.join("；");
+  // 去掉“质保期2年 / 2年质保期”等质保期限，避免被误当成付款周期
+  const durationSource = rawDurationSource
+    .replace(
+      /(?:质保期|保修期|缺陷责任期)(?:为|是)?\s*(?:\d+(?:\.\d+)?|[零一二两三四五六七八九十半]+)\s*(?:个月|年|月|周|天|日)/g,
+      " ",
+    )
+    .replace(
+      /(?:\d+(?:\.\d+)?|[零一二两三四五六七八九十半]+)\s*(?:个月|年|月|周|天|日)\s*(?:的)?(?:质保期|保修期|缺陷责任期)/g,
+      " ",
+    );
+  const duration = parsePaymentDurationDays(durationSource);
+  const maxDays = duration.maxDays;
+  const exceedsLimit = maxDays === null ? null : maxDays >= 540;
+  const completionPaymentSentence = source
+    .split(/[。；;\n\r]/)
+    .map((line) => compact(line))
+    .some(
+      (line) =>
+        /竣工验收|完工/.test(line) &&
+        /付款|支付|结算|付清|质保金|尾款|验收款|价款|发票|回款/.test(line),
+    );
+  const explicitPaymentCompletion =
+    /竣工验收|完工/.test(paymentText) || completionPaymentSentence;
+  const completionMentioned = explicitPaymentCompletion
+    ? true
+    : fields.completionAcceptanceMentioned === true
+      ? null
+      : false;
+  const evidence = duration.matched
+    ? paymentText.slice(0, 300)
+    : paymentSentences[0]?.slice(0, 300) ?? null;
+  return { maxDays, exceedsLimit, completionMentioned, evidence };
+}
+
+export function extractScreeningSignals(
+  text: string,
+  fields: ParsedFields = {},
+): ScreeningSignals {
   const source = text || "";
   const deposit = detectDeposit(source);
   const ca = detectCa(source);
+  const payment = extractPaymentSignals(source, fields);
   return {
     depositMentioned: deposit.mentioned,
     depositAmount: deposit.amount,
     depositRequired: deposit.required,
     caMentioned: ca.mentioned,
     caRequired: ca.required,
+    paymentCycleMaxDays: payment.maxDays,
+    paymentCycleExceedsLimit: payment.exceedsLimit,
+    paymentCompletionAcceptanceMentioned: payment.completionMentioned,
     depositEvidence: deposit.evidence,
     caEvidence: ca.evidence,
+    paymentEvidence: payment.evidence,
   };
 }
 
@@ -240,6 +380,14 @@ export function mergeScreeningSignals(
     depositRequired,
     caMentioned: signals.caMentioned || fields.caMentioned === true,
     caRequired: signals.caRequired ?? fields.caRequired ?? null,
+    paymentCycleMaxDays:
+      signals.paymentCycleMaxDays ?? fields.paymentCycleMaxDays ?? null,
+    paymentCycleExceedsLimit:
+      signals.paymentCycleExceedsLimit ?? fields.paymentCycleExceedsLimit ?? null,
+    paymentCompletionAcceptanceMentioned:
+      signals.paymentCompletionAcceptanceMentioned ??
+      fields.paymentCompletionAcceptanceMentioned ??
+      null,
   };
 }
 
@@ -272,6 +420,18 @@ export function screeningRuleDecision(
         reason: `${label}：提及保证金且不为 0${amountText}`,
       };
     }
+    if (
+      signals.paymentCycleExceedsLimit === true &&
+      signals.paymentCycleMaxDays !== null
+    ) {
+      return {
+        status: "FAILED",
+        reason: `${label}：付款周期最长 ${signals.paymentCycleMaxDays} 天（≥18个月）`,
+      };
+    }
+    if (signals.paymentCompletionAcceptanceMentioned === true) {
+      return { status: "FAILED", reason: `${label}：付款条件提及竣工验收/完工` };
+    }
     return null;
   }
 
@@ -287,9 +447,56 @@ export function screeningRuleDecision(
     if (signals.caRequired === true) {
       return { status: "FAILED", reason: `${label}：有 CA 要求` };
     }
+    if (signals.paymentCompletionAcceptanceMentioned === true) {
+      return { status: "FAILED", reason: `${label}：付款条件提及竣工验收/完工` };
+    }
   }
 
   return null;
+}
+
+/** 纠正 AI 因天数换算或非付款“竣工验收”误判产生的搞笑理由。 */
+export function correctAiScreeningResult(
+  source: string,
+  status: "PASSED" | "FAILED" | "UNKNOWN",
+  reason: string,
+  signals: ScreeningSignals,
+): { status: "PASSED" | "FAILED" | "UNKNOWN"; reason: string } {
+  if (status !== "FAILED") return { status, reason };
+  const label = noticeSourceName(source);
+  const invalidPayment =
+    signals.paymentCycleExceedsLimit === false &&
+    /(?:付款周期|账期|18\s*个月|540\s*天)/.test(reason);
+  const invalidCompletion =
+    signals.paymentCompletionAcceptanceMentioned === false &&
+    /竣工验收|完工/.test(reason);
+  if (!invalidPayment && !invalidCompletion) return { status, reason };
+
+  const otherBlockingRule =
+    /保证金|CA\s*(?:要求|证书)|国企|央企|租赁|劳务|宽限期|质保期超过|截止时间已过|投标截止已过|品类不符|业务范围|信息严重缺失/.test(
+      reason,
+    );
+  if (otherBlockingRule) return { status, reason };
+
+  const corrections: string[] = [];
+  if (invalidPayment) {
+    const days = signals.paymentCycleMaxDays;
+    if (days !== null) {
+      const months = Math.round((days / 30) * 10) / 10;
+      corrections.push(
+        `付款周期最长 ${days} 天（约 ${months} 个月），不足 18 个月，未命中付款周期不通过规则`,
+      );
+    } else {
+      corrections.push("付款周期不足 18 个月，未命中付款周期不通过规则");
+    }
+  }
+  if (invalidCompletion) {
+    corrections.push("付款条件未提及竣工验收/完工");
+  }
+  return {
+    status: "PASSED",
+    reason: `${label}：${corrections.join("；")}。`,
+  };
 }
 
 export function sourceLabel(source: string): string {

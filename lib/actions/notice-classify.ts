@@ -90,7 +90,7 @@ export async function classifyNotice(input: {
       "";
     const fields = mergeScreeningSignals(
       parsed?.fields ?? {},
-      extractScreeningSignals(documentText),
+      extractScreeningSignals(documentText, parsed?.fields ?? {}),
     );
 
     let classification: Classification;
