@@ -68,9 +68,32 @@ async function isVisible(locator: Locator): Promise<boolean> {
   return locator.isVisible().catch(() => false);
 }
 
+async function inquiryInfoContentReady(page: Page): Promise<boolean> {
+  const body = await page.locator("body").innerText().catch(() => "");
+  return /标的明细|附件列表/.test(body);
+}
+
+async function attachmentListContentReady(page: Page): Promise<boolean> {
+  const body = await page.locator("body").innerText().catch(() => "");
+  if (/文件名称/.test(body)) return true;
+  const activeTab = await page
+    .locator(".ant-tabs-tab-active, [role='tab'][aria-selected='true']")
+    .first()
+    .innerText()
+    .catch(() => "");
+  return /附件列表/.test(activeTab);
+}
+
 async function clickInquiryInfoTab(page: Page): Promise<boolean> {
-  for (let attempt = 0; attempt < 12; attempt += 1) {
+  const deadline = Date.now() + 20_000;
+  let clickAttempts = 0;
+  while (Date.now() < deadline && clickAttempts < 3) {
     const candidates = [
+      // 鲁班供应商页把「询价信息 / 响应报价 / 成交结果」做成步骤条，必须点步骤容器
+      page
+        .locator("nz-steps nz-step .ant-steps-item-container, .ant-steps-item-container")
+        .filter({ hasText: /询价信息/ })
+        .first(),
       page.getByRole("tab", { name: /询价信息/ }).first(),
       page
         .locator(".ant-tabs-tab, .ant-menu-item, .el-tabs__item, [role='tab'], .tab-item, .nav-item")
@@ -78,22 +101,41 @@ async function clickInquiryInfoTab(page: Page): Promise<boolean> {
         .first(),
       page.getByText("询价信息", { exact: true }).first(),
     ];
+    let clicked = false;
     for (const candidate of candidates) {
       if (!(await candidate.count().catch(() => 0))) continue;
       if (!(await isVisible(candidate))) continue;
+      clicked = true;
+      clickAttempts += 1;
       await candidate.click({ timeout: 8_000 }).catch(() => undefined);
-      await page.waitForTimeout(2_500);
-      console.log("[crawler:crecgec] 已切换到「询价信息」");
-      return true;
+      for (let wait = 0; wait < 12 && Date.now() < deadline; wait += 1) {
+        await page.waitForTimeout(500);
+        if (await inquiryInfoContentReady(page)) {
+          console.log("[crawler:crecgec] 已切换到「询价信息」");
+          return true;
+        }
+      }
+      // 某些步骤条节点需要强制点击容器才会触发 Angular 路由切换
+      await candidate.click({ timeout: 8_000, force: true }).catch(() => undefined);
+      for (let wait = 0; wait < 12 && Date.now() < deadline; wait += 1) {
+        await page.waitForTimeout(500);
+        if (await inquiryInfoContentReady(page)) {
+          console.log("[crawler:crecgec] 已切换到「询价信息」");
+          return true;
+        }
+      }
     }
-    await page.waitForTimeout(800);
+    if (clicked) continue;
+    await page.waitForTimeout(500);
   }
   console.warn("[crawler:crecgec] 未找到「询价信息」页签，继续尝试读取当前页面附件");
   return false;
 }
 
 async function clickAttachmentListTab(page: Page): Promise<boolean> {
-  for (let attempt = 0; attempt < 12; attempt += 1) {
+  const deadline = Date.now() + 20_000;
+  let clickAttempts = 0;
+  while (Date.now() < deadline && clickAttempts < 3) {
     const candidates = [
       page.getByRole("tab", { name: /附件列表/ }).first(),
       page
@@ -103,20 +145,35 @@ async function clickAttachmentListTab(page: Page): Promise<boolean> {
       page.locator("a[href*='/attachment']").filter({ hasText: /附件列表/ }).first(),
       page.getByText("附件列表", { exact: true }).first(),
     ];
+    let clicked = false;
     for (const candidate of candidates) {
       if (!(await candidate.count().catch(() => 0))) continue;
       if (!(await isVisible(candidate))) continue;
+      clicked = true;
+      clickAttempts += 1;
       await candidate.click({ timeout: 8_000 }).catch(() => undefined);
-      await page.waitForTimeout(3_000);
-      console.log("[crawler:crecgec] 已切换到「附件列表」");
-      return true;
+      for (let wait = 0; wait < 12 && Date.now() < deadline; wait += 1) {
+        await page.waitForTimeout(500);
+        if (await attachmentListContentReady(page)) {
+          console.log("[crawler:crecgec] 已切换到「附件列表」");
+          return true;
+        }
+      }
+      await candidate.click({ timeout: 8_000, force: true }).catch(() => undefined);
+      for (let wait = 0; wait < 12 && Date.now() < deadline; wait += 1) {
+        await page.waitForTimeout(500);
+        if (await attachmentListContentReady(page)) {
+          console.log("[crawler:crecgec] 已切换到「附件列表」");
+          return true;
+        }
+      }
     }
-    await page.waitForTimeout(800);
+    if (clicked) continue;
+    await page.waitForTimeout(500);
   }
-  console.warn("[crawler:crecgec] 未找到「附件列表」页签，继续读取当前页面附件");
+  console.warn("[crawler:crecgec] 未找到「附件列表」页签，继续尝试读取当前页面附件");
   return false;
 }
-
 /** 点击「我要响应」，进入供应商页面并切换到「询价信息」。 */
 export async function openSupplierResponseInquiry(
   detailPage: Page,
