@@ -11,6 +11,8 @@ export interface ScreeningSignals {
   depositMentioned: boolean;
   depositAmount: number | null;
   depositRequired: boolean | null;
+  /** 原文明确写明无需缴纳或金额为 0 */
+  depositZeroConfirmed: boolean;
   caMentioned: boolean;
   caRequired: boolean | null;
   /** 付款周期最长折算天数（1 个月=30 天，1 年=360 天） */
@@ -63,12 +65,13 @@ function detectDeposit(text: string): {
   mentioned: boolean;
   amount: number | null;
   required: boolean | null;
+  zeroConfirmed: boolean;
   evidence: string | null;
 } {
   const source = text || "";
   const mentioned = source.includes("保证金");
   if (!mentioned) {
-    return { mentioned: false, amount: null, required: null, evidence: null };
+    return { mentioned: false, amount: null, required: null, zeroConfirmed: false, evidence: null };
   }
 
   const firstIndex = source.indexOf("保证金");
@@ -79,7 +82,21 @@ function detectDeposit(text: string): {
   // 仅泛泛提及保证金但未明确为投标保证金的，按投标保证金 0 处理。
   const bidMatches = [...compactText.matchAll(/投标保证金/g)];
   if (bidMatches.length === 0) {
-    return { mentioned: true, amount: 0, required: false, evidence };
+    // 兼容鲁班网等平台详情页独立字段行：「保证金:2300元 / 保证金:0元」
+    const fieldMatch = source.match(
+      /(?:^|\r?\n)\s*保证金(?:金额)?\s*[:：]\s*(?:人民币)?\s*([0-9][0-9,，]*(?:\.[0-9]+)?)\s*(万元|万|元)?/,
+    );
+    if (fieldMatch) {
+      const value = amountToYuan(fieldMatch[1], fieldMatch[2] ?? "元");
+      return {
+        mentioned: true,
+        amount: value,
+        required: value > 0,
+        zeroConfirmed: value === 0,
+        evidence: compact(fieldMatch[0]).slice(0, 140),
+      };
+    }
+    return { mentioned: true, amount: 0, required: false, zeroConfirmed: false, evidence };
   }
 
   // 明确无需缴纳 / 不收取 / 免缴 / 保证金为 0。
@@ -91,7 +108,7 @@ function detectDeposit(text: string): {
       compactText,
     );
   if (noDeposit) {
-    return { mentioned: true, amount: 0, required: false, evidence };
+    return { mentioned: true, amount: 0, required: false, zeroConfirmed: true, evidence };
   }
 
   const candidates: Array<{
@@ -139,6 +156,7 @@ function detectDeposit(text: string): {
       mentioned: true,
       amount: sawZero ? 0 : null,
       required: sawZero ? false : null,
+      zeroConfirmed: sawZero,
       evidence,
     };
   }
@@ -156,6 +174,7 @@ function detectDeposit(text: string): {
     mentioned: true,
     amount: selected.value,
     required: selected.value > 0 ? true : null,
+    zeroConfirmed: false,
     evidence,
   };
 }
@@ -332,6 +351,7 @@ export function extractScreeningSignals(
     depositMentioned: deposit.mentioned,
     depositAmount: deposit.amount,
     depositRequired: deposit.required,
+    depositZeroConfirmed: deposit.zeroConfirmed,
     caMentioned: ca.mentioned,
     caRequired: ca.required,
     paymentCycleMaxDays: payment.maxDays,
@@ -359,13 +379,22 @@ export function mergeScreeningSignals(
   fields: ParsedFields,
   signals: ScreeningSignals,
 ): ParsedFields {
-  const depositAmount =
-    signals.depositAmount ?? fields.depositAmount ?? null;
+  const fieldAmount =
+    typeof fields.depositAmount === "number" ? fields.depositAmount : null;
+  const signalAmount =
+    typeof signals.depositAmount === "number" ? signals.depositAmount : null;
+  // 明确的结构化正金额不能被“未明确投标保证金”的兜底 0 覆盖；
+  // 原文明确无需缴纳/0 元时以明确 0 为准。
+  const depositAmount = signals.depositZeroConfirmed
+    ? 0
+    : signalAmount !== null && signalAmount > 0
+      ? signalAmount
+      : fieldAmount !== null && fieldAmount > 0
+        ? fieldAmount
+        : signalAmount ?? fieldAmount ?? null;
   // v7：只有明确金额 > 0 才认为需要缴纳；仅 depositRequired=true 但金额为空/0 归一化为 null/false。
   const explicitNoDeposit =
-    signals.depositRequired === false ||
-    fields.depositRequired === false ||
-    depositAmount === 0;
+    depositAmount === 0 || signals.depositZeroConfirmed;
   const depositRequired =
     depositAmount !== null && depositAmount > 0
       ? true

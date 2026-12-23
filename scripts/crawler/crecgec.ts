@@ -43,6 +43,7 @@ import {
   type PageTableSnapshot,
 } from "./extract";
 import { generateItemsPdf } from "./items-pdf";
+import { parseCrecgecDeposit } from "./crecgec-deposit";
 import {
   downloadSupplierResponseAttachments,
   openSupplierResponseInquiry,
@@ -565,10 +566,12 @@ async function processCandidate(
   let supplierFiles: DemoFile[] = [];
   let supplierPageTables: PageTableSnapshot[] = [];
   let supplierLineItems: ExtractedItem[] = [];
+  let supplierBody = "";
   if (supplierPage) {
     // 「询价信息」默认展示标的明细，先提取页面表格，再切到附件列表下载文件
     supplierPageTables = await extractPageTablesWithContext(supplierPage);
     supplierLineItems = await extractLineItems(supplierPage);
+    supplierBody = await supplierPage.locator("body").innerText().catch(() => "");
     supplierFiles = await downloadSupplierResponseAttachments(
       supplierPage,
       context,
@@ -673,6 +676,11 @@ async function processCandidate(
   const parsedBidDeadline = shanghaiDateTimeString(bidDeadline);
   if (!parsedBidDeadline) missing.push("投标截止时间");
 
+  // 鲁班网详情页展示「保证金:2300元 / 保证金:0元」，解析为结构化字段
+  const deposit = parseCrecgecDeposit(body);
+  const resolvedDeposit =
+    deposit.amount !== null ? deposit : parseCrecgecDeposit(supplierBody);
+
   const parsed = {
     classification: firstItem ? "SIMPLE" : "UNKNOWN",
     classificationReason: firstItem
@@ -691,6 +699,9 @@ async function processCandidate(
       batch: null,
       delivery,
       payment: null,
+      depositMentioned: resolvedDeposit.mentioned,
+      depositAmount: resolvedDeposit.amount,
+      depositRequired: resolvedDeposit.required,
     },
     missing,
     requirements: lineItems.map((item) => ({
@@ -724,7 +735,7 @@ async function processCandidate(
         signupDeadline,
         bidDeadline,
         openAt,
-        depositRequired: null,
+        depositRequired: resolvedDeposit.required,
         caRequired: null,
         categoryCode: null,
         isCore: false,

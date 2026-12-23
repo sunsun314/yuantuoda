@@ -93,9 +93,26 @@ function mergeFields(
   const merged: ParsedFields = { ...(base ?? {}) };
   for (const [key, value] of Object.entries(incoming)) {
     if (key === "batch" || key === "specialNotes") continue;
-    if (value !== null && value !== undefined && value !== "") {
-      merged[key as keyof ParsedFields] = value as never;
+    if (value === null || value === undefined || value === "") continue;
+    // 保留爬虫从平台详情页解析出的正保证金，不被附件抽取的空值/0 覆盖
+    if (
+      key === "depositAmount" &&
+      typeof value === "number" &&
+      value <= 0 &&
+      typeof merged.depositAmount === "number" &&
+      merged.depositAmount > 0
+    ) {
+      continue;
     }
+    if (
+      key === "depositRequired" &&
+      value === false &&
+      typeof merged.depositAmount === "number" &&
+      merged.depositAmount > 0
+    ) {
+      continue;
+    }
+    merged[key as keyof ParsedFields] = value as never;
   }
   return merged;
 }
