@@ -19,6 +19,7 @@
     "data:clear-demo": "tsx --env-file=.env scripts/clear-demo-data.ts",
     "data:clear-crawled": "tsx --env-file=.env scripts/clear-crawled-data.ts",
     "data:clear-crawled-today": "tsx --env-file=.env scripts/cleanup-today-crawled.ts",
+    "data:delete-daqihui": "tsx --env-file=.env scripts/delete-daqihui-record.ts",
     "crawler:login": "tsx --env-file=.env scripts/crawler/crecgec-login.ts",
     "crawler:crecgec": "tsx --env-file=.env scripts/crawler/crecgec.ts",
     "crawler:scheduler": "tsx --env-file=.env scripts/crawler/scheduler.ts",
