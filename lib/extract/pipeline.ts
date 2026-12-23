@@ -45,8 +45,16 @@ export function scoreTable(rows: string[][]): number {
   if (/交货/.test(header)) score += 2;
   if (/品牌/.test(header)) score += 3;
   if (/单价|合价/.test(header)) score += 1;
-  if (rows.length < 2) score -= 5;
+  // 只有表头或仅 1 行数据的表通常是询价书概况/汇总占位，优先选真正的明细表
+  if (rows.length <= 2) score -= 5;
   return score;
+}
+
+/** 只有 1~2 行且内容为“见采购明细/详见附件”的概况表，有同文件明细表时应丢弃。 */
+export function isPlaceholderMaterialTable(table: MaterialTable): boolean {
+  if (table.rows.length > 2) return false;
+  const content = table.rows.flat().join(" ");
+  return /见(?:采购|物资|材料|产品|报价)?明细|详见|见附件|见清单|见附表|见后附/.test(content);
 }
 
 function cleanTable(
@@ -264,9 +272,24 @@ export async function extractMaterialBundle(
       }
     }
   }
+  // 同一来源文件同时存在概况占位表和明细表时，丢弃概况占位表，避免同一附件重复出现在表选择中
+  const tablesBySource = new Map<string, MaterialTable[]>();
+  for (const table of tables) {
+    const list = tablesBySource.get(table.sourceFile) ?? [];
+    list.push(table);
+    tablesBySource.set(table.sourceFile, list);
+  }
+  const dedupedTables = tables.filter((table) => {
+    if (!isPlaceholderMaterialTable(table)) return true;
+    const siblings = tablesBySource.get(table.sourceFile) ?? [];
+    return !siblings.some(
+      (other) => other.id !== table.id && other.rows.length > table.rows.length,
+    );
+  });
   tables.sort((a, b) => b.score - a.score);
+  dedupedTables.sort((a, b) => b.score - a.score);
 
-  const selected = tables[0] ?? null;
+  const selected = dedupedTables[0] ?? null;
   const warnings: string[] = [];
   if (supplements.length > 0) {
     warnings.push(`已应用补遗/澄清文件 ${supplements.length} 个`);
@@ -290,7 +313,7 @@ export async function extractMaterialBundle(
     extraction: {
       sourceType: hasZip ? "zip" : detectSourceType(rawFiles),
       files: fileSummaries,
-      tables,
+      tables: dedupedTables,
       selectedTableId: selected?.id ?? null,
       warnings,
       extractedAt: new Date().toISOString(),

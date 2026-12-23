@@ -35,8 +35,22 @@ import { classifyNotice } from "../../lib/actions/notice-classify";
 import { screenNotice } from "../../lib/actions/notice-screening";
 import { stringifyJson } from "../../lib/json";
 import { contentTypeFor, writeStorageFile } from "../../lib/storage";
-import { extractLineItems } from "./extract";
+import {
+  extractLineItems,
+  extractPageTablesWithContext,
+  parseExtractedItemsFromTables,
+  type ExtractedItem,
+  type PageTableSnapshot,
+} from "./extract";
 import { generateItemsPdf } from "./items-pdf";
+import {
+  downloadSupplierResponseAttachments,
+  openSupplierResponseInquiry,
+} from "./crecgec-response";
+import {
+  extractItemsFromParsedAttachments,
+  parseAttachmentFiles,
+} from "./crecgec-items";
 import { isSupportedDocument } from "../ai/document-text";
 import { shanghaiDateTimeString } from "../../lib/convert";
 import { parseChineseDateTime, parsePublishedAtFromText } from "../../lib/crawl-publish-time";
@@ -538,16 +552,93 @@ async function processCandidate(
   const publishAt =
     parsePublishedAtFromText(body) ?? parseChineseDateTime(next.publishDate);
 
-  const lineItems = await extractLineItems(page);
-  const { files: downloadedFiles, note: downloadNote } = await downloadAttachments(
+  // 先采集详情页正文和详情页附件，再点击「我要响应」进入供应商页面
+  const detailPageTables = await extractPageTablesWithContext(page);
+  const bodyLineItems = await extractLineItems(page);
+  const { files: detailFiles, note: detailDownloadNote } = await downloadAttachments(
     page,
     context,
     next.externalId,
   );
-  const files = [...downloadedFiles];
-  let note = downloadNote;
 
-  // 询价公告没有附件时，根据标的明细生成一份 PDF
+  const supplierPage = await openSupplierResponseInquiry(page, context);
+  let supplierFiles: DemoFile[] = [];
+  let supplierPageTables: PageTableSnapshot[] = [];
+  let supplierLineItems: ExtractedItem[] = [];
+  if (supplierPage) {
+    // 「询价信息」默认展示标的明细，先提取页面表格，再切到附件列表下载文件
+    supplierPageTables = await extractPageTablesWithContext(supplierPage);
+    supplierLineItems = await extractLineItems(supplierPage);
+    supplierFiles = await downloadSupplierResponseAttachments(
+      supplierPage,
+      context,
+      next.externalId,
+      detailFiles.length,
+    );
+    if (supplierPage !== page) {
+      await supplierPage.close().catch(() => undefined);
+    }
+  }
+
+  // 供应商「询价信息」中的标的附件优先保留，详情页附件作为补充
+  const files: DemoFile[] = [];
+  const seenFileNames = new Set<string>();
+  for (const file of [...supplierFiles, ...detailFiles]) {
+    const key = file.name.trim().toLowerCase();
+    if (key && seenFileNames.has(key)) continue;
+    if (key) seenFileNames.add(key);
+    files.push(file);
+  }
+  let note = files.length > 0 ? null : detailDownloadNote;
+
+  // 标的明细优先级：物资需求一览表 > 询价采购文件 > 正文
+  const allPageTables = [...detailPageTables, ...supplierPageTables];
+  const itemsFromPageContext = (keyword: string): ExtractedItem[] =>
+    parseExtractedItemsFromTables(
+      allPageTables
+        .filter((table) =>
+          table.context.replace(/\s+/g, "").includes(keyword),
+        )
+        .map((table) => table.rows),
+    );
+  const parsedAttachments =
+    files.length > 0 ? await parseAttachmentFiles(files) : [];
+
+  let lineItems: ExtractedItem[] = [];
+  let lineItemsSource = "";
+  const prioritySteps: Array<{
+    source: string;
+    load: () => ExtractedItem[] | Promise<ExtractedItem[]>;
+  }> = [
+    { source: "页面【物资需求一览表】", load: () => itemsFromPageContext("物资需求一览表") },
+    {
+      source: "附件【物资需求一览表】",
+      load: () => extractItemsFromParsedAttachments(parsedAttachments, "物资需求一览表"),
+    },
+    { source: "页面【询价采购文件】", load: () => itemsFromPageContext("询价采购文件") },
+    {
+      source: "附件【询价采购文件】",
+      load: () => extractItemsFromParsedAttachments(parsedAttachments, "询价采购文件"),
+    },
+    {
+      source: "正文",
+      load: () =>
+        bodyLineItems.length > 0 ? bodyLineItems : supplierLineItems,
+    },
+  ];
+  for (const step of prioritySteps) {
+    const items = await step.load();
+    if (items.length > 0) {
+      lineItems = items;
+      lineItemsSource = step.source;
+      break;
+    }
+  }
+  console.log(
+    `[crawler:crecgec] 标的明细来源：${lineItemsSource || "无"}（${lineItems.length} 行）`,
+  );
+
+  // 没有可下载附件时，根据标的明细生成一份 PDF
   if (files.length === 0 && lineItems.length > 0) {
     try {
       const generated = await generateItemsPdf({

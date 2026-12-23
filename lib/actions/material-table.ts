@@ -34,7 +34,10 @@ import {
   summarizeMaterialGroups,
   withMaterialGroups,
 } from "../material-groups";
-import { extractMaterialBundle } from "../extract/pipeline";
+import {
+  extractMaterialBundle,
+  isPlaceholderMaterialTable,
+} from "../extract/pipeline";
 import { reconcileMaterialExtraction } from "../extract/reconcile";
 import { groupMaterialTable } from "../extract/group-material";
 import { looksGarbledFileName } from "../material-source";
@@ -44,8 +47,45 @@ import {
   standardizeMaterialTable,
 } from "../material-standard";
 
+const CORE_TABLE_COLUMN_PATTERNS: RegExp[] = [
+  /^序号$/,
+  /^(标的名称|物资名称|物料名称|材料名称|产品名称|货物名称|设备名称|名称|品名)$/,
+  /^(产品细节|规格型号|型号规格|规格|型号)$/,
+  /^(单位|计量单位)$/,
+  /^(数量|需求数量|采购数量|工程量)$/,
+];
+
+function coreColumnIndexes(columns: string[]): number[] {
+  const normalized = columns.map((column) =>
+    String(column ?? "").replace(/\s+/g, "").replace(/[（(].*?[）)]/g, ""),
+  );
+  return CORE_TABLE_COLUMN_PATTERNS.map((pattern) =>
+    normalized.findIndex((column) => pattern.test(column)),
+  );
+}
+
+/**
+ * 比较两张表的核心物料行（序号/名称/规格/单位/数量），忽略“验收方式/备注”等
+ * 由不同解析链路补充的列，避免附件解析表与网页兜底表重复。
+ */
 function sameTableRows(a: MaterialTable, b: MaterialTable): boolean {
   if (a.rows.length !== b.rows.length || a.rows.length === 0) return false;
+  const aIndexes = coreColumnIndexes(a.columns);
+  const bIndexes = coreColumnIndexes(b.columns);
+  const pairs = aIndexes
+    .map((aIndex, patternIndex) => ({ aIndex, bIndex: bIndexes[patternIndex] }))
+    .filter((pair) => pair.aIndex >= 0 && pair.bIndex >= 0);
+  if (pairs.length >= 3) {
+    return a.rows.every((row, rowIndex) => {
+      const other = b.rows[rowIndex] ?? [];
+      return pairs.every(({ aIndex, bIndex }) => {
+        const left = String(row[aIndex] ?? "").replace(/\s+/g, "").trim();
+        const right = String(other[bIndex] ?? "").replace(/\s+/g, "").trim();
+        return left === right;
+      });
+    });
+  }
+  if (a.rows[0].length !== b.rows[0].length) return false;
   return a.rows.every((row, rowIndex) => {
     const other = b.rows[rowIndex] ?? [];
     if (row.length !== other.length) return false;
@@ -135,19 +175,39 @@ export async function ensureOpportunityMaterialTable(input: {
     const cachedMissingWebFallback =
       Boolean(webFallbackTable) &&
       !cachedExtraction?.tables.some(
-        (table) => table.id === webFallbackTable?.id,
+        (table) =>
+          table.id === webFallbackTable?.id ||
+          (webFallbackTable ? sameTableRows(table, webFallbackTable) : false),
       );
     const cachedNeedsDaqihuiMerge =
       opportunity.source === "daqihui" &&
       (cachedExtraction?.tables.length ?? 0) > 1;
+    const cachedHasDuplicateTables = Boolean(
+      cachedExtraction?.tables.some((table, index) => {
+        const tables = cachedExtraction?.tables ?? [];
+        const duplicateRows = tables.some(
+          (other, otherIndex) =>
+            otherIndex !== index && sameTableRows(table, other),
+        );
+        if (duplicateRows) return true;
+        if (!isPlaceholderMaterialTable(table)) return false;
+        return tables.some(
+          (other) =>
+            other.id !== table.id &&
+            other.sourceFile === table.sourceFile &&
+            other.rows.length > table.rows.length,
+        );
+      }),
+    );
 
-    // ZIP 内 GBK 文件名曾被误读成乱码、旧缓存缺少网页明细兜底表，
-    // 或大企汇旧缓存存在多张产品表时：重解析一次
+    // ZIP 内 GBK 文件名曾被误读成乱码、旧缓存缺少网页明细兜底表、
+    // 旧缓存存在重复表/概况占位表，或大企汇旧缓存存在多张产品表时：重解析一次
     if (
       cached &&
       !hasGarbledSource &&
       !cachedMissingWebFallback &&
-      !cachedNeedsDaqihuiMerge
+      !cachedNeedsDaqihuiMerge &&
+      !cachedHasDuplicateTables
     ) {
       const grouped = await ensureTableGroups(cached);
       const extraction = cachedExtraction;
