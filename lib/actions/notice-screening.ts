@@ -46,6 +46,28 @@ function normalizedConfidence(value: unknown): number {
   return Math.min(1, Math.max(0, number));
 }
 
+/** 兼容新协议 status（PASSED/FAILED/UNKNOWN）和旧协议 passed 布尔值。 */
+function parseAiScreeningStatus(
+  value: { status?: unknown; passed?: unknown },
+): "PASSED" | "FAILED" | "UNKNOWN" | null {
+  if (typeof value.status === "string") {
+    const normalized = value.status.trim().toUpperCase();
+    if (["PASSED", "PASS", "通过"].includes(normalized)) return "PASSED";
+    if (["FAILED", "FAIL", "未通过", "不通过"].includes(normalized)) return "FAILED";
+    if (
+      ["UNKNOWN", "PENDING", "UNDETERMINED", "待定", "未识别", "待确认"].includes(
+        normalized,
+      )
+    ) {
+      return "UNKNOWN";
+    }
+  }
+  if (typeof value.passed === "boolean") {
+    return value.passed ? "PASSED" : "FAILED";
+  }
+  return null;
+}
+
 function ruleFallback(
   parsed: ParsedNotice | null,
   bidDeadline: Date | null,
@@ -168,20 +190,25 @@ export async function screenNotice(input: {
           timeoutMs: 30_000,
         });
         const value = result.json as {
+          status?: unknown;
           passed?: unknown;
           reason?: unknown;
           confidence?: unknown;
         };
-        if (typeof value.passed !== "boolean") {
+        const parsedStatus = parseAiScreeningStatus(value);
+        if (!parsedStatus) {
           throw new Error("模型输出缺少有效筛选结论");
         }
-        status = value.passed ? "PASSED" : "FAILED";
+        status = parsedStatus;
         reason =
           typeof value.reason === "string" && value.reason.trim()
             ? value.reason.trim().slice(0, 500)
             : status === "PASSED"
               ? "符合当前业务规则"
-              : "不符合当前业务规则";
+              : status === "FAILED"
+                ? "不符合当前业务规则"
+                : "待定/未识别，需人工确认";
+        const originalStatus = status;
         const corrected = correctAiScreeningResult(
           row.source,
           status,
@@ -191,12 +218,11 @@ export async function screenNotice(input: {
         status = corrected.status;
         reason = corrected.reason;
         confidence = normalizedConfidence(value.confidence);
-        source = corrected.status !== (value.passed ? "PASSED" : "FAILED")
-          ? "RULE"
-          : "AI";
-        model = corrected.status !== (value.passed ? "PASSED" : "FAILED")
-          ? "rule:ai-fact-check"
-          : `deepseek:${config.model}`;
+        source = corrected.status !== originalStatus ? "RULE" : "AI";
+        model =
+          corrected.status !== originalStatus
+            ? "rule:ai-fact-check"
+            : `deepseek:${config.model}`;
       } catch (error) {
         const message = error instanceof Error ? error.message.slice(0, 200) : "模型调用失败";
         const fallback = ruleFallback(parsed, row.bidDeadline, `AI 筛选失败：${message}`);
