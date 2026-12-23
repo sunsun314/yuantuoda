@@ -19,6 +19,7 @@ import {
   submitBid,
 } from "@/components/cost-data";
 import { formatFileSize, type CostSheet, type DemoFile } from "@/components/cost-types";
+import { TenderAttachments } from "@/components/tender-attachments";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { listCompanyOptions } from "@/lib/actions/company";
@@ -36,6 +37,7 @@ interface OpportunityBrief {
   externalId: string | null;
   supplierName: string | null;
   bidPrice: number | null;
+  files: Array<{ name: string; path: string; size: number }>;
 }
 
 function previewHref(filePath: string): string {
@@ -151,6 +153,11 @@ export default function DocumentsPage() {
             externalId: detail.externalId ?? null,
             supplierName: detail.selectedQuote?.supplierName ?? null,
             bidPrice: detail.bidPrice ?? null,
+            files: detail.files.map((file) => ({
+              name: file.name,
+              path: file.path,
+              size: file.size,
+            })),
           });
         }
 
@@ -414,6 +421,13 @@ export default function DocumentsPage() {
             </span>
           ) : null}
         </div>
+      </section>
+
+      <section className="card mb-4 px-5 py-4">
+        <TenderAttachments
+          files={opportunity?.files ?? []}
+          description="生成报价文件前请查看招标附件，确认报价文件模板、格式和提交要求。"
+        />
       </section>
 
       {!costSigned ? (
