@@ -34,7 +34,6 @@ import type {
 import type { CostSheet, SaveCostInput } from "@/components/cost-types";
 import { SupplierPhotoGapDialog } from "@/components/supplier-photo-gap-dialog";
 import { SubmitApprovalConfirmDialog } from "@/components/submit-approval-confirm-dialog";
-import { TenderAttachments } from "@/components/tender-attachments";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { approveApproval } from "@/lib/actions/approval";
@@ -931,17 +930,6 @@ export default function CostPage() {
         </div>
       </section>
 
-      <section className="card mb-4 px-5 py-4">
-        <TenderAttachments
-          files={rawInfoDetail?.tender.files ?? []}
-          description={
-            approvalSubmitted && isBidLead
-              ? "审批前请查看招标附件，确认报价文件模板、格式与提交要求。"
-              : "查看招标附件，确认报价文件模板、格式与提交要求。"
-          }
-        />
-      </section>
-
       <div className="space-y-4">
         {/* 表单 */}
         <section className="card px-5 py-4">
@@ -1154,7 +1142,7 @@ export default function CostPage() {
       </div>
       {rawInfoWithPrice ? (
         <div className="card mt-4 px-5 py-4">
-          <ApprovalRawInfoPanel info={rawInfoWithPrice} showAttachments={false} />
+          <ApprovalRawInfoPanel info={rawInfoWithPrice} />
         </div>
       ) : null}
       <SubmitApprovalConfirmDialog

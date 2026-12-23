@@ -1,7 +1,6 @@
 "use client";
 
 import { formatDateHour, formatDateTime } from "@/components/format";
-import { TenderAttachments } from "@/components/tender-attachments";
 import { Money } from "@/components/money";
 import type { ApprovalRawInfo } from "@/lib/types";
 
@@ -18,14 +17,7 @@ const PARSED_FIELD_ROWS: Array<[string, string]> = [
   ["gracePeriod", "宽限期"],
 ];
 
-export function ApprovalRawInfoPanel({
-  info,
-  showAttachments = true,
-}: {
-  info: ApprovalRawInfo;
-  /** 页面已单独展示附件时可关闭，避免重复渲染 */
-  showAttachments?: boolean;
-}) {
+export function ApprovalRawInfoPanel({ info }: { info: ApprovalRawInfo }) {
   const tender = info.tender;
   const parsedRows = PARSED_FIELD_ROWS.map(([key, label]) => ({
     label,
@@ -88,12 +80,21 @@ export function ApprovalRawInfoPanel({
               </div>
             </div>
           ) : null}
-          {showAttachments ? (
-            <div className="mt-3 border-t border-line pt-3">
-              <TenderAttachments
-                files={tender.files}
-                description="请先查看招标附件，核对模板、格式与提交要求后，再进行最终核价审批。"
-              />
+          {tender.files.length > 0 ? (
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+              <span className="text-ink-faint">原始附件：</span>
+              {tender.files.map((file) => (
+                <a
+                  key={file.path}
+                  href={file.path}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="max-w-[240px] truncate text-brand hover:underline"
+                  title={file.name}
+                >
+                  {file.name}
+                </a>
+              ))}
             </div>
           ) : null}
         </section>
