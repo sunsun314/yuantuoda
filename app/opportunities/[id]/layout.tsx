@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/empty-state";
 import { formatDateHour, remainingLabel, remainingToneClass } from "@/components/format";
 import { OpportunityCostHint } from "@/components/opportunity-cost-hint";
 import { NoticeDebugAction } from "@/components/notice-debug-dialog";
+import { NoticeReparseAction } from "@/components/notice-reparse-action";
 import { OpportunityModuleActions } from "@/components/opportunity-module-actions";
 import { OpportunityModuleGuard } from "@/components/opportunity-module-guard";
 import { OpportunityStageProvider } from "@/components/opportunity-stage";
@@ -76,6 +77,7 @@ export default async function OpportunityLayout({
             </Link>
             <OpportunityVoidAction opportunityId={id} stage={opportunity.stage} />
             <OpportunityModuleActions id={id} />
+            <NoticeReparseAction noticeId={id} />
             <NoticeDebugAction noticeId={id} title={opportunity.title} />
           </>
         }

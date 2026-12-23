@@ -140,7 +140,12 @@ async function markJob(
 }
 
 async function processJob(
-  job: { id: number; opportunityId: number; attempts: number },
+  job: {
+    id: number;
+    opportunityId: number;
+    attempts: number;
+    manualReparse?: boolean;
+  },
   config: DeepSeekConfig,
 ): Promise<void> {
   const opportunity = await prisma.opportunity.findUnique({
@@ -226,21 +231,26 @@ async function processJob(
 
   const extracted = parseExtraction(result.json);
   const before = readParsed(opportunity.parsedJson);
-  const baseFields = mergeFields(before?.fields, extracted.fields);
+  // 手动重新解析时使用本次抽取结果覆盖旧字段，避免旧的错误字段/需求残留
+  const baseFields = job.manualReparse
+    ? mergeFields(undefined, extracted.fields)
+    : mergeFields(before?.fields, extracted.fields);
   const mergedFields = mergeScreeningSignals(
     baseFields,
     extractScreeningSignals(documentText, baseFields),
   );
-  const missingSource =
-    extracted.missing && extracted.missing.length > 0
+  const missingSource = job.manualReparse
+    ? extracted.missing ?? []
+    : extracted.missing && extracted.missing.length > 0
       ? extracted.missing
       : (before?.missing ?? []);
   const merged: ParsedNotice = {
-    ...(before ?? {}),
+    ...(job.manualReparse ? {} : before ?? {}),
     ...extracted,
     fields: mergedFields,
-    requirements:
-      extracted.requirements && extracted.requirements.length > 0
+    requirements: job.manualReparse
+      ? extracted.requirements ?? []
+      : extracted.requirements && extracted.requirements.length > 0
         ? extracted.requirements
         : (before?.requirements ?? []),
     missing: reconcileMissing(missingSource, mergedFields),
@@ -365,11 +375,12 @@ async function claimJob(): Promise<{
   id: number;
   opportunityId: number;
   attempts: number;
+  manualReparse: boolean;
 } | null> {
   const candidate = await prisma.aiParseJob.findFirst({
     where: { status: "PENDING" },
     orderBy: { id: "asc" },
-    select: { id: true, opportunityId: true, attempts: true },
+    select: { id: true, opportunityId: true, attempts: true, model: true },
   });
   if (!candidate) return null;
 
@@ -378,7 +389,12 @@ async function claimJob(): Promise<{
     data: { status: "RUNNING", startedAt: new Date(), attempts: { increment: 1 } },
   });
   if (claimed.count === 0) return null;
-  return { ...candidate, attempts: candidate.attempts + 1 };
+  return {
+    id: candidate.id,
+    opportunityId: candidate.opportunityId,
+    attempts: candidate.attempts + 1,
+    manualReparse: candidate.model === "manual-reparse",
+  };
 }
 
 async function main(): Promise<void> {

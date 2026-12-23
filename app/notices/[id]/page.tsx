@@ -19,6 +19,7 @@ import { NoticeEditAction } from "@/components/notice-edit-dialog";
 import { NoticeLogButton } from "@/components/notice-log-timeline";
 import { NoticeParsedFieldsEditor } from "@/components/notice-parsed-fields";
 import { NoticeReclassifyAction } from "@/components/notice-reclassify-action";
+import { NoticeReparseAction } from "@/components/notice-reparse-action";
 import { NoticeRescreenAction } from "@/components/notice-rescreen-action";
 import { OpportunityMaterialTable } from "@/components/opportunity-material-table";
 import { PageHeader } from "@/components/page-header";
@@ -133,6 +134,7 @@ export default async function NoticeDetailPage({
             <NoticeLogButton noticeId={notice.id} title={notice.title} />
             <NoticeReclassifyAction noticeId={notice.id} />
             <NoticeRescreenAction noticeId={notice.id} />
+            <NoticeReparseAction noticeId={notice.id} />
             <NoticeEditAction notice={notice} />
             {notice.stage !== "ABANDONED" &&
             notice.stage !== "FAILED" &&
