@@ -37,6 +37,7 @@ import { stringifyJson } from "../../lib/json";
 import { splitTenderTitle } from "../../lib/tender-title";
 import { isSupportedDocument } from "../ai/document-text";
 import { generateDaqihuiDetailDocx } from "./daqihui-detail-docx";
+import { detectDaqihuiSignupRestriction } from "./daqihui-signup";
 import type {
   Classification,
   DemoFile,
@@ -779,6 +780,16 @@ async function parseDetail(
     throw new ExpiredDaqihuiNoticeError(bidDeadline);
   }
 
+  // 点击详情页「立即报名」判断是否无法在大企汇平台完成报名：
+  // 正常弹窗要求填写联系人/联系电话，不实际填写；特殊情况写入 fields.specialNotes。
+  const signupRestrictionNote = await detectDaqihuiSignupRestriction(
+    context,
+    candidate.detailUrl,
+  );
+  if (signupRestrictionNote) {
+    fields.specialNotes = signupRestrictionNote;
+  }
+
   const files = await downloadAttachments(
     context,
     candidate,
@@ -996,7 +1007,18 @@ async function main(): Promise<void> {
     browser = launched.browser;
     await ensureDaqihuiSession(launched.context, config);
 
-    const candidates = await fetchCandidates(launched.context);
+    const allCandidates = await fetchCandidates(launched.context);
+    const onlyId = process.env.DQH_ONLY_ID?.trim();
+    const candidates = onlyId
+      ? allCandidates.filter((item) => item.externalId === onlyId)
+      : allCandidates;
+    if (onlyId) {
+      console.log(
+        `[crawler:${SOURCE}] 调试模式仅处理指定商机 ${onlyId}：${
+          candidates.length > 0 ? "已找到" : "未找到"
+        }`,
+      );
+    }
     const maxItems = Number.isFinite(DEBUG_LIMIT)
       ? DEBUG_LIMIT
       : Number.POSITIVE_INFINITY;

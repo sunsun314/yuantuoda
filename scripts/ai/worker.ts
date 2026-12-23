@@ -233,7 +233,12 @@ async function processJob(
   const before = readParsed(opportunity.parsedJson);
   // 手动重新解析时使用本次抽取结果覆盖旧字段，避免旧的错误字段/需求残留
   const baseFields = job.manualReparse
-    ? mergeFields(undefined, extracted.fields)
+    ? {
+        ...mergeFields(undefined, extracted.fields),
+        ...(before?.fields?.specialNotes
+          ? { specialNotes: before.fields.specialNotes }
+          : {}),
+      }
     : mergeFields(before?.fields, extracted.fields);
   const mergedFields = mergeScreeningSignals(
     baseFields,
