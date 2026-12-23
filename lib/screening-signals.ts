@@ -318,21 +318,30 @@ function extractPaymentSignals(
   const duration = parsePaymentDurationDays(durationSource);
   const maxDays = duration.maxDays;
   const exceedsLimit = maxDays === null ? null : maxDays >= 540;
-  const completionPaymentSentence = source
-    .split(/[。；;\n\r]/)
-    .map((line) => compact(line))
-    .some(
-      (line) =>
-        /竣工验收|完工/.test(line) &&
-        /付款|支付|结算|付清|质保金|尾款|验收款|价款|发票|回款/.test(line),
+  let completionPaymentSentence = false;
+  const completionRe = /竣工验收|完工/g;
+  let completionMatch: RegExpExecArray | null;
+  while ((completionMatch = completionRe.exec(source))) {
+    const window = source.slice(
+      Math.max(0, completionMatch.index - 120),
+      Math.min(source.length, completionMatch.index + completionMatch[0].length + 120),
     );
+    if (/付款|支付|结算|付清|质保金|尾款|验收款|价款|发票|回款/.test(window)) {
+      completionPaymentSentence = true;
+      break;
+    }
+  }
   const explicitPaymentCompletion =
     /竣工验收|完工/.test(paymentText) || completionPaymentSentence;
+  // 只要拿到了原文/附件文本，就以当前文本的付款语境为准；
+  // 避免旧解析结果里 completionAcceptanceMentioned=true 长期残留导致误判。
   const completionMentioned = explicitPaymentCompletion
     ? true
-    : fields.completionAcceptanceMentioned === true
-      ? null
-      : false;
+    : source.trim().length > 0
+      ? false
+      : fields.completionAcceptanceMentioned === true
+        ? null
+        : false;
   const evidence = duration.matched
     ? paymentText.slice(0, 300)
     : paymentSentences[0]?.slice(0, 300) ?? null;
@@ -417,6 +426,12 @@ export function mergeScreeningSignals(
       signals.paymentCompletionAcceptanceMentioned ??
       fields.paymentCompletionAcceptanceMentioned ??
       null,
+    completionAcceptanceMentioned:
+      signals.paymentCompletionAcceptanceMentioned === true
+        ? true
+        : signals.paymentCompletionAcceptanceMentioned === false
+          ? false
+          : fields.completionAcceptanceMentioned ?? null,
   };
 }
 
