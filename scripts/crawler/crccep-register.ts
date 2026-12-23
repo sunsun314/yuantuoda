@@ -24,10 +24,19 @@ export function containsExcludedKeyword(text: string): boolean {
   return CRCCEP_EXCLUDED_KEYWORDS.some((keyword) => text.includes(keyword));
 }
 
+export const CRCCEP_PARTIAL_ZERO_DEPOSIT_NOTE =
+  "当前标只有部分存在0保证金的情况，需要人工确认";
+
 export interface CrccepRegisterDetail {
   title: string;
   bidFee: number | null;
   deposit: number | null;
+  /** 报名弹窗内的包件总数（多包件表格时记录） */
+  packageCount?: number;
+  /** 保证金为 0 的包件数 */
+  zeroDepositPackageCount?: number;
+  /** 部分包件为 0 保证金、部分不为 0/无法确认时的特殊情况备注 */
+  specialNotes?: string;
   status:
     | "REGISTERED"
     | "DRY_RUN"
@@ -786,16 +795,33 @@ export async function registerZeroFeeTenders(
       await dismissMessageBoxes(page);
       await waitForLoadingMaskGone(page);
       if (success) {
+        const zeroDepositPackageCount = rows.filter(
+          (item) => item.deposit === 0,
+        ).length;
+        const partialZeroDeposit =
+          zeroDepositPackageCount > 0 &&
+          zeroDepositPackageCount < rows.length;
+        const partialNote = partialZeroDeposit
+          ? CRCCEP_PARTIAL_ZERO_DEPOSIT_NOTE
+          : undefined;
         result.registered += 1;
         result.details.push({
           title: target.title,
           bidFee: 0,
           deposit: 0,
+          packageCount: rows.length,
+          zeroDepositPackageCount,
+          ...(partialNote ? { specialNotes: partialNote } : {}),
           status: "REGISTERED",
         });
         console.log(
           `[crawler:crccep] 报名成功：${target.title}（${checkedCount} 个零费用包件）`,
         );
+        if (partialNote) {
+          console.log(
+            `[crawler:crccep] 特殊情况记录：${target.title} -> ${partialNote}`,
+          );
+        }
       } else {
         result.failed += 1;
         result.details.push({

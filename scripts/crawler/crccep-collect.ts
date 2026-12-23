@@ -30,7 +30,10 @@ import { splitTenderTitle } from "../../lib/tender-title";
 import { safeFileName, writeStorageFile } from "../../lib/storage";
 import { isSupportedDocument } from "../ai/document-text";
 import type { DemoFile } from "../../lib/types";
-import type { CrccepRegisterResult } from "./crccep-register";
+import type {
+  CrccepRegisterDetail,
+  CrccepRegisterResult,
+} from "./crccep-register";
 import { containsExcludedKeyword } from "./crccep-register";
 import { normalizeRequirements, readFiles, readParsed } from "../../lib/mappers";
 import {
@@ -784,6 +787,37 @@ async function collectDetail(
   return { title, detailUrl, externalId, body, tables, files, publishAt };
 }
 
+function findRegistrationDetail(
+  registration: CrccepRegisterResult,
+  titles: string[],
+): CrccepRegisterDetail | null {
+  const registered = registration.details.filter(
+    (item) => item.status === "REGISTERED",
+  );
+  if (registered.length === 0) return null;
+  const keys = titles
+    .map((title) => normalizeCrawlTitle(title))
+    .filter(Boolean);
+  for (const key of keys) {
+    const exact = registered.find(
+      (item) => normalizeCrawlTitle(item.title) === key,
+    );
+    if (exact) return exact;
+  }
+  for (const key of keys) {
+    const partial = registered.find((item) => {
+      const other = normalizeCrawlTitle(item.title);
+      return (
+        other.length >= 8 &&
+        key.length >= 8 &&
+        (other.includes(key) || key.includes(other))
+      );
+    });
+    if (partial) return partial;
+  }
+  return null;
+}
+
 async function createOpportunity(params: {
   title: string;
   detailUrl: string;
@@ -792,6 +826,8 @@ async function createOpportunity(params: {
   tables?: string[][][];
   files: DemoFile[];
   publishAt?: Date | null;
+  /** 报名弹窗识别的特殊情况（如部分包件 0 保证金） */
+  specialNotes?: string | null;
 }): Promise<number | null> {
   const sourceUrl = normalizeDetailUrl(params.detailUrl);
   const explicitCode = textAfterLabel(params.body, [
@@ -841,6 +877,9 @@ async function createOpportunity(params: {
       specification: firstRequirement?.spec || null,
       delivery: null,
       payment: null,
+      ...(params.specialNotes
+        ? { specialNotes: params.specialNotes }
+        : {}),
     },
     missing,
     requirements,
@@ -1090,7 +1129,20 @@ export async function collectRegisteredTenders(
         );
       }
 
-      const noticeId = await createOpportunity(collected);
+      const matchedRegistration = findRegistrationDetail(registration, [
+        target.title,
+        collected.title,
+      ]);
+      const specialNotes = matchedRegistration?.specialNotes ?? null;
+      if (specialNotes) {
+        console.log(
+          `[crawler:${SOURCE}] 写入特殊情况备注：${collected.title} -> ${specialNotes}`,
+        );
+      }
+      const noticeId = await createOpportunity({
+        ...collected,
+        specialNotes,
+      });
       if (noticeId === null) {
         result.skippedDuplicate += 1;
         result.details.push({
