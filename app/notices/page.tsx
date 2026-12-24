@@ -663,6 +663,28 @@ function NoticesContent() {
               </Button>
             </>
           }
+          secondRow={
+            <>
+              <DeadlineRangeField
+                key={`deadline-${deadlineFrom}-${deadlineTo}-${isActiveScope ? "on" : "off"}`}
+                initialFrom={deadlineFrom}
+                initialTo={deadlineTo}
+                className="w-[270px]"
+                disabled={!isActiveScope}
+              />
+
+              <DeadlineRangeField
+                key={`publish-${publishFrom}-${publishTo}`}
+                label="发布时间"
+                initialFrom={publishFrom}
+                initialTo={publishTo}
+                fromName="publishFrom"
+                toName="publishTo"
+                rangeName=""
+                className="w-[270px]"
+              />
+            </>
+          }
         >
           <FilterField label="关键词" className="w-[170px]">
             <input
@@ -736,24 +758,6 @@ function NoticesContent() {
             </select>
           </FilterField>
 
-          <DeadlineRangeField
-            key={`deadline-${deadlineFrom}-${deadlineTo}-${isActiveScope ? "on" : "off"}`}
-            initialFrom={deadlineFrom}
-            initialTo={deadlineTo}
-            className="w-[270px]"
-            disabled={!isActiveScope}
-          />
-
-          <DeadlineRangeField
-            key={`publish-${publishFrom}-${publishTo}`}
-            label="发布时间"
-            initialFrom={publishFrom}
-            initialTo={publishTo}
-            fromName="publishFrom"
-            toName="publishTo"
-            rangeName=""
-            className="w-[270px]"
-          />
         </FilterBar>
       </form>
 

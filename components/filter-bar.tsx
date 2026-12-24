@@ -3,25 +3,34 @@ import { cn } from "@/components/cn";
 
 export function FilterBar({
   children,
+  secondRow,
   actions,
   className,
   nowrap = false,
 }: {
   children: ReactNode;
+  /** 放在筛选栏第二行（例如时间范围筛选） */
+  secondRow?: ReactNode;
   actions?: ReactNode;
   className?: string;
   nowrap?: boolean;
 }) {
   return (
-    <div
-      className={cn(
-        "card mb-4 flex items-end gap-3 px-4 py-3",
-        nowrap ? "flex-nowrap" : "flex-wrap",
-        className,
-      )}
-    >
-      {children}
-      {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
+    <div className={cn("card mb-4 px-4 py-3", className)}>
+      <div
+        className={cn(
+          "flex items-end gap-3",
+          nowrap ? "flex-nowrap" : "flex-wrap",
+        )}
+      >
+        {children}
+        {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
+      </div>
+      {secondRow ? (
+        <div className="mt-3 flex flex-wrap items-end gap-3 border-t border-line pt-3">
+          {secondRow}
+        </div>
+      ) : null}
     </div>
   );
 }
