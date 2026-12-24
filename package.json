@@ -34,7 +34,8 @@
     "ai:once": "tsx --env-file=.env scripts/ai/worker.ts --once",
     "ai:enqueue": "tsx --env-file=.env scripts/ai/enqueue.ts",
     "test:e2e": "playwright test",
-    "health:check": "tsx --env-file=.env scripts/health-check.ts",
+    "health:check": "tsx --env-file=.env scripts/health-check-all.ts",
+    "health:all": "tsx --env-file=.env scripts/health-check-all.ts",
     "screen:notice": "tsx --env-file=.env scripts/rescreen-notice.ts"
   },
   "dependencies": {
