@@ -1,8 +1,10 @@
 name: Deploy to Aliyun ECS
 
 on:
-  # 暂时关闭 push 后自动部署，避免 CI/CD 在 ECS 上执行构建导致服务器卡顿；
-  # 需要发布时在 GitHub Actions 页面手动触发 Deploy to Aliyun ECS。
+  workflow_run:
+    workflows: ["Node.js CI"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -11,7 +13,9 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch'
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
 
     runs-on: ubuntu-latest
 
