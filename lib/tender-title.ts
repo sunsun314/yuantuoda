@@ -53,7 +53,24 @@ export function extractTenderCodeFromText(text: string | null | undefined): stri
     if (/^(https?:|www\.|ICP|ISBN|Copyright|All Rights)/i.test(line)) return false;
     if (/^\d{4}[-/年]\d{1,2}/.test(line)) return false;
     const chineseCount = (line.match(/[\u4e00-\u9fff]/g) ?? []).length;
-    if (chineseCount > 4) return false;
+    if (chineseCount > 4) {
+      // 兼容鲁班网带中文段落的编号，例如：
+      // ZTJG-SIGS-科技-光伏设施-2026-03257
+      const latinCount = (line.match(/[A-Za-z]/g) ?? []).length;
+      const digitCount = (line.match(/\d/g) ?? []).length;
+      const separatorCount = (line.match(/[-_/]/g) ?? []).length;
+      if (
+        chineseCount > 16 ||
+        !/^[A-Za-z]/.test(line) ||
+        latinCount < 2 ||
+        digitCount < 2 ||
+        separatorCount < 2 ||
+        /[\s，。；：、]/.test(line) ||
+        /(采购|项目|询价|招标|投标|公告|公司|工程|物资|设备|经理部|标段|中心|服务)/.test(line)
+      ) {
+        return false;
+      }
+    }
     return /^[A-Za-z0-9][A-Za-z0-9._\-()（）/【】\[\]\u4e00-\u9fff]+$/.test(line);
   };
 
