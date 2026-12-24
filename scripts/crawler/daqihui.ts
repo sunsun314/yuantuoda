@@ -780,8 +780,8 @@ async function parseDetail(
     throw new ExpiredDaqihuiNoticeError(bidDeadline);
   }
 
-  // 点击详情页「立即报名」判断是否无法在大企汇平台完成报名：
-  // 正常弹窗要求填写联系人/联系电话，不实际填写；特殊情况写入 fields.specialNotes。
+  // 点击详情页「立即报名 / 立即报价」判断平台内是否可直接报价：
+  // 只有进入大企汇报价单页面才算正常；指定平台报名、公司资质不匹配等情况写入 fields.specialNotes。
   const signupRestrictionNote = await detectDaqihuiSignupRestriction(
     context,
     candidate.detailUrl,
