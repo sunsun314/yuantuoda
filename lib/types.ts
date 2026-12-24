@@ -715,6 +715,10 @@ export interface ListNoticesParams {
   deadlineFrom?: string | null;
   /** 截止日期结束（YYYY-MM-DD，按 Asia/Shanghai 自然日，含当天） */
   deadlineTo?: string | null;
+  /** 发布日期起始（YYYY-MM-DD，按 Asia/Shanghai 自然日，含当天） */
+  publishFrom?: string | null;
+  /** 发布日期结束（YYYY-MM-DD，按 Asia/Shanghai 自然日，含当天） */
+  publishTo?: string | null;
   page?: number | null;
   pageSize?: number | null;
 }

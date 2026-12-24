@@ -119,6 +119,21 @@ export async function listNotices(
       }
     }
 
+    const publishRange = parseShanghaiDayRange(
+      filters.publishFrom,
+      filters.publishTo,
+    );
+    if (!publishRange.ok) {
+      return {
+        ok: false,
+        code: "INVALID_INPUT",
+        error: publishRange.error.replace(/^截止/g, "发布"),
+      };
+    }
+    if (Object.keys(publishRange.filter).length > 0) {
+      where.publishAt = publishRange.filter;
+    }
+
     const keyword = filters.keyword?.trim();
     if (keyword) {
       where.OR = [

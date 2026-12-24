@@ -120,6 +120,8 @@ function NoticesContent() {
   const deadlineRange = searchParams.get("deadlineRange") ?? "";
   const deadlineFromParam = searchParams.get("deadlineFrom") ?? "";
   const deadlineToParam = searchParams.get("deadlineTo") ?? "";
+  const publishFrom = searchParams.get("publishFrom") ?? "";
+  const publishTo = searchParams.get("publishTo") ?? "";
   const defaultRange = defaultDeadlineDayRange();
   const hasExplicitDeadlineDates = Boolean(deadlineFromParam || deadlineToParam);
   const useDefaultDeadlineRange =
@@ -175,6 +177,8 @@ function NoticesContent() {
       deadline: isActiveScope ? deadline : undefined,
       deadlineFrom: isActiveScope ? deadlineFrom || undefined : undefined,
       deadlineTo: isActiveScope ? deadlineTo || undefined : undefined,
+      publishFrom: publishFrom || undefined,
+      publishTo: publishTo || undefined,
       page,
       pageSize: PAGE_SIZE,
     })
@@ -210,6 +214,8 @@ function NoticesContent() {
     deadline,
     deadlineFrom,
     deadlineTo,
+    publishFrom,
+    publishTo,
     page,
     reloadToken,
   ]);
@@ -224,6 +230,7 @@ function NoticesContent() {
     classification !== "ALL" ||
     screening !== "ALL" ||
     source !== "ALL" ||
+    Boolean(publishFrom || publishTo) ||
     (isActiveScope && unassigned);
 
   const scopeLabel =
@@ -273,6 +280,8 @@ function NoticesContent() {
     if (screening && screening !== "ALL") params.set("screening", screening);
     if (source && source !== "ALL") params.set("source", source);
     if (scope !== "ACTIVE") params.set("scope", scope);
+    if (publishFrom) params.set("publishFrom", publishFrom);
+    if (publishTo) params.set("publishTo", publishTo);
     if (isActiveScope) {
       if (unassigned) params.set("unassigned", "1");
       if (deadlineRange === "all" && !hasExplicitDeadlineDates) {
@@ -307,11 +316,17 @@ function NoticesContent() {
     const nextDeadlineRange = nextIsActiveScope
       ? String(data.get("deadlineRange") ?? "").trim()
       : "";
+    const nextPublishFrom = String(data.get("publishFrom") ?? "").trim();
+    const nextPublishTo = String(data.get("publishTo") ?? "").trim();
     const nextUnassigned =
       nextIsActiveScope && unassigned && data.get("unassigned") === "1";
 
     if (nextDeadlineFrom && nextDeadlineTo && nextDeadlineFrom > nextDeadlineTo) {
       show("截止开始日期不能晚于结束日期", "error");
+      return;
+    }
+    if (nextPublishFrom && nextPublishTo && nextPublishFrom > nextPublishTo) {
+      show("发布时间开始日期不能晚于结束日期", "error");
       return;
     }
 
@@ -327,6 +342,8 @@ function NoticesContent() {
       params.set("source", nextSource);
     }
     if (nextScope !== "ACTIVE") params.set("scope", nextScope);
+    if (nextPublishFrom) params.set("publishFrom", nextPublishFrom);
+    if (nextPublishTo) params.set("publishTo", nextPublishTo);
     if (nextIsActiveScope) {
       if (nextUnassigned) params.set("unassigned", "1");
       if (nextDeadlineFrom) params.set("deadlineFrom", nextDeadlineFrom);
@@ -636,7 +653,6 @@ function NoticesContent() {
       <form onSubmit={applyFilters}>
         {unassigned ? <input type="hidden" name="unassigned" value="1" /> : null}
         <FilterBar
-          nowrap
           actions={
             <>
               <Button variant="secondary" onClick={resetFilters} disabled={isPending}>
@@ -724,8 +740,19 @@ function NoticesContent() {
             key={`deadline-${deadlineFrom}-${deadlineTo}-${isActiveScope ? "on" : "off"}`}
             initialFrom={deadlineFrom}
             initialTo={deadlineTo}
-            className="w-[280px]"
+            className="w-[270px]"
             disabled={!isActiveScope}
+          />
+
+          <DeadlineRangeField
+            key={`publish-${publishFrom}-${publishTo}`}
+            label="发布时间"
+            initialFrom={publishFrom}
+            initialTo={publishTo}
+            fromName="publishFrom"
+            toName="publishTo"
+            rangeName=""
+            className="w-[270px]"
           />
         </FilterBar>
       </form>
