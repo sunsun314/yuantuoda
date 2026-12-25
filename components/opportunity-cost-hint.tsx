@@ -59,7 +59,7 @@ export function OpportunityCostHint({
       <span className="text-ink-muted">
         {waiting
           ? "已进入核实，等待投标负责人审批。通过后进入投递，可生成投递。"
-          : "组合已采用，当前是定商。提交后进入核实，由投标负责人核价。"}
+          : "组合已采用，当前是定商。提交后进入核实，由投标负责人核价；投标负责人可到定商页或询价页继续调整。"}
       </span>
       {canSee ? (
         <Link href={`/opportunities/${id}/cost`} className="link">

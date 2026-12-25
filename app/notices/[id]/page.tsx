@@ -9,7 +9,7 @@ import {
   remainingLabel,
   remainingToneClass,
 } from "@/components/format";
-import { CLASSIFICATION_LABELS } from "@/lib/notice-display";
+import { CLASSIFICATION_LABELS, screeningStatusLabel } from "@/lib/notice-display";
 import type { Classification } from "@/components/app-types";
 import { NoticeAiStatusBadges } from "@/components/notice-ai-status";
 import { NoticeCaseAction } from "@/components/notice-case-action";
@@ -43,12 +43,22 @@ function fileSizeLabel(size: number): string {
   return `${Math.max(1, Math.round(size / 1024))} KB`;
 }
 
+function resolveReturnHref(value: string | string[] | undefined): string {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (!raw || !raw.startsWith("/notices")) return "/notices";
+  if (raw !== "/notices" && !raw.startsWith("/notices?")) return "/notices";
+  return raw;
+}
+
 export default async function NoticeDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const { id } = await params;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const returnHref = resolveReturnHref(query.returnTo);
   const result = await getNotice({ id });
   const notice = result.ok ? toNoticeDetail(result.data) : null;
   const materialResult = result.ok
@@ -79,7 +89,7 @@ export default async function NoticeDetailPage({
             title={`未找到标讯 ${id}`}
             description="该标讯可能已被移除，或者链接中的编号不正确。"
             action={
-              <Link href="/notices" className={buttonClass()}>
+              <Link href={returnHref} className={buttonClass()}>
                 返回 AI 投标标讯列表
               </Link>
             }
@@ -128,7 +138,7 @@ export default async function NoticeDetailPage({
                 标讯补充过文件，请重新查看
               </span>
             ) : null}
-            <Link href="/notices" className={buttonClass({ variant: "secondary" })}>
+            <Link href={returnHref} className={buttonClass({ variant: "secondary" })}>
               返回列表
             </Link>
             <NoticeLogButton noticeId={notice.id} title={notice.title} />
@@ -139,7 +149,7 @@ export default async function NoticeDetailPage({
             {notice.stage !== "ABANDONED" &&
             notice.stage !== "FAILED" &&
             !notice.opportunityId ? (
-              <NoticeVoidAction noticeId={notice.id} />
+              <NoticeVoidAction noticeId={notice.id} redirectTo={returnHref} />
             ) : null}
             <NoticeCaseAction
               noticeId={notice.id}
@@ -269,7 +279,7 @@ export default async function NoticeDetailPage({
                     : "该条未附带 PDF / Word / Excel 文件；解析结果仍可查看。"
                 }
                 action={
-                  <Link href="/notices" className={buttonClass({ variant: "secondary" })}>
+                  <Link href={returnHref} className={buttonClass({ variant: "secondary" })}>
                     返回 AI 投标标讯列表
                   </Link>
                 }
@@ -324,11 +334,7 @@ export default async function NoticeDetailPage({
                         : "bg-surface text-ink-muted",
                   )}
                 >
-                  {parsed.aiScreening === "PASSED"
-                    ? "通过"
-                    : parsed.aiScreening === "FAILED"
-                      ? "未通过"
-                      : "未识别"}
+                  {screeningStatusLabel(parsed.aiScreening)}
                 </span>
                 {parsed.screeningSource ? (
                   <span className="text-[11px] text-ink-faint">

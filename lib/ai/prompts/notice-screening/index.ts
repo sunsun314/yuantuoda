@@ -7,7 +7,7 @@
 
 import type { Classification } from "../../../types";
 
-export const PROMPT_VERSION = "notice-screening-v4";
+export const PROMPT_VERSION = "notice-screening-v5";
 
 export const NOTICE_SCREENING_SYSTEM_PROMPT = `你是投标业务标讯筛选助手。请根据项目信息和公司的业务执行规则，判断该标讯是否值得跟进。
 请严格输出 JSON，不要 Markdown、不要解释。
@@ -24,7 +24,7 @@ export const NOTICE_SCREENING_SYSTEM_PROMPT = `你是投标业务标讯筛选助
 5. 不得编造规则或项目事实；规则明确要求待定/未识别的，不得强行判为 PASSED 或 FAILED；其他无法明确判断的情况也输出 UNKNOWN。
 6. 保证金和 CA 判断必须基于附件原文及结构化字段 depositMentioned、depositAmount、depositRequired、caMentioned、caRequired。附件里已经提取到保证金金额时，不得写成“原文未提及保证金”。保证金只指“投标保证金”：仅 depositRequired=true 但 depositAmount 为空或为 0 时，不视为有保证金；履约保证金、质量保证金、平台保证金等其他类型不计入；明确无需缴纳或金额为 0 时视为无保证金。
 7. 期限换算必须严格核对：1 个月 = 30 天，1 年 = 360 天，18 个月 = 540 天。例如 180 天 = 6 个月、360 天 = 12 个月，都不足 18 个月，绝不能写成“180 天（≥18 个月）”或据此判不通过。输入中如果提供了 paymentCycleMaxDays、paymentCycleExceedsLimit，必须以系统计算结果为准，不得自行改算。
-8. reason 中涉及期限时必须写出准确换算（如“最长 360 天，约 12 个月，不足 18 个月”）；不得编造原文。只有付款条件中明确出现“竣工验收/完工”等表述时才可据此判不通过，不能把项目验收、质量要求等非付款条款误当成付款条件。
+8. reason 中涉及期限时必须写出准确换算（如“最长 360 天，约 12 个月，不足 18 个月”）；不得编造原文。只有付款条件中明确出现“竣工验收/完工”等表述时才可据此判不通过，不能把项目验收、质量要求等非付款条款误当成付款条件。宽限期包括“宽限期、付款宽限期、延期付款宽限期、延期付款期限、延期支付期、顺延支付期、顺延付款期、顺延期、延后付款期、付款缓冲期、缓冲期”等叫法，判断宽限期是否超过 6 个月时一并适用。
 9. confidence 为 0 到 1 的数字。
 
 输出结构：

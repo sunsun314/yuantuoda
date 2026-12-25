@@ -426,6 +426,7 @@ export default function DocumentsPage() {
       <section className="card mb-4 px-5 py-4">
         <TenderAttachments
           files={opportunity?.files ?? []}
+          title="项目官方招标文件"
           description="生成报价文件前请查看招标附件，确认报价文件模板、格式和提交要求。"
         />
       </section>
@@ -450,7 +451,7 @@ export default function DocumentsPage() {
 <section className="card mb-4 px-5 py-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-[14px] font-semibold text-ink">投标公司</h2>
+            <h2 className="text-[14px] font-semibold text-ink">公司资质模板</h2>
             <p className="mt-1 max-w-2xl text-[12px] leading-5 text-ink-muted">
               报价文件将使用所选公司的全称、信用代码、法定代表人、联系方式、地址与公章，按招标 Word 原件生成 DOCX。
             </p>
@@ -557,7 +558,7 @@ export default function DocumentsPage() {
         <section>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <h2 className="text-[14px] font-semibold text-ink">报价文件</h2>
+              <h2 className="text-[14px] font-semibold text-ink">自动生成报价文件</h2>
               <span className="rounded-full bg-surface px-2 text-[11px] leading-5 text-ink-muted">
                 {quoteRows.length} 个
               </span>

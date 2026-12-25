@@ -23,29 +23,36 @@ function planKey(picks: Array<{ groupId: string; quoteId: string }>): string {
     .join("|");
 }
 
+/**
+ * 定商页的供应商组合区域。
+ * - QUOTED / SUPPLIER_SELECTED：展示推荐组合，任何用户都可采用或按组调整；
+ * - VERIFIED：投标负责人可继续调整组合，保存后同步更新待审批核价，
+ *   其他角色只读查看；
+ * - 后续阶段：只读查看已采用组合。
+ */
 export function GroupQuotePlans({
   opportunityId,
-  onApplied,
-  mode = "adopt",
-  approvalReady = false,
+  stage,
   initialPicks,
-  onAdvance,
-  onBack,
+  onApplied,
 }: {
   opportunityId: string;
-  onApplied: () => void;
-  /** lead：投标负责人按当前报价直接改选组合，进入审批后可自审自批。 */
-  mode?: "adopt" | "lead";
-  /** 已经定商，页面上方有「提交审批」。 */
-  approvalReady?: boolean;
+  stage: string;
   initialPicks?: Record<string, string>;
-  onAdvance?: (picks: Record<string, string>) => Promise<void>;
-  onBack?: () => void;
+  onApplied?: () => void;
 }) {
   const { show } = useToast();
   const user = useDemoUser();
-  const isLead = mode === "lead";
-  const canAdopt = mode === "adopt" && user ? user.role !== "BID_LEAD" : false;
+  const isLead = user?.role === "BID_LEAD" || user?.role === "ADMIN";
+  const updatingApproval = stage === "VERIFIED" && isLead;
+  const preApprovalEditable = stage === "QUOTED" || stage === "SUPPLIER_SELECTED";
+  const readOnly = !preApprovalEditable && !updatingApproval;
+  const optionsOnly = updatingApproval || readOnly;
+  const canAdopt = preApprovalEditable;
+  const canEditQuotes =
+    stage === "QUOTED" ||
+    (isLead && (stage === "SUPPLIER_SELECTED" || stage === "VERIFIED"));
+
   const initialPicksRef = useRef(initialPicks);
   initialPicksRef.current = initialPicks;
   const [data, setData] = useState<GroupQuotePlanSet | null>(null);
@@ -59,8 +66,8 @@ export function GroupQuotePlans({
     setError(null);
     try {
       let next: GroupQuotePlanSet | null = null;
-      if (isLead) {
-        // 投标负责人调整报价后直接读取当前报价选项，不再调用 AI 重新推荐
+      if (optionsOnly) {
+        // 已提交审批或已完成后只读取当前报价选项，不再调用 AI 重新推荐
         const options = await getGroupQuoteOptions({ opportunityId });
         if (!options.ok) {
           setError(options.error);
@@ -100,7 +107,7 @@ export function GroupQuotePlans({
     } finally {
       setLoading(false);
     }
-  }, [isLead, opportunityId]);
+  }, [opportunityId, optionsOnly]);
 
   useEffect(() => {
     void load();
@@ -127,7 +134,7 @@ export function GroupQuotePlans({
       group.options.some((option) => option.quoteId === picks[group.groupId]),
     );
 
-  const applyPicks = async (nextPicks: Record<string, string>) => {
+  const savePicks = async (nextPicks: Record<string, string>) => {
     if (!data) return;
     setApplying(true);
     try {
@@ -135,6 +142,7 @@ export function GroupQuotePlans({
         opportunityId,
         actorId: readDemoUser()?.id,
         submitForApproval: false,
+        leadReview: updatingApproval,
         picks: data.groups.map((group) => ({
           groupId: group.groupId,
           quoteId: nextPicks[group.groupId] ?? "",
@@ -144,10 +152,16 @@ export function GroupQuotePlans({
         show(result.error, "error");
         return;
       }
-      show("已进入定商。请再提交审批，进入核实。");
-      onApplied();
+      if (updatingApproval) {
+        show("组合已更新，待审批核价已同步");
+      } else if (stage === "QUOTED") {
+        show("已进入定商。请再提交审批，进入核实。");
+      } else {
+        show("供应商组合已保存");
+      }
+      onApplied?.();
     } catch {
-      show("采用供应商组合失败，请稍后重试", "error");
+      show("保存供应商组合失败，请稍后重试", "error");
     } finally {
       setApplying(false);
     }
@@ -204,20 +218,35 @@ export function GroupQuotePlans({
 
   if (!data) return null;
 
+  const title = updatingApproval
+    ? "投标负责人调整报价组合"
+    : readOnly
+      ? "已采用供应商组合"
+      : stage === "SUPPLIER_SELECTED"
+        ? "供应商组合确认"
+        : "供应商组合推荐";
+  const description = updatingApproval
+    ? "按当前报价明细直接选择每一组的供应商，保存后同步更新待审批核价；需要改报价可先去询价页编辑。"
+    : readOnly
+      ? stage === "VERIFIED"
+        ? "已提交审批，等待投标负责人核实；组合仅供查看。"
+        : "组合已确认，仅供查看。"
+      : stage === "SUPPLIER_SELECTED"
+        ? "可继续按每个物料组调整供应商；保存后仍处于定商，请提交审批进入核实。"
+        : "采用后进入定商，不会立刻送审。确认组合后，请提交审批进入核实。"
+
   return (
     <section className="space-y-4">
       <div className="card px-5 py-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[14px] font-semibold text-ink">
-                {isLead ? "报价组合确认" : "供应商组合推荐"}
-              </h2>
-              {isLead ? (
+              <h2 className="text-[14px] font-semibold text-ink">{title}</h2>
+              {updatingApproval ? (
                 <span className="rounded-md bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand">
                   当前报价
                 </span>
-              ) : (
+              ) : data.plans.length > 0 ? (
                 <span
                   className={cn(
                     "rounded-md px-2 py-0.5 text-[11px] font-medium",
@@ -228,55 +257,36 @@ export function GroupQuotePlans({
                 >
                   {data.source === "AI" ? "AI 推荐" : "规则方案"}
                 </span>
-              )}
+              ) : null}
             </div>
             <p className="mt-1 max-w-3xl text-[12px] leading-5 text-ink-muted">{data.summary}</p>
-            <p className="mt-1 max-w-3xl text-[12px] leading-5 text-ink-muted">
-              {isLead
-                ? "按当前报价明细直接选择每一组的供应商，不再调用 AI 重新推荐。保存组合后进入待审批，投标负责人确认后可直接审批通过。"
-                : canAdopt
-                  ? "采用后进入定商，不会立刻送审。确认组合后，再点页面上方的「提交审批」进入核实。"
-                  : approvalReady
-                    ? "组合已采用。点页面上方的「提交审批」进入核实。"
-                    : "由业务员采用组合。采用后点页面上方的「提交审批」进入核实。"}
-            </p>
+            <p className="mt-1 max-w-3xl text-[12px] leading-5 text-ink-muted">{description}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {isLead ? (
-              <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void load()}
-                  disabled={loading || applying}
-                >
-                  刷新报价
-                </Button>
-                <Link
-                  href={`/opportunities/${opportunityId}/quotes`}
-                  className={buttonClass({ variant: "secondary", size: "sm" })}
-                >
-                  编辑 / 新增报价
-                </Link>
-                {onBack ? (
-                  <Button variant="ghost" size="sm" onClick={onBack} disabled={applying}>
-                    返回审批
-                  </Button>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <Button variant="secondary" size="sm" onClick={() => void regenerate()} disabled={loading || applying}>
-                  重新推荐
-                </Button>
-                <Link
-                  href={`/opportunities/${opportunityId}/quotes`}
-                  className={buttonClass({ variant: "secondary", size: "sm" })}
-                >
-                  返回报价
-                </Link>
-              </>
-            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void load()}
+              disabled={loading || applying}
+            >
+              刷新组合
+            </Button>
+            {canAdopt ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void regenerate()}
+                disabled={loading || applying}
+              >
+                重新推荐
+              </Button>
+            ) : null}
+            <Link
+              href={`/opportunities/${opportunityId}/quotes`}
+              className={buttonClass({ variant: "secondary", size: "sm" })}
+            >
+              {canEditQuotes ? "编辑 / 新增报价" : "查看报价"}
+            </Link>
           </div>
         </div>
       </div>
@@ -316,27 +326,39 @@ export function GroupQuotePlans({
                   );
                 })}
               </ul>
-              <div className="mt-3 flex justify-end gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={applying}
-                  onClick={() =>
-                    setPicks(
-                      Object.fromEntries(plan.picks.map((pick) => [pick.groupId, pick.quoteId])),
-                    )
-                  }
-                >
-                  填入下方
-                </Button>
-                {canAdopt ? (
-                  <Button size="sm" disabled={applying} onClick={() => void applyPicks(
-                    Object.fromEntries(plan.picks.map((pick) => [pick.groupId, pick.quoteId])),
-                  )}>
-                    {applying ? "采用中…" : "采用组合"}
+              {canAdopt ? (
+                <div className="mt-3 flex justify-end gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={applying}
+                    onClick={() =>
+                      setPicks(
+                        Object.fromEntries(plan.picks.map((pick) => [pick.groupId, pick.quoteId])),
+                      )
+                    }
+                  >
+                    填入下方
                   </Button>
-                ) : null}
-              </div>
+                  <Button
+                    size="sm"
+                    disabled={applying}
+                    onClick={() =>
+                      void savePicks(
+                        Object.fromEntries(
+                          plan.picks.map((pick) => [pick.groupId, pick.quoteId]),
+                        ),
+                      )
+                    }
+                  >
+                    {applying
+                      ? "保存中…"
+                      : stage === "SUPPLIER_SELECTED"
+                        ? "保存组合"
+                        : "采用组合"}
+                  </Button>
+                </div>
+              ) : null}
             </article>
           );
           })}
@@ -347,14 +369,20 @@ export function GroupQuotePlans({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-[13px] font-medium text-ink">
-              {isLead ? "选择每一组供应商" : "自己组织组合"}
+              {updatingApproval
+                ? "选择每一组供应商"
+                : readOnly
+                  ? "当前采用的组合"
+                  : "自己组织组合"}
             </h3>
             <p className="mt-1 text-[12px] leading-5 text-ink-muted">
-              {isLead
+              {updatingApproval
                 ? "每一组都可以选择当前已录入单价的供应商（含新增报价的供应商）。"
-                : activePlan
-                  ? `当前与「${activePlan.title}」一致。改某一组后即成为自定义组合。`
-                  : "当前是自定义组合。每一组都可以换成已录入单价的供应商。"}
+                : readOnly
+                  ? "以下为已确认的供应商组合。"
+                  : activePlan
+                    ? `当前与「${activePlan.title}」一致。改某一组后即成为自定义组合。`
+                    : "当前是自定义组合。每一组都可以换成已录入单价的供应商。"}
             </p>
           </div>
           <div className="text-right">
@@ -369,7 +397,7 @@ export function GroupQuotePlans({
               <select
                 className="select h-9 min-w-[16rem] max-w-full text-[13px]"
                 value={picks[group.groupId] ?? ""}
-                disabled={applying}
+                disabled={readOnly || applying}
                 onChange={(event) =>
                   setPicks((current) => ({ ...current, [group.groupId]: event.target.value }))
                 }
@@ -386,28 +414,26 @@ export function GroupQuotePlans({
           ))}
         </div>
         <div className="mt-3 flex justify-end">
-          {mode === "lead" ? (
+          {updatingApproval ? (
             <Button
               disabled={!ready || applying}
-              onClick={() => {
-                if (!onAdvance) return;
-                setApplying(true);
-                void onAdvance(picks)
-                  .catch(() => show("进入待审批失败，请稍后重试", "error"))
-                  .finally(() => setApplying(false));
-              }}
+              onClick={() => void savePicks(picks)}
             >
-              {applying ? "保存中…" : "保存组合并进入审批"}
+              {applying ? "保存中…" : "保存组合并更新待审批"}
             </Button>
           ) : canAdopt ? (
-            <Button disabled={!ready || applying} onClick={() => void applyPicks(picks)}>
-              {applying ? "采用中…" : "确认组合"}
+            <Button disabled={!ready || applying} onClick={() => void savePicks(picks)}>
+              {applying
+                ? "保存中…"
+                : stage === "SUPPLIER_SELECTED"
+                  ? "保存组合"
+                  : "确认组合"}
             </Button>
           ) : (
             <p className="text-[12px] text-ink-muted">
-              {approvalReady
-                ? "请点页面上方的「提交审批」进入核实。"
-                : "由业务员采用组合后再提交审批。"}
+              {stage === "VERIFIED"
+                ? "已提交审批，等待投标负责人核实。"
+                : "组合已确认，仅供查看。"}
             </p>
           )}
         </div>

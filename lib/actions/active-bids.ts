@@ -15,7 +15,6 @@ import { roleLabel } from "@/components/demo-user";
 import { prisma } from "../db";
 import { decimalToNumber, daysLeft, parseShanghaiDayRange, pickId } from "../convert";
 import { isEffectiveQuote, stageLabel } from "../flow";
-import { regionName } from "../dictionaries";
 import { effectiveTenderCode } from "../tender-title";
 import type {
   ActionResult,
@@ -171,8 +170,6 @@ export async function listActiveBids(
         tenderCode: effectiveTenderCode(row),
         externalId: row.externalId,
         purchaser: row.purchaser,
-        regionCode: row.regionCode,
-        regionName: regionName(row.regionCode),
         stage: row.stage as Stage,
         stageLabel: stageLabel(row.stage),
         publishAt: row.publishAt ? row.publishAt.toISOString() : null,

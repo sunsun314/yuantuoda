@@ -186,15 +186,14 @@ export function standardizeMaterialTable(input: MaterialTable): MaterialTable {
     item.remark,
   ]);
 
+  // 验收方式已下沉到每个产品行，不再保留表级/产品组级验收方式字段
+  const { acceptanceMethod: _legacyAcceptance, ...rest } = input;
+  void _legacyAcceptance;
   return {
-    ...input,
+    ...rest,
     items,
     columns,
     rows,
-    acceptanceMethod:
-      items.find((item) => item.acceptanceMethod)?.acceptanceMethod ||
-      defaultAcceptance ||
-      null,
     groups,
   };
 }

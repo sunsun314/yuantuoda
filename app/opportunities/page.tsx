@@ -164,14 +164,11 @@ export default async function ActiveBidsPage({
     },
     {
       key: "purchaser",
-      header: "采购人 / 地区",
+      header: "采购人",
       width: "min-w-[150px]",
       render: (item) => (
-        <div className="min-w-0">
-          <div className="max-w-[170px] truncate text-[13px] text-ink-muted">
-            {item.purchaser ?? "—"}
-          </div>
-          <div className="text-[12px] text-ink-faint">{item.regionName ?? "—"}</div>
+        <div className="max-w-[170px] truncate text-[13px] text-ink-muted" title={item.purchaser ?? "—"}>
+          {item.purchaser ?? "—"}
         </div>
       ),
     },

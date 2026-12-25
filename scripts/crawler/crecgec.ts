@@ -17,6 +17,11 @@
  * 6. 没有新公告时只记录一轮成功（新增 0）。
  *
  * 默认无头；如需看页面：CRECGEC_HEADLESS=0 npm run crawler:crecgec
+ *
+ * 可选节流环境变量（毫秒，设为 0 关闭）：
+ *   CRECGEC_PAGE_DELAY_MS      翻页间隔，默认 1000
+ *   CRECGEC_ITEM_DELAY_MS      每条公告处理间隔，默认 3000
+ *   CRECGEC_DOWNLOAD_DELAY_MS  每个附件下载间隔，默认 500
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -30,7 +35,11 @@ import {
 } from "./crecgec-auth";
 
 import { prisma } from "../../lib/db";
-import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
+import {
+  enqueueAiParseJobOnce,
+  findCrawlDuplicate,
+  normalizeCrawlTitle,
+} from "../../lib/crawler-dedup";
 import { classifyNotice } from "../../lib/actions/notice-classify";
 import { screenNotice } from "../../lib/actions/notice-screening";
 import { stringifyJson } from "../../lib/json";
@@ -43,6 +52,7 @@ import {
   type PageTableSnapshot,
 } from "./extract";
 import { generateItemsPdf } from "./items-pdf";
+import { envDelayMs, sleep } from "./pacing";
 import { parseCrecgecDeposit } from "./crecgec-deposit";
 import {
   downloadSupplierResponseAttachments,
@@ -72,7 +82,12 @@ const FILTER_NOTICE_TYPE = "采购公告";
 const FILTER_PURCHASE_TYPE = "询价采购";
 const FILTER_CATEGORIES = ["物资", "机械设备"] as const;
 const FILTER_TIME_RANGE = "近一周";
-const MAX_LIST_PAGES = 3;
+/** 列表按发布时间滚动，单轮最多扫描前 50 页（约 500 条），避免只看前 3 页漏掉公告。 */
+const MAX_LIST_PAGES = 50;
+/** 节流间隔：可通过环境变量调整，设为 0 关闭。 */
+const PAGE_DELAY_MS = envDelayMs("CRECGEC_PAGE_DELAY_MS", 1000);
+const ITEM_DELAY_MS = envDelayMs("CRECGEC_ITEM_DELAY_MS", 3000);
+const DOWNLOAD_DELAY_MS = envDelayMs("CRECGEC_DOWNLOAD_DELAY_MS", 500);
 
 interface Candidate {
   title: string;
@@ -94,7 +109,7 @@ interface ListRow {
 }
 
 interface CandidateSearchResult {
-  next: Candidate | null;
+  candidates: Candidate[];
   scanned: number;
 }
 
@@ -297,14 +312,19 @@ async function goToNextListPage(page: Page): Promise<boolean> {
     .waitFor({ state: "visible", timeout: 20_000 })
     .catch(() => undefined);
   await page.waitForTimeout(300);
+  await sleep(PAGE_DELAY_MS);
   return true;
 }
 
-async function findNextCandidate(
+async function findNextCandidates(
   page: Page,
   runId: number,
+  limit: number,
 ): Promise<CandidateSearchResult> {
   let scanned = 0;
+  const candidates: Candidate[] = [];
+  const pendingExternalIds = new Set<string>();
+  const pendingTitleKeys = new Set<string>();
   // 两类都要抓；按运行轮次轮换优先顺序，避免物资一直占满、机械设备饿死。
   const categories =
     runId % 2 === 0
@@ -312,15 +332,26 @@ async function findNextCandidate(
       : [...FILTER_CATEGORIES].reverse();
 
   for (const category of categories) {
+    if (candidates.length >= limit) break;
     await applyNoticeFilters(page, category);
     console.log(`[crawler:crecgec] 已应用筛选：${category} / 询价采购 / 近一周`);
 
-    for (let pageNo = 0; pageNo < MAX_LIST_PAGES; pageNo += 1) {
+    for (
+      let pageNo = 0;
+      pageNo < MAX_LIST_PAGES && candidates.length < limit;
+      pageNo += 1
+    ) {
       const rows = await readNoticeRows(page);
       if (rows.length === 0) break;
+      console.log(
+        `[crawler:crecgec] 扫描列表：${category} 第 ${pageNo + 1} 页，${rows.length} 条`,
+      );
 
       for (const row of rows) {
+        if (candidates.length >= limit) break;
         scanned += 1;
+        const pendingTitleKey = `${row.purchaser.trim()}\u0000${normalizeCrawlTitle(row.title)}`;
+        if (pendingTitleKeys.has(pendingTitleKey)) continue;
 
         const byTitle = await findCrawlDuplicate({
           source: SOURCE,
@@ -344,6 +375,7 @@ async function findNextCandidate(
           );
         }
         if (!opened) continue;
+        if (pendingExternalIds.has(opened.externalId)) continue;
 
         const duplicate = await findCrawlDuplicate({
           source: SOURCE,
@@ -359,20 +391,18 @@ async function findNextCandidate(
           continue;
         }
 
-        return {
-          next: {
-            title: row.title,
-            href: opened.href,
-            externalId: opened.externalId,
-            publishDate: row.publishDate,
-            kind: opened.href.includes("noticexj-detail")
-              ? "inquiry"
-              : "notice",
-          },
-          scanned,
-        };
+        pendingExternalIds.add(opened.externalId);
+        pendingTitleKeys.add(pendingTitleKey);
+        candidates.push({
+          title: row.title,
+          href: opened.href,
+          externalId: opened.externalId,
+          publishDate: row.publishDate,
+          kind: opened.href.includes("noticexj-detail") ? "inquiry" : "notice",
+        });
       }
 
+      if (candidates.length >= limit) break;
       try {
         if (!(await goToNextListPage(page))) break;
       } catch (error) {
@@ -385,7 +415,7 @@ async function findNextCandidate(
     }
   }
 
-  return { next: null, scanned };
+  return { candidates, scanned };
 }
 
 async function downloadAttachments(
@@ -408,6 +438,7 @@ async function downloadAttachments(
       const fileUrl = iframeUrl.searchParams.get("file");
       if (!fileUrl || seen.has(fileUrl)) continue;
       seen.add(fileUrl);
+      await sleep(DOWNLOAD_DELAY_MS);
       attempted += 1;
       const response = await context.request.get(fileUrl, {
         timeout: 60_000,
@@ -455,6 +486,7 @@ async function downloadAttachments(
       : new URL(anchor.href, page.url()).toString();
     if (seen.has(absolute)) continue;
     seen.add(absolute);
+    await sleep(DOWNLOAD_DELAY_MS);
     attempted += 1;
 
     try {
@@ -879,11 +911,15 @@ async function main(): Promise<void> {
     await waitForNoticeListReady(page);
 
     const maxItems = config.maxItemsPerRun;
+    console.log(
+      `[crawler:crecgec] 间隔设置：翻页 ${PAGE_DELAY_MS}ms，每条公告 ${ITEM_DELAY_MS}ms，每个附件 ${DOWNLOAD_DELAY_MS}ms`,
+    );
     const items: CollectedNotice[] = [];
     let scannedTotal = 0;
     let lastError: string | null = null;
-    let attempts = 0;
-    const maxAttempts = maxItems + 3;
+    const debugOnlyId = process.env.CRECGEC_ONLY_ID?.trim() || "";
+    const debugOnlyUrl = process.env.CRECGEC_ONLY_URL?.trim() || "";
+    const debugOnlyTarget = Boolean(debugOnlyId || debugOnlyUrl);
 
     const updateProgress = async (): Promise<void> => {
       await prisma.crawlRun
@@ -905,24 +941,42 @@ async function main(): Promise<void> {
         .catch(() => undefined);
     };
 
-    while (items.length < maxItems && attempts < maxAttempts) {
-      attempts += 1;
-      if (attempts > 1) {
-        await page.goto(NOTICE_URL, {
-          waitUntil: "domcontentloaded",
-          timeout: 60_000,
-        });
-        await waitForNoticeListReady(page);
+    let candidates: Candidate[] = [];
+    if (debugOnlyTarget) {
+      const href =
+        debugOnlyUrl ||
+        `https://eproport.crecgec.com/#/notice/noticexj-detail?projectId=${debugOnlyId}&tenantId=1`;
+      const decoded = decodeRedirect(href);
+      const externalId = debugOnlyId || decoded.externalId;
+      if (!externalId) {
+        console.warn("[crawler:crecgec] CRECGEC_ONLY_ID / URL 未解析出公告 ID");
+      } else {
+        candidates = [
+          {
+            title: "",
+            href,
+            externalId,
+            publishDate: "",
+            kind: href.includes("noticexj-detail") ? "inquiry" : "notice",
+          },
+        ];
+        console.log(`[crawler:crecgec] 调试模式仅处理指定公告：${externalId}`);
       }
-      const { next, scanned } = await findNextCandidate(page, run.id + attempts - 1);
-      scannedTotal += scanned;
-      if (!next) {
+    } else {
+      // 一次遍历列表收集本轮候选，避免每采一条都回到列表第一页重扫
+      const found = await findNextCandidates(page, run.id, maxItems);
+      candidates = found.candidates;
+      scannedTotal += found.scanned;
+      if (candidates.length === 0) {
         console.log(
-          `[crawler:crecgec] 第 ${attempts} 次查找没有新公告（累计扫描 ${scannedTotal} 条）`,
+          `[crawler:crecgec] 本轮查找没有新公告（累计扫描 ${scannedTotal} 条）`,
         );
-        await updateProgress();
-        break;
       }
+    }
+    await updateProgress();
+
+    for (const [index, next] of candidates.entries()) {
+      if (items.length >= maxItems) break;
       try {
         const item = await processCandidate(page, context, next, run.id);
         if (item) {
@@ -941,6 +995,16 @@ async function main(): Promise<void> {
         );
         await updateProgress();
         break;
+      }
+      if (
+        ITEM_DELAY_MS > 0 &&
+        index < candidates.length - 1 &&
+        items.length < maxItems
+      ) {
+        console.log(
+          `[crawler:crecgec] 等待 ${(ITEM_DELAY_MS / 1000).toFixed(1)} 秒后处理下一条`,
+        );
+        await sleep(ITEM_DELAY_MS);
       }
     }
 

@@ -515,6 +515,28 @@ export async function submitCostForApproval(input: {
           });
         }
       }
+      if ((!cost || cost.landedCost <= 0) && opportunity.selectedQuoteId) {
+        const selected = await tx.supplierQuote.findFirst({
+          where: { id: opportunity.selectedQuoteId, opportunityId },
+          include: { supplier: { select: { name: true } } },
+        });
+        if (selected) {
+          const parts = {
+            goodsCost: decimalToNumber(selected.goodsCost) ?? 0,
+            freightCost: decimalToNumber(selected.freightCost) ?? 0,
+            taxCost: decimalToNumber(selected.taxCost) ?? 0,
+            otherCost: decimalToNumber(selected.otherCost) ?? 0,
+          };
+          if (parts.goodsCost + parts.freightCost + parts.taxCost + parts.otherCost > 0) {
+            cost = buildCostJson(parts, DEFAULT_TARGET_MARGIN);
+            groupedSupplierName = selected.supplier.name;
+            await tx.opportunity.update({
+              where: { id: opportunityId },
+              data: { costJson: stringifyJson(cost), updatedAt: new Date() },
+            });
+          }
+        }
+      }
       if (!cost || cost.landedCost <= 0) {
         return { ok: false, code: "NO_COST", error: "请先保存成本卡再提交核价" };
       }

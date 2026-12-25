@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ApprovalConfirmations,
   ApprovalCorrectionButton,
@@ -14,9 +14,7 @@ import { ErrorState } from "@/components/error-state";
 import { readDemoUser, type DemoUser } from "@/components/demo-user";
 import { formatDateTime } from "@/components/format";
 import { Money } from "@/components/money";
-import { GroupQuotePlans } from "@/components/group-quote-plans";
 import { MarginAdviceCard } from "@/components/margin-advice-card";
-import { QuoteRecommendation } from "@/components/quote-recommendation";
 import { StatusTag } from "@/components/status-tag";
 import {
   fetchCost,
@@ -24,12 +22,9 @@ import {
   submitCostApproval,
   toCostSheet,
 } from "@/components/cost-data";
-import { fetchQuoteRecommendations } from "@/components/quote-data";
-import type { QuoteRecommendationItem } from "@/components/quote-types";
 import type {
   ApprovalRawInfo,
   OpportunityDetail,
-  QuoteAdvice,
 } from "@/lib/types";
 import type { CostSheet, SaveCostInput } from "@/components/cost-types";
 import { SupplierPhotoGapDialog } from "@/components/supplier-photo-gap-dialog";
@@ -38,11 +33,9 @@ import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { approveApproval } from "@/lib/actions/approval";
 import { getOpportunity } from "@/lib/actions/opportunity";
-import { generateQuoteAdvice, getQuoteAdvice } from "@/lib/actions/quote-advice";
 import { isModuleUnlocked, moduleLockHint } from "@/lib/flow";
 import { generateMarginAdvice, getMarginAdvice } from "@/lib/actions/margin-advice";
 import type { MarginAdvice } from "@/lib/margin-advice";
-import { applyGroupQuotePlan, selectQuote } from "@/lib/actions/quote";
 
 /** 阶段达到「已定价」后，成本卡必然已签署（用于 signedAt 缺失时兜底） */
 const SIGNED_STAGES = ["PRICED", "DOC_READY", "SUBMITTED", "WON", "LOST"];
@@ -50,12 +43,8 @@ const SIGNED_STAGES = ["PRICED", "DOC_READY", "SUBMITTED", "WON", "LOST"];
 interface OpportunityBrief {
   title: string | null;
   stage: string;
-  projectCode: string | null;
   selectedSupplierName: string | null;
-  quoteId: string | null;
-  bidPrice: number | null;
   groupedInquiry: boolean;
-  groupSelections: Array<{ groupId: string; quoteId: string }>;
 }
 
 interface FormState {
@@ -256,10 +245,6 @@ export default function CostPage() {
   const [saving, setSaving] = useState(false);
   const [signing, setSigning] = useState(false);
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
-  const [recommendations, setRecommendations] = useState<QuoteRecommendationItem[]>([]);
-  const [recommendationLoading, setRecommendationLoading] = useState(true);
-  const [recommendationError, setRecommendationError] = useState<string | null>(null);
-  const [adoptingId, setAdoptingId] = useState<string | null>(null);
   const [approvalSubmitted, setApprovalSubmitted] = useState(false);
   const [currentUser, setCurrentUser] = useState<DemoUser | null>(null);
   const [approvalBusy, setApprovalBusy] = useState(false);
@@ -267,15 +252,9 @@ export default function CostPage() {
   const [supplierConfirmed, setSupplierConfirmed] = useState(false);
   const [productConfirmed, setProductConfirmed] = useState(false);
   const [submitConfirmOpen, setSubmitConfirmOpen] = useState(false);
-  const [advice, setAdvice] = useState<QuoteAdvice | null>(null);
-  const [adviceLoading, setAdviceLoading] = useState(true);
-  const [adviceError, setAdviceError] = useState<string | null>(null);
-  const [leadStep, setLeadStep] = useState<"review" | "approval">("review");
-  const [adjustingQuotes, setAdjustingQuotes] = useState(false);
   const [marginAdvice, setMarginAdvice] = useState<MarginAdvice | null>(null);
   const [marginAdviceLoading, setMarginAdviceLoading] = useState(false);
   const [rawInfoDetail, setRawInfoDetail] = useState<ApprovalRawInfo | null>(null);
-  const adviceRequested = useRef(false);
 
   useEffect(() => {
     setCurrentUser(readDemoUser());
@@ -309,15 +288,8 @@ export default function CostPage() {
           setOpportunity({
             title: detail.title,
             stage: detail.stage,
-            projectCode: detail.projectCode ?? null,
             selectedSupplierName: detail.selectedQuote?.supplierName ?? null,
-            quoteId: detail.selectedQuote?.id ?? null,
-            bidPrice: detail.bidPrice ?? null,
             groupedInquiry: (detail.inquiryGroups?.length ?? 0) > 0,
-            groupSelections: (detail.groupSelections ?? []).map((item) => ({
-              groupId: item.groupId,
-              quoteId: item.quoteId,
-            })),
           });
         }
       })
@@ -336,119 +308,7 @@ export default function CostPage() {
     };
   }, [id, reloadToken]);
 
-  useEffect(() => {
-    let alive = true;
-    setRecommendationLoading(true);
-    setRecommendationError(null);
-    fetchQuoteRecommendations({ opportunityId: id })
-      .then((result) => {
-        if (!alive) return;
-        if (result.ok) setRecommendations(result.data);
-        else setRecommendationError(result.error);
-      })
-      .catch(() => {
-        if (alive) setRecommendationError("报价推荐加载失败，请稍后重试");
-      })
-      .finally(() => {
-        if (alive) setRecommendationLoading(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [id, reloadToken]);
-
-  useEffect(() => {
-    let alive = true;
-    adviceRequested.current = false;
-    setAdvice(null);
-    setAdviceError(null);
-    setAdviceLoading(true);
-
-    getQuoteAdvice({ opportunityId: id })
-      .then((result) => {
-        if (!alive) return;
-        if (result.ok) setAdvice(result.data);
-        else setAdviceError(result.error);
-      })
-      .catch(() => {
-        if (alive) setAdviceError("报价建议加载失败，请稍后重试");
-      })
-      .finally(() => {
-        if (alive) setAdviceLoading(false);
-      });
-
-    return () => {
-      alive = false;
-    };
-  }, [id, reloadToken]);
-
-  const runAdvice = useCallback(
-    async (force = false) => {
-      if (adviceRequested.current && !force) return;
-      adviceRequested.current = true;
-      setAdviceLoading(true);
-      setAdviceError(null);
-      try {
-        const user = readDemoUser();
-        const result = await generateQuoteAdvice({
-          opportunityId: id,
-          actorId: user?.id,
-        });
-        if (result.ok) {
-          setAdvice(result.data);
-        } else {
-          setAdviceError(result.error);
-        }
-      } catch {
-        setAdviceError("报价建议生成失败，请稍后重试");
-      } finally {
-        setAdviceLoading(false);
-      }
-    },
-    [id],
-  );
-
-  useEffect(() => {
-    if (loading) return;
-    if (!cost || cost.supplierId || opportunity?.quoteId) return;
-    if (recommendationLoading || recommendationError) return;
-    if (recommendations.length === 0) return;
-    if (advice || adviceLoading) return;
-    void runAdvice();
-  }, [
-    advice,
-    adviceLoading,
-    cost,
-    loading,
-    opportunity?.quoteId,
-    recommendationError,
-    recommendationLoading,
-    recommendations.length,
-    runAdvice,
-  ]);
-
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
-
-  const handleAdopt = useCallback(
-    async (quoteId: string) => {
-      setAdoptingId(quoteId);
-      try {
-        const result = await selectQuote({ opportunityId: id, quoteId });
-        if (result.ok) {
-          show("已采用推荐报价，继续完善成本卡");
-          reload();
-          router.refresh();
-        } else {
-          show(result.error, "error");
-        }
-      } catch {
-        show("采用报价失败，请稍后重试", "error");
-      } finally {
-        setAdoptingId(null);
-      }
-    },
-    [id, reload, router, show],
-  );
 
   const signed = Boolean(
     cost?.signedAt || (opportunity && SIGNED_STAGES.includes(opportunity.stage)),
@@ -613,28 +473,6 @@ export default function CostPage() {
     currentUser?.role === "BID_LEAD" || currentUser?.role === "ADMIN";
   const locked = Boolean(signed || approvalSubmitted);
 
-  const handleLeadAdvance = useCallback(
-    async (nextPicks: Record<string, string>) => {
-      const result = await applyGroupQuotePlan({
-        opportunityId: id,
-        actorId: readDemoUser()?.id,
-        leadReview: true,
-        picks: Object.entries(nextPicks).map(([groupId, quoteId]) => ({ groupId, quoteId })),
-      });
-      if (!result.ok) {
-        show(result.error, "error");
-        return;
-      }
-      show("组合已保存，请核对并审批");
-      setAdjustingQuotes(false);
-      setLeadStep("approval");
-      setApprovalSubmitted(true);
-      reload();
-      router.refresh();
-    },
-    [id, reload, router, show],
-  );
-
   const refreshMarginAdvice = useCallback(async () => {
     setMarginAdviceLoading(true);
     try {
@@ -653,14 +491,6 @@ export default function CostPage() {
 
   useEffect(() => {
     if (!id || loading || !currentUser) return;
-    if (
-      opportunity?.groupedInquiry &&
-      isBidLead &&
-      (adjustingQuotes || (leadStep === "review" && !approvalSubmitted)) &&
-      !signed
-    ) {
-      return;
-    }
     let alive = true;
     setMarginAdviceLoading(true);
     getMarginAdvice({ opportunityId: id })
@@ -687,14 +517,11 @@ export default function CostPage() {
       alive = false;
     };
   }, [
-    adjustingQuotes,
     approvalSubmitted,
     currentUser,
     id,
     isBidLead,
-    leadStep,
     loading,
-    opportunity?.groupedInquiry,
     show,
     signed,
   ]);
@@ -775,78 +602,19 @@ export default function CostPage() {
     );
   }
 
-  const noSupplier = !cost || (!cost.supplierId && !opportunity?.quoteId);
-  const leadReview =
-    Boolean(opportunity?.groupedInquiry) &&
-    !signed &&
-    isBidLead &&
-    (adjustingQuotes || (leadStep === "review" && !approvalSubmitted));
-
-  if (opportunity?.groupedInquiry && !signed && !currentUser) {
+  if (!cost || !cost.supplierId) {
     return (
-      <div className="grid grid-cols-3 gap-4">
-        <section className="card col-span-2 px-5 py-4">
-          <SkeletonBlock />
-        </section>
-        <aside className="card px-5 py-4">
-          <SkeletonBlock />
-        </aside>
+      <div className="card">
+        <EmptyState
+          title="还没有完成定商"
+          description="请先在定商页查看推荐并选择供应商组合，完成后再进入核实。"
+          action={
+            <Link href={`/opportunities/${id}/selection`} className={buttonClass()}>
+              去定商
+            </Link>
+          }
+        />
       </div>
-    );
-  }
-
-  if (leadReview) {
-    const seeded = Object.fromEntries(
-      (opportunity?.groupSelections ?? []).map((item) => [item.groupId, item.quoteId]),
-    );
-    return (
-      <GroupQuotePlans
-        opportunityId={id}
-        mode="lead"
-        initialPicks={seeded}
-        onAdvance={handleLeadAdvance}
-        onBack={
-          approvalSubmitted
-            ? () => {
-                setAdjustingQuotes(false);
-                setLeadStep("approval");
-              }
-            : undefined
-        }
-        onApplied={() => {
-          reload();
-          router.refresh();
-        }}
-      />
-    );
-  }
-
-  if (noSupplier && opportunity?.groupedInquiry) {
-    return (
-      <GroupQuotePlans
-        opportunityId={id}
-        onApplied={() => {
-          reload();
-          router.refresh();
-        }}
-      />
-    );
-  }
-
-  if (noSupplier) {
-    return (
-      <QuoteRecommendation
-        items={recommendations}
-        loading={recommendationLoading}
-        error={recommendationError}
-        opportunityId={id}
-        adoptingId={adoptingId}
-        onAdopt={handleAdopt}
-        advice={advice}
-        adviceLoading={adviceLoading}
-        adviceError={adviceError}
-        onRefreshAdvice={() => void runAdvice(true)}
-      />
     );
   }
 
@@ -897,16 +665,12 @@ export default function CostPage() {
             </Link>
           ) : null}
           {isBidLead && !signed && opportunity?.groupedInquiry ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setAdjustingQuotes(true);
-                setLeadStep("review");
-              }}
+            <Link
+              href={`/opportunities/${id}/selection`}
+              className={buttonClass({ variant: "secondary", size: "sm" })}
             >
               调整报价组合
-            </Button>
+            </Link>
           ) : null}
           <Button variant="secondary" size="sm" onClick={reload} disabled={saving || signing}>
             刷新

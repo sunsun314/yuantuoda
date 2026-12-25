@@ -18,6 +18,22 @@ export interface ParseFieldDef {
   options?: ParseFieldOption[];
 }
 
+export type ScreeningStatus = "PASSED" | "FAILED" | "UNKNOWN";
+
+/** AI 筛选结论统一展示文案 */
+export const SCREENING_STATUS_LABELS: Record<ScreeningStatus, string> = {
+  PASSED: "符合",
+  FAILED: "不符合",
+  UNKNOWN: "待定",
+};
+
+export function screeningStatusLabel(value: unknown): string {
+  if (value === "PASSED" || value === "FAILED" || value === "UNKNOWN") {
+    return SCREENING_STATUS_LABELS[value];
+  }
+  return SCREENING_STATUS_LABELS.UNKNOWN;
+}
+
 export const COMPLETION_ACCEPTANCE_OPTIONS: ParseFieldOption[] = [
   { value: "", label: "未识别" },
   { value: "true", label: "是" },

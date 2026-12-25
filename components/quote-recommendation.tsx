@@ -73,7 +73,7 @@ export function QuoteRecommendation({
               ) : null}
             </div>
             <p className="mt-1 max-w-2xl text-[12px] leading-5 text-ink-muted">
-              规则评分先给出候选排序，AI 再结合项目、报价、资质与风险给出最终建议；确认采用后再进入成本卡。
+              规则评分先给出候选排序，AI 再结合项目、报价、资质与风险给出最终建议；确认采用后进入定商，再提交审批进入核实。
             </p>
           </div>
           <Link

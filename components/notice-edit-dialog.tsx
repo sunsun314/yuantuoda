@@ -13,42 +13,22 @@ import {
 import type {
   Classification,
   NoticeDetail,
-  RequirementLine,
 } from "@/components/app-types";
 import { useToast } from "@/components/toast";
-import { RegionSelect } from "@/components/region-select";
-import type { SupplierCategory } from "@/components/supplier-types";
 import { updateNotice } from "@/lib/actions/notice";
-import { listCategories } from "@/lib/actions/category-dict";
 
-type TabKey = "basic" | "parsed" | "requirements";
-
-interface RequirementDraft {
-  name: string;
-  spec: string;
-  unit: string;
-  qty: string;
-  unitPrice: string;
-}
+type TabKey = "basic" | "parsed";
 
 interface FormState {
   title: string;
   tenderCode: string;
   purchaser: string;
-  agency: string;
-  regionCode: string;
-  categoryCode: string;
+  sourceUrl: string;
   publishAt: string;
-  signupDeadline: string;
   bidDeadline: string;
-  openAt: string;
-  depositRequired: boolean;
-  caRequired: boolean;
   classification: Classification;
   classificationReason: string;
   fields: Record<string, string>;
-  missing: string;
-  requirements: RequirementDraft[];
 }
 
 function toLocalInput(value: string | null | undefined): string {
@@ -77,26 +57,12 @@ function toForm(notice: NoticeDetail): FormState {
         ? notice.projectCode
         : ""),
     purchaser: notice.purchaser === "—" ? "" : notice.purchaser,
-    agency: notice.agency === "—" ? "" : notice.agency,
-    regionCode: notice.regionCode,
-    categoryCode: notice.categoryCode ?? "",
+    sourceUrl: notice.sourceUrl ?? "",
     publishAt: toLocalInput(notice.publishAt),
-    signupDeadline: toLocalInput(notice.signupDeadline),
     bidDeadline: toLocalInput(notice.bidDeadline),
-    openAt: toLocalInput(notice.openAt),
-    depositRequired: Boolean(notice.depositRequired),
-    caRequired: Boolean(notice.caRequired),
     classification: parsed.classification,
     classificationReason: parsed.classificationReason,
     fields: { ...parsed.fields },
-    missing: parsed.missing.join("、"),
-    requirements: (notice.requirements ?? []).map((line: RequirementLine) => ({
-      name: line.name,
-      spec: line.spec,
-      unit: line.unit,
-      qty: String(line.quantity ?? ""),
-      unitPrice: "",
-    })),
   };
 }
 
@@ -124,7 +90,6 @@ function Tabs({ active, onChange }: { active: TabKey; onChange: (key: TabKey) =>
   const tabs: Array<{ key: TabKey; label: string }> = [
     { key: "basic", label: "基本信息" },
     { key: "parsed", label: "AI 解析结果" },
-    { key: "requirements", label: "需求行" },
   ];
   return (
     <div className="flex gap-1 border-b border-line px-5">
@@ -155,7 +120,6 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
   const [form, setForm] = useState<FormState>(() => toForm(notice));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [categoryOptions, setCategoryOptions] = useState<SupplierCategory[]>([]);
 
   useEffect(() => {
     if (open) {
@@ -164,19 +128,6 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
       setTab("basic");
     }
   }, [open, notice]);
-
-  useEffect(() => {
-    if (!open) return;
-    let alive = true;
-    listCategories()
-      .then((result) => {
-        if (alive && result.ok) setCategoryOptions(result.data);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [open]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -195,57 +146,18 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
     setForm((current) => ({ ...current, fields: { ...current.fields, [key]: value } }));
   };
 
-  const updateRequirement = (index: number, key: keyof RequirementDraft, value: string) => {
-    setForm((current) => ({
-      ...current,
-      requirements: current.requirements.map((row, i) =>
-        i === index ? { ...row, [key]: value } : row,
-      ),
-    }));
-  };
-
-  const addRequirement = () => {
-    setForm((current) => ({
-      ...current,
-      requirements: [
-        ...current.requirements,
-        { name: "", spec: "", unit: "批", qty: "1", unitPrice: "" },
-      ],
-    }));
-  };
-
-  const removeRequirement = (index: number) => {
-    setForm((current) => ({
-      ...current,
-      requirements: current.requirements.filter((_, i) => i !== index),
-    }));
-  };
-
   const handleSave = async () => {
     if (!form.title.trim()) {
       setError("标讯名称不能为空");
       setTab("basic");
       return;
     }
-    const requirements = form.requirements
-      .map((row, index) => ({
-        lineNo: index + 1,
-        name: row.name.trim(),
-        spec: row.spec.trim(),
-        unit: row.unit.trim() || "批",
-        qty: Number(row.qty) || 0,
-        unitPrice: row.unitPrice.trim() === "" ? null : Number(row.unitPrice),
-      }))
-      .filter((row) => row.name || row.spec);
+    const missing = missingFromParsedFields(form.fields);
 
-    const missing = form.missing.trim()
-      ? form.missing
-          .split(/[\n,，、]/)
-          .map((item) => item.trim())
-          .filter(Boolean)
-      : missingFromParsedFields(form.fields);
-
-    const fields = serializeParsedFields(form.fields);
+    const fields = serializeParsedFields({
+      ...form.fields,
+      bidDeadline: form.bidDeadline ? form.bidDeadline.replace("T", " ") : "",
+    });
 
     setSaving(true);
     setError(null);
@@ -255,20 +167,13 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
         title: form.title.trim(),
         tenderCode: form.tenderCode.trim() || null,
         purchaser: form.purchaser.trim() || null,
-        agency: form.agency.trim() || null,
-        regionCode: form.regionCode || null,
-        categoryCode: form.categoryCode || null,
+        sourceUrl: form.sourceUrl.trim() || null,
         publishAt: toIso(form.publishAt),
-        signupDeadline: toIso(form.signupDeadline),
         bidDeadline: toIso(form.bidDeadline),
-        openAt: toIso(form.openAt),
-        depositRequired: form.depositRequired,
-        caRequired: form.caRequired,
         classification: form.classification,
         classificationReason: form.classificationReason.trim() || null,
         fields,
         missing,
-        requirements,
       });
 
       if (!result.ok) {
@@ -298,7 +203,7 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
               <div>
                 <h2 className="text-[15px] font-semibold text-ink">编辑标讯</h2>
                 <p className="text-[11px] text-ink-faint">
-                  AI 识别失败时在这里人工补充；保存后写入操作日志。
+                  按标讯详情展示字段维护基本信息与 AI 解析结果；保存后写入操作日志。
                 </p>
               </div>
               <button
@@ -337,9 +242,6 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                       onChange={(event) => update("tenderCode", event.target.value)}
                     />
                   </Field>
-                  <Field label="采集来源">
-                    <input className="input bg-surface" value={notice.sourceLabel} readOnly />
-                  </Field>
                   <Field label="采购人">
                     <input
                       className="input"
@@ -347,38 +249,8 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                       onChange={(event) => update("purchaser", event.target.value)}
                     />
                   </Field>
-                  <Field label="代理机构">
-                    <input
-                      className="input"
-                      value={form.agency}
-                      onChange={(event) => update("agency", event.target.value)}
-                    />
-                  </Field>
-                  <Field label="项目地区">
-                    <RegionSelect
-                      value={form.regionCode}
-                      onChange={(value) => update("regionCode", value)}
-                    />
-                  </Field>
-                  <Field label="品目">
-                    <select
-                      className="select w-full"
-                      value={form.categoryCode}
-                      onChange={(event) => update("categoryCode", event.target.value)}
-                    >
-                      <option value="">未填写</option>
-                      {categoryOptions.map((item) => (
-                        <option key={item.code} value={item.code}>
-                          {item.name}
-                        </option>
-                      ))}
-                      {form.categoryCode &&
-                      !categoryOptions.some((item) => item.code === form.categoryCode) ? (
-                        <option value={form.categoryCode}>
-                          {notice.category !== "—" ? notice.category : `${form.categoryCode}（历史品类）`}
-                        </option>
-                      ) : null}
-                    </select>
+                  <Field label="标讯来源">
+                    <input className="input bg-surface" value={notice.sourceLabel} readOnly />
                   </Field>
                   <Field label="发布时间">
                     <input
@@ -386,14 +258,6 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                       className="input"
                       value={form.publishAt}
                       onChange={(event) => update("publishAt", event.target.value)}
-                    />
-                  </Field>
-                  <Field label="报名截止">
-                    <input
-                      type="datetime-local"
-                      className="input"
-                      value={form.signupDeadline}
-                      onChange={(event) => update("signupDeadline", event.target.value)}
                     />
                   </Field>
                   <Field label="投标截止">
@@ -404,32 +268,14 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                       onChange={(event) => update("bidDeadline", event.target.value)}
                     />
                   </Field>
-                  <Field label="开标时间">
+                  <Field label="原文链接" className="col-span-2">
                     <input
-                      type="datetime-local"
                       className="input"
-                      value={form.openAt}
-                      onChange={(event) => update("openAt", event.target.value)}
+                      value={form.sourceUrl}
+                      onChange={(event) => update("sourceUrl", event.target.value)}
+                      placeholder="https://"
                     />
                   </Field>
-                  <div className="col-span-2 flex items-center gap-6 pt-1">
-                    <label className="flex items-center gap-2 text-[13px] text-ink">
-                      <input
-                        type="checkbox"
-                        checked={form.depositRequired}
-                        onChange={(event) => update("depositRequired", event.target.checked)}
-                      />
-                      需要保证金
-                    </label>
-                    <label className="flex items-center gap-2 text-[13px] text-ink">
-                      <input
-                        type="checkbox"
-                        checked={form.caRequired}
-                        onChange={(event) => update("caRequired", event.target.checked)}
-                      />
-                      需要 CA
-                    </label>
-                  </div>
                 </div>
               ) : null}
 
@@ -449,15 +295,7 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                         <option value="UNKNOWN">未识别</option>
                       </select>
                     </Field>
-                    <Field label="缺失项" hint="多个用逗号或顿号分隔">
-                      <input
-                        className="input"
-                        value={form.missing}
-                        onChange={(event) => update("missing", event.target.value)}
-                        placeholder="例如：项目地点、宽限期"
-                      />
-                    </Field>
-                    <Field label="分类理由" className="col-span-2">
+                    <Field label="分类理由">
                       <input
                         className="input"
                         value={form.classificationReason}
@@ -468,7 +306,12 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
 
                   <div className="grid grid-cols-2 gap-x-4 gap-y-3">
                     {PARSE_FIELD_LABELS.map((field) => {
-                      const value = readParsedField(form.fields, field.key);
+                      const isSyncedBidDeadline = field.key === "bidDeadline";
+                      const value = isSyncedBidDeadline
+                        ? form.bidDeadline
+                          ? form.bidDeadline.replace("T", " ")
+                          : ""
+                        : readParsedField(form.fields, field.key);
                       const kind = field.kind ?? "text";
                       const placeholder =
                         field.source === "manual"
@@ -484,7 +327,14 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                           }
                           className={kind === "textarea" ? "col-span-2" : undefined}
                         >
-                          {kind === "select" ? (
+                          {isSyncedBidDeadline ? (
+                            <input
+                              className="input bg-surface text-ink-muted"
+                              value={value}
+                              readOnly
+                              placeholder="由基本信息中的投标截止同步"
+                            />
+                          ) : kind === "select" ? (
                             <select
                               className="select w-full"
                               value={value}
@@ -518,92 +368,6 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                 </div>
               ) : null}
 
-              {tab === "requirements" ? (
-                <div className="space-y-3">
-                  <div className="overflow-hidden rounded-md border border-line">
-                    <table className="w-full text-[12px]">
-                      <thead className="bg-surface/70 text-ink-muted">
-                        <tr>
-                          <th className="px-2 py-2 text-left">品名</th>
-                          <th className="px-2 py-2 text-left">规格</th>
-                          <th className="w-20 px-2 py-2 text-left">单位</th>
-                          <th className="w-20 px-2 py-2 text-right">数量</th>
-                          <th className="w-24 px-2 py-2 text-right">单价</th>
-                          <th className="w-14 px-2 py-2" />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {form.requirements.map((row, index) => (
-                          <tr key={index} className="border-t border-line">
-                            <td className="px-2 py-1.5">
-                              <input
-                                className="input h-8"
-                                value={row.name}
-                                onChange={(event) =>
-                                  updateRequirement(index, "name", event.target.value)
-                                }
-                              />
-                            </td>
-                            <td className="px-2 py-1.5">
-                              <input
-                                className="input h-8"
-                                value={row.spec}
-                                onChange={(event) =>
-                                  updateRequirement(index, "spec", event.target.value)
-                                }
-                              />
-                            </td>
-                            <td className="px-2 py-1.5">
-                              <input
-                                className="input h-8"
-                                value={row.unit}
-                                onChange={(event) =>
-                                  updateRequirement(index, "unit", event.target.value)
-                                }
-                              />
-                            </td>
-                            <td className="px-2 py-1.5">
-                              <input
-                                className="input h-8 text-right"
-                                inputMode="decimal"
-                                value={row.qty}
-                                onChange={(event) =>
-                                  updateRequirement(index, "qty", event.target.value)
-                                }
-                              />
-                            </td>
-                            <td className="px-2 py-1.5">
-                              <input
-                                className="input h-8 text-right"
-                                inputMode="decimal"
-                                value={row.unitPrice}
-                                onChange={(event) =>
-                                  updateRequirement(index, "unitPrice", event.target.value)
-                                }
-                              />
-                            </td>
-                            <td className="px-2 py-1.5 text-center">
-                              <button
-                                type="button"
-                                className="text-[12px] text-status-danger hover:underline"
-                                onClick={() => removeRequirement(index)}
-                              >
-                                删除
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <Button variant="secondary" onClick={addRequirement}>
-                    添加需求行
-                  </Button>
-                  <p className="text-[11px] leading-4 text-ink-faint">
-                    保存时会按“数量 × 单价”重算金额；空行不会提交。
-                  </p>
-                </div>
-              ) : null}
             </div>
 
             <div className="flex h-14 items-center justify-end gap-2 border-t border-line px-5">

@@ -11,8 +11,10 @@ import type { BrowserContext, Download, Locator, Page } from "@playwright/test";
 
 import { contentTypeFor, writeStorageFile } from "../../lib/storage";
 import type { DemoFile } from "../../lib/types";
+import { envDelayMs, sleep } from "./pacing";
 
 const MAX_FILES = 30;
+const DOWNLOAD_DELAY_MS = envDelayMs("CRECGEC_DOWNLOAD_DELAY_MS", 500);
 const FILE_EXT = /\.(pdf|docx?|xlsx?|ppt|pptx|zip|rar|7z|txt|csv)$/i;
 const FILE_TEXT_PATTERN = /\.(pdf|docx?|xlsx?|zip|rar|7z)\b/i;
 
@@ -337,6 +339,7 @@ export async function downloadSupplierResponseAttachments(
       const fileUrl = iframeUrl.searchParams.get("file");
       if (!fileUrl || seenUrls.has(fileUrl)) continue;
       seenUrls.add(fileUrl);
+      await sleep(DOWNLOAD_DELAY_MS);
       attempts += 1;
       const file = await downloadByUrl(
         context,
@@ -380,6 +383,7 @@ export async function downloadSupplierResponseAttachments(
       anchor.text && anchor.text.length <= 100 && !/^(下载|附件)$/.test(anchor.text)
         ? anchor.text
         : anchor.title || `${externalId}-标的文件-${attempts + 1}`;
+    await sleep(DOWNLOAD_DELAY_MS);
     attempts += 1;
     const file = await downloadByUrl(context, page, absolute, name, externalId, nextIndex());
     addFile(file);
@@ -439,18 +443,27 @@ export async function downloadSupplierResponseAttachments(
       const href = await control.getAttribute("href").catch(() => null);
       if (href && !href.startsWith("javascript:") && !href.startsWith("#")) continue;
       const suggested = fileName || `标的文件-${attempts + 1}`;
+      await sleep(DOWNLOAD_DELAY_MS);
       attempts += 1;
       const raw = await downloadByClick(page, control, suggested);
       if (!raw) continue;
       const key = compact(raw.name).toLowerCase();
       // 实际文件名去重后再写入存储，避免重复产生未被引用的附件副本
       if (key && seenNames.has(key)) continue;
-      const file = await storeAttachment(
-        raw.buffer,
-        raw.name,
-        externalId,
-        nextIndex(),
-      );
+      let file: DemoFile | null = null;
+      try {
+        file = await storeAttachment(
+          raw.buffer,
+          raw.name,
+          externalId,
+          nextIndex(),
+        );
+      } catch (error) {
+        console.warn(
+          `[crawler:crecgec] 跳过无法保存的附件：${raw.name}`,
+          error instanceof Error ? error.message : error,
+        );
+      }
       if (file && addFile(file)) {
         clicked = true;
         break;

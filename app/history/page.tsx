@@ -2,7 +2,6 @@ import Link from "next/link";
 import { BidReviewAdvicePanel } from "@/components/bid-review-advice-panel";
 import { BidReviewButton } from "@/components/bid-review-dialog";
 import { buttonClass, Button } from "@/components/button";
-import { cn } from "@/components/cn";
 import { DataTable, type DataTableColumn } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
 import { FilterBar, FilterField } from "@/components/filter-bar";
@@ -11,25 +10,19 @@ import { Money } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
 import { StatusTag } from "@/components/status-tag";
-import { bidReviewLabel } from "@/lib/bid-review";
 import { listBidHistory, listHistoryPeople } from "@/lib/actions/bid-history";
 import type { BidHistoryFilter, BidHistoryItem } from "@/lib/types";
 
 const PAGE_SIZE = 20;
 
 const STATUS_OPTIONS: Array<{ value: BidHistoryFilter; label: string }> = [
-  { value: "REVIEWED", label: "已反馈" },
-  { value: "UNREVIEWED", label: "未反馈" },
   { value: "ALL", label: "全部" },
+  { value: "SUBMITTED", label: "已投标" },
+  { value: "WON", label: "中标" },
+  { value: "LOST", label: "未中标" },
 ];
 
 const DEFAULT_STATUS: BidHistoryFilter = "ALL";
-
-const REVIEW_TONE: Record<string, string> = {
-  SUCCESS: "bg-status-ok/10 text-status-ok",
-  FAILED: "bg-status-danger/10 text-status-danger",
-  EXCEPTION: "bg-status-warn/10 text-status-warn",
-};
 
 function firstParam(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
@@ -44,7 +37,10 @@ export default async function BidHistoryPage({
   const keyword = firstParam(params.keyword);
   const rawStatus = firstParam(params.status);
   const status: BidHistoryFilter =
-    rawStatus === "REVIEWED" || rawStatus === "UNREVIEWED" || rawStatus === "ALL"
+    rawStatus === "SUBMITTED" ||
+    rawStatus === "WON" ||
+    rawStatus === "LOST" ||
+    rawStatus === "ALL"
       ? rawStatus
       : DEFAULT_STATUS;
   const executorId = firstParam(params.executor);
@@ -161,18 +157,10 @@ export default async function BidHistoryPage({
     },
     {
       key: "status",
-      header: "反馈状态",
-      width: "w-[12%]",
+      header: "投递状态",
+      width: "w-[10%]",
       render: (item) => (
-        <div className="flex min-w-0 flex-col items-start gap-1">
-          <StatusTag
-            kind="history"
-            value={item.review ? "REVIEWED" : "UNREVIEWED"}
-          />
-          <span className="max-w-full truncate text-[11px] text-ink-faint">
-            投递状态：已完成
-          </span>
-        </div>
+        <StatusTag kind="history" value={item.historyStatus} />
       ),
     },
     {
@@ -216,21 +204,14 @@ export default async function BidHistoryPage({
     },
     {
       key: "review",
-      header: "复盘",
-      width: "w-[8%]",
-      render: (item) =>
-        item.review ? (
-          <span
-            className={cn(
-              "inline-flex h-5 items-center rounded px-1.5 text-[12px] font-medium",
-              REVIEW_TONE[item.review.outcome] ?? "bg-surface text-ink-muted",
-            )}
-          >
-            {bidReviewLabel(item.review.outcome)}
-          </span>
-        ) : (
-          <span className="text-[12px] text-ink-faint">—</span>
-        ),
+      header: "反馈状态",
+      width: "w-[10%]",
+      render: (item) => (
+        <StatusTag
+          kind="history"
+          value={item.review ? "REVIEWED" : "UNREVIEWED"}
+        />
+      ),
     },
     {
       key: "actions",
@@ -294,7 +275,7 @@ export default async function BidHistoryPage({
               autoComplete="off"
             />
           </FilterField>
-          <FilterField label="反馈状态" className="w-[160px]">
+          <FilterField label="投递状态" className="w-[160px]">
             <select name="status" defaultValue={status} className="select w-full">
               {STATUS_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>

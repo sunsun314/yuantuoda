@@ -11,7 +11,6 @@ import { useToast } from "@/components/toast";
 import {
   regenerateMaterialGroups,
   saveManualMaterialTable,
-  saveMaterialAcceptance,
   saveMaterialGroups,
 } from "@/lib/actions/material-table";
 import { formatMaterialSourceLabel } from "@/lib/material-source";
@@ -202,8 +201,6 @@ export function OpportunityMaterialTable({
   const [targetGroupId, setTargetGroupId] = useState("");
   const [newGroupName, setNewGroupName] = useState("");
   const [saving, setSaving] = useState(false);
-  const [savingAcceptance, setSavingAcceptance] = useState(false);
-  const [acceptanceDraft, setAcceptanceDraft] = useState("");
   const [regenerating, setRegenerating] = useState(false);
 
   useEffect(() => {
@@ -225,10 +222,6 @@ export function OpportunityMaterialTable({
       (tables.length === 0 ? manualDraft : null),
     [tables, activeId, manualDraft],
   );
-
-  useEffect(() => {
-    setAcceptanceDraft(active?.acceptanceMethod ?? "");
-  }, [active?.id, active?.acceptanceMethod]);
 
   useEffect(() => {
     if (editing || !active) return;
@@ -255,8 +248,6 @@ export function OpportunityMaterialTable({
     editing &&
     (!groupsEqual(draftGroups, savedGroups) ||
       !rowsEqual(draftRows, active.rows));
-  const acceptanceDirty =
-    acceptanceDraft.trim() !== (active.acceptanceMethod ?? "").trim();
   const confirmed = Boolean(active.groupsSavedAt);
   const isManualSource =
     isManualNew || active.sourceFile === "手工录入";
@@ -445,7 +436,6 @@ export function OpportunityMaterialTable({
         columns: active.columns,
         rows: cleanedRows,
         groups: cleanedGroups,
-        acceptanceMethod: acceptanceDraft.trim() || null,
         actorId: readDemoUser()?.id,
       });
       if (!result.ok) {
@@ -472,34 +462,6 @@ export function OpportunityMaterialTable({
       show("保存失败，请稍后重试", "error");
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleSaveAcceptance = async () => {
-    if (!active || isManualNew) return;
-    setSavingAcceptance(true);
-    try {
-      const result = await saveMaterialAcceptance({
-        opportunityId,
-        tableId: active.id,
-        acceptanceMethod: acceptanceDraft.trim() || null,
-        actorId: readDemoUser()?.id,
-      });
-      if (!result.ok) {
-        show(result.error, "error");
-        return;
-      }
-      setTables((current) =>
-        current.map((table) =>
-          table.id === result.data.table.id ? result.data.table : table,
-        ),
-      );
-      show("验收方式已保存");
-      router.refresh();
-    } catch {
-      show("验收方式保存失败，请稍后重试", "error");
-    } finally {
-      setSavingAcceptance(false);
     }
   };
 
@@ -607,27 +569,6 @@ export function OpportunityMaterialTable({
               ? "附件未能解析出产品明细，请手动新增物料行并分组保存，便于后续按组询价。"
               : "可手动修改物料、增删行并调整分组后保存，便于立项后按组询价。"}
           </p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="text-[12px] text-ink-muted">验收方式</span>
-            <input
-              className="input h-8 w-full max-w-[380px] text-[12px] sm:w-[320px]"
-              value={acceptanceDraft}
-              onChange={(event) => setAcceptanceDraft(event.target.value)}
-              placeholder="未解析到验收方式，可手动填写"
-              disabled={saving || savingAcceptance}
-              aria-label="验收方式"
-            />
-            {!isManualNew ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void handleSaveAcceptance()}
-                disabled={!acceptanceDirty || saving || savingAcceptance}
-              >
-                {savingAcceptance ? "保存中…" : "保存验收方式"}
-              </Button>
-            ) : null}
-          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {hasMultiple ? (

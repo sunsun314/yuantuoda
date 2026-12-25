@@ -8,12 +8,10 @@ import { LogFieldDiff } from "@/components/log-field-diff";
 import type { OperationLogItem } from "@/components/app-types";
 import { toLogItem } from "@/components/view-adapters";
 import { listLogs } from "@/lib/actions/log";
+import { screeningStatusLabel } from "@/lib/notice-display";
 
 function screeningValue(value: unknown): string {
-  if (value === "PASSED") return "通过";
-  if (value === "FAILED") return "未通过";
-  if (value === "UNKNOWN") return "未识别";
-  return "未识别";
+  return screeningStatusLabel(value);
 }
 
 function classificationValue(value: unknown): string {

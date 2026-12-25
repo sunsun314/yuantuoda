@@ -155,6 +155,7 @@ function breadcrumb(pathname: string): string {
   if (pathname.startsWith("/opportunities/")) {
     if (pathname.endsWith("/match")) return "供应商匹配";
     if (pathname.endsWith("/quotes")) return "询价";
+    if (pathname.endsWith("/selection")) return "定商";
     if (pathname.endsWith("/cost")) return "核实";
     if (pathname.endsWith("/documents")) return "投递";
     return "立项";

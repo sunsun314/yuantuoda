@@ -98,7 +98,7 @@ export interface ParsedFields {
   caMentioned?: boolean | null;
   /** 是否要求 CA；明确无需为 false，未提及为 null */
   caRequired?: boolean | null;
-  /** 宽限期，例如“交货宽限 7 天” */
+  /** 宽限期（含顺延支付期、延期付款宽限期等叫法），例如“交货宽限 7 天” */
   gracePeriod?: string | null;
   /** 原文是否提及竣工验收 */
   completionAcceptanceMentioned?: boolean | null;
@@ -711,6 +711,8 @@ export interface ListNoticesParams {
   unassignedOnly?: boolean | null;
   /** 截止状态：ACTIVE（默认，未截止）/ EXPIRED / ALL */
   deadline?: NoticeDeadlineFilter | null;
+  /** 仅查询已过期标讯（不包含未过期、无截止时间等数据） */
+  expiredOnly?: boolean | null;
   /** 截止日期起始（YYYY-MM-DD，按 Asia/Shanghai 自然日，含当天） */
   deadlineFrom?: string | null;
   /** 截止日期结束（YYYY-MM-DD，按 Asia/Shanghai 自然日，含当天） */
@@ -734,8 +736,6 @@ export interface ActiveBidListItem {
   tenderCode: string | null;
   externalId: string | null;
   purchaser: string | null;
-  regionCode: string | null;
-  regionName: string | null;
   stage: Stage;
   stageLabel: string;
   /** 公告/标讯发布时间 */
@@ -803,7 +803,14 @@ export interface BidHistoryItem {
   updatedAt: string;
 }
 
-export type BidHistoryFilter = "ALL" | "REVIEWED" | "UNREVIEWED";
+export type BidHistoryFilter =
+  | "ALL"
+  | "SUBMITTED"
+  | "WON"
+  | "LOST"
+  /** 兼容旧筛选参数：按成交反馈是否填写 */
+  | "REVIEWED"
+  | "UNREVIEWED";
 
 export interface ListBidHistoryParams {
   keyword?: string | null;
@@ -1171,6 +1178,7 @@ export interface UpdateNoticeInput {
   signupDeadline?: string | null;
   bidDeadline?: string | null;
   openAt?: string | null;
+  sourceUrl?: string | null;
   depositRequired?: boolean | null;
   caRequired?: boolean | null;
   categoryCode?: string | null;
@@ -1689,7 +1697,7 @@ export interface MaterialTable {
   page: number | null;
   score: number;
   extractedAt: string;
-  /** 验收方式：解析填充，未解析时由业务员手工填写 */
+  /** @deprecated 历史表级验收方式，仅用于读取时下沉到每一行；新数据不再保留该字段 */
   acceptanceMethod?: string | null;
   /** 行分组：AI 预分组 + 人工调整后保存 */
   groups?: MaterialGroup[];

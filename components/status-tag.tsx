@@ -69,6 +69,8 @@ const HISTORY: Record<string, { label: string; tone: Tone }> = {
   EXPIRED: { label: "已过期", tone: "orange" },
   ABANDONED: { label: "已作废", tone: "gray" },
   FAILED: { label: "流标", tone: "red" },
+  REVIEWED: { label: "已反馈", tone: "green" },
+  UNREVIEWED: { label: "未反馈", tone: "orange" },
 };
 
 const DICTIONARY: Record<Kind, Record<string, { label: string; tone: Tone }>> = {

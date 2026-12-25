@@ -19,6 +19,10 @@ import {
 } from "@/components/format";
 import type { Classification, NoticeListItem } from "@/components/app-types";
 import { CRAWLER_SOURCE_OPTIONS } from "@/lib/dictionaries";
+import {
+  SCREENING_STATUS_LABELS,
+  screeningStatusLabel,
+} from "@/lib/notice-display";
 import { NoticeAiStatusField } from "@/components/notice-ai-status";
 import { NoticeLogButton } from "@/components/notice-log-timeline";
 import { NoticeVoidAction } from "@/components/notice-void-action";
@@ -46,9 +50,9 @@ const CLASSIFICATION_OPTIONS = [
 
 const SCREENING_OPTIONS = [
   { value: "ALL", label: "全部 AI 筛选" },
-  { value: "PASSED", label: "AI 识别通过" },
-  { value: "FAILED", label: "AI 识别不通过" },
-  { value: "UNKNOWN", label: "未识别" },
+  { value: "PASSED", label: SCREENING_STATUS_LABELS.PASSED },
+  { value: "FAILED", label: SCREENING_STATUS_LABELS.FAILED },
+  { value: "UNKNOWN", label: SCREENING_STATUS_LABELS.UNKNOWN },
 ];
 
 const SCOPE_OPTIONS = [
@@ -58,12 +62,6 @@ const SCOPE_OPTIONS = [
 ] as const;
 
 type ScopeFilter = (typeof SCOPE_OPTIONS)[number]["value"];
-
-const SCREENING_LABEL: Record<"PASSED" | "FAILED" | "UNKNOWN", string> = {
-  PASSED: "通过",
-  FAILED: "未通过",
-  UNKNOWN: "未识别",
-};
 
 function screeningTone(value: "PASSED" | "FAILED" | "UNKNOWN"): string {
   if (value === "PASSED") return "text-status-ok";
@@ -122,24 +120,29 @@ function NoticesContent() {
   const deadlineToParam = searchParams.get("deadlineTo") ?? "";
   const publishFrom = searchParams.get("publishFrom") ?? "";
   const publishTo = searchParams.get("publishTo") ?? "";
+  const expired = searchParams.get("expired") === "1";
   const defaultRange = defaultDeadlineDayRange();
   const hasExplicitDeadlineDates = Boolean(deadlineFromParam || deadlineToParam);
   const useDefaultDeadlineRange =
-    isActiveScope && !hasExplicitDeadlineDates && deadlineRange !== "all";
+    isActiveScope && !expired && !hasExplicitDeadlineDates && deadlineRange !== "all";
   const deadlineFrom = !isActiveScope
     ? ""
-    : useDefaultDeadlineRange
-      ? defaultRange.from
-      : hasExplicitDeadlineDates
-        ? deadlineFromParam
-        : "";
+    : expired
+      ? deadlineFromParam
+      : useDefaultDeadlineRange
+        ? defaultRange.from
+        : hasExplicitDeadlineDates
+          ? deadlineFromParam
+          : "";
   const deadlineTo = !isActiveScope
     ? ""
-    : useDefaultDeadlineRange
-      ? defaultRange.to
-      : hasExplicitDeadlineDates
-        ? deadlineToParam
-        : "";
+    : expired
+      ? deadlineToParam
+      : useDefaultDeadlineRange
+        ? defaultRange.to
+        : hasExplicitDeadlineDates
+          ? deadlineToParam
+          : "";
   const parsedPage = Number(searchParams.get("page") ?? "1");
   const page = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
 
@@ -174,7 +177,8 @@ function NoticesContent() {
       source: source === "ALL" ? "ALL" : source,
       scope,
       unassignedOnly: isActiveScope && unassigned ? true : undefined,
-      deadline: isActiveScope ? deadline : undefined,
+      deadline: isActiveScope ? (expired ? "EXPIRED" : deadline) : undefined,
+      expiredOnly: expired || undefined,
       deadlineFrom: isActiveScope ? deadlineFrom || undefined : undefined,
       deadlineTo: isActiveScope ? deadlineTo || undefined : undefined,
       publishFrom: publishFrom || undefined,
@@ -214,6 +218,7 @@ function NoticesContent() {
     deadline,
     deadlineFrom,
     deadlineTo,
+    expired,
     publishFrom,
     publishTo,
     page,
@@ -233,8 +238,11 @@ function NoticesContent() {
     Boolean(publishFrom || publishTo) ||
     (isActiveScope && unassigned);
 
-  const scopeLabel =
-    scope === "VOIDED"
+  const scopeLabel = expired
+    ? hasOtherFilter
+      ? "过期筛选结果"
+      : "过期标讯"
+    : scope === "VOIDED"
       ? hasOtherFilter
         ? "筛选结果"
         : "已作废标讯"
@@ -280,6 +288,7 @@ function NoticesContent() {
     if (screening && screening !== "ALL") params.set("screening", screening);
     if (source && source !== "ALL") params.set("source", source);
     if (scope !== "ACTIVE") params.set("scope", scope);
+    if (expired) params.set("expired", "1");
     if (publishFrom) params.set("publishFrom", publishFrom);
     if (publishTo) params.set("publishTo", publishTo);
     if (isActiveScope) {
@@ -316,6 +325,7 @@ function NoticesContent() {
     const nextDeadlineRange = nextIsActiveScope
       ? String(data.get("deadlineRange") ?? "").trim()
       : "";
+    const nextExpired = expired;
     const nextPublishFrom = String(data.get("publishFrom") ?? "").trim();
     const nextPublishTo = String(data.get("publishTo") ?? "").trim();
     const nextUnassigned =
@@ -342,6 +352,7 @@ function NoticesContent() {
       params.set("source", nextSource);
     }
     if (nextScope !== "ACTIVE") params.set("scope", nextScope);
+    if (nextExpired) params.set("expired", "1");
     if (nextPublishFrom) params.set("publishFrom", nextPublishFrom);
     if (nextPublishTo) params.set("publishTo", nextPublishTo);
     if (nextIsActiveScope) {
@@ -362,6 +373,20 @@ function NoticesContent() {
   const resetFilters = () => {
     startTransition(() => {
       router.replace("/notices");
+    });
+  };
+
+  const toggleExpired = () => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (expired) {
+      params.delete("expired");
+    } else {
+      params.set("expired", "1");
+    }
+    params.delete("page");
+    const query = params.toString();
+    startTransition(() => {
+      router.replace(query ? `/notices?${query}` : "/notices");
     });
   };
 
@@ -390,6 +415,11 @@ function NoticesContent() {
       setSavingEdit(false);
     }
   };
+
+  const listQuery = searchParams.toString();
+  const listHref = listQuery ? `/notices?${listQuery}` : "/notices";
+  const noticeHref = (noticeId: string) =>
+    `/notices/${noticeId}?returnTo=${encodeURIComponent(listHref)}`;
 
   const columns: DataTableColumn<NoticeListItem>[] = [
     {
@@ -448,7 +478,7 @@ function NoticesContent() {
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-1.5">
               <Link
-                href={`/notices/${notice.id}`}
+                href={noticeHref(notice.id)}
                 title={notice.title}
                 className="truncate text-[14px] font-medium text-ink transition-colors hover:text-brand"
               >
@@ -510,9 +540,9 @@ function NoticesContent() {
               });
             }}
           >
-            <option value="PASSED">通过</option>
-            <option value="FAILED">未通过</option>
-            <option value="UNKNOWN">未识别</option>
+            <option value="PASSED">{SCREENING_STATUS_LABELS.PASSED}</option>
+            <option value="FAILED">{SCREENING_STATUS_LABELS.FAILED}</option>
+            <option value="UNKNOWN">{SCREENING_STATUS_LABELS.UNKNOWN}</option>
           </select>
         );
       },
@@ -597,7 +627,7 @@ function NoticesContent() {
         return (
           <div className="flex items-center justify-end gap-2 whitespace-nowrap">
             <Link
-              href={`/notices/${notice.id}`}
+              href={noticeHref(notice.id)}
               className="text-[12px] text-brand hover:text-brand-dark"
             >
               查看
@@ -624,7 +654,7 @@ function NoticesContent() {
                   </Tooltip>
                 ) : (
                   <Link
-                    href={`/notices/${notice.id}`}
+                    href={noticeHref(notice.id)}
                     className="text-[12px] text-brand hover:text-brand-dark"
                   >
                     立项
@@ -665,6 +695,38 @@ function NoticesContent() {
           }
           secondRow={
             <>
+              <FilterField label="过期数据查询" className="w-[130px]">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={expired}
+                  aria-label="过期数据查询"
+                  onClick={toggleExpired}
+                  disabled={isPending}
+                  className={cn(
+                    "flex h-9 w-full items-center justify-between rounded-md border px-3 text-[12px] font-medium transition-colors",
+                    expired
+                      ? "border-brand bg-brand-soft text-brand"
+                      : "border-line bg-white text-ink-muted hover:border-brand/50",
+                  )}
+                >
+                  <span>{expired ? "开" : "关"}</span>
+                  <span
+                    className={cn(
+                      "relative h-5 w-9 rounded-full transition-colors",
+                      expired ? "bg-brand" : "bg-line",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform",
+                        expired ? "translate-x-4" : "translate-x-0",
+                      )}
+                    />
+                  </span>
+                </button>
+              </FilterField>
+
               <DeadlineRangeField
                 key={`deadline-${deadlineFrom}-${deadlineTo}-${isActiveScope ? "on" : "off"}`}
                 initialFrom={deadlineFrom}
@@ -770,7 +832,11 @@ function NoticesContent() {
         empty={
           <EmptyState
             title="没有符合条件的标讯"
-            description="标讯列表不展示已超过投标截止时间且尚未立项的标讯；默认展示正常标讯，切换「标讯状态」可查询已作废或全部标讯。已立项项目请在「AI投标执行」或「AI成交反馈」查看。"
+            description={
+              expired
+                ? "当前处于「过期数据查询」模式，只查询已超过投标截止时间且符合筛选条件的标讯；可关闭开关恢复默认标讯查询。"
+                : "标讯列表不展示已超过投标截止时间且尚未立项的标讯；默认展示正常标讯，切换「标讯状态」可查询已作废或全部标讯。已立项项目请在「AI投标执行」或「AI成交反馈」查看。"
+            }
             action={
               <Button variant="secondary" onClick={resetFilters}>
                 重置筛选
@@ -825,7 +891,7 @@ function NoticesContent() {
                   <span className="text-[13px] text-ink-muted">AI筛选</span>
                   <span className="text-[13px]">
                     <span className="text-ink-faint">
-                      {SCREENING_LABEL[pendingEdit.notice.aiScreening ?? "UNKNOWN"]}{" "}
+                      {screeningStatusLabel(pendingEdit.notice.aiScreening)}{" "}
                       →{" "}
                     </span>
                     <span
@@ -834,7 +900,7 @@ function NoticesContent() {
                         screeningTone(pendingEdit.aiScreening),
                       )}
                     >
-                      {SCREENING_LABEL[pendingEdit.aiScreening]}
+                      {screeningStatusLabel(pendingEdit.aiScreening)}
                     </span>
                   </span>
                 </div>

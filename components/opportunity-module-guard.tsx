@@ -49,15 +49,23 @@ export function OpportunityModuleGuard({
     user &&
     !canViewCostModule(user.role)
   ) {
+    const selectionUnlocked = isModuleUnlocked("selection", workflow);
     return (
       <section className="card px-6 py-12 text-center">
         <h2 className="text-[16px] font-semibold text-ink">核实仅投标负责人可见</h2>
         <p className="mx-auto mt-2 max-w-lg text-[13px] leading-6 text-ink-muted">
-          业务员在询价页采用组合后进入定商，再提交审批进入核实。请到询价继续操作。
+          询价完成后请到定商页查看推荐并选择供应商组合，提交后由投标负责人核实。
         </p>
         <div className="mt-5">
-          <Link href={`/opportunities/${id}/quotes`} className={buttonClass()}>
-            去询价
+          <Link
+            href={
+              selectionUnlocked
+                ? `/opportunities/${id}/selection`
+                : `/opportunities/${id}/quotes`
+            }
+            className={buttonClass()}
+          >
+            {selectionUnlocked ? "去定商" : "去询价"}
           </Link>
         </div>
       </section>
@@ -67,9 +75,16 @@ export function OpportunityModuleGuard({
   if (isModuleUnlocked(module, workflow)) return <>{children}</>;
 
   const current = currentWorkflowStep(id, workflow);
+  const canSeeSelection = isModuleUnlocked("selection", workflow);
   const step =
     current.module === "cost" && user && !canViewCostModule(user.role)
-      ? { module: "quotes" as const, label: "询价", href: `/opportunities/${id}/quotes` }
+      ? canSeeSelection
+        ? {
+            module: "selection" as const,
+            label: "定商",
+            href: `/opportunities/${id}/selection`,
+          }
+        : { module: "quotes" as const, label: "询价", href: `/opportunities/${id}/quotes` }
       : current;
   const hint = moduleLockHint(module, workflow);
 

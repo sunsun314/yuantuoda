@@ -12,10 +12,13 @@
  * 任何金额无法确认的情况都按“不报名”处理，避免误提交。
  */
 import type { Locator, Page } from "@playwright/test";
+import { envDelayMs, sleep } from "./pacing";
 
 const FEE_LABELS = ["标书费用", "标书费"];
 const DEPOSIT_LABELS = ["保证金", "投标保证金"];
 const REGISTER_BUTTON_PATTERN = /^(立即报名|报名)$/;
+/** 每条报名处理后的间隔，可通过环境变量调整，设为 0 关闭。 */
+export const REGISTER_DELAY_MS = envDelayMs("CRCCEP_REGISTER_DELAY_MS", 3000);
 
 /** 暂时跳过包含这些关键词的标书：不报名、不采集。 */
 export const CRCCEP_EXCLUDED_KEYWORDS = ["劳务", "租赁"];
@@ -583,6 +586,9 @@ export async function registerZeroFeeTenders(
         `[crawler:crccep] 本轮报名已达上限 ${maxRegistrations} 条，停止继续扫描`,
       );
       break;
+    }
+    if (round > 0 && REGISTER_DELAY_MS > 0) {
+      await sleep(REGISTER_DELAY_MS);
     }
     await waitForLoadingMaskGone(page);
     await dismissMessageBoxes(page);

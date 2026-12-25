@@ -278,21 +278,73 @@ async function syncGroupPricing(
 }
 
 /**
- * 报价明细变更后，同步按当前组合重算成本卡；若已存在待审批的最终核价，
+ * 报价明细变更后，同步按当前组合或已选定报价重算成本卡；若已存在待审批的最终核价，
  * 同步刷新待审批 payload，避免审批使用旧报价数据。
  */
 async function refreshGroupedCostAndApproval(
   tx: Prisma.TransactionClient,
   opportunityId: number,
+  editedQuoteId?: number,
 ): Promise<void> {
   const opportunity = await tx.opportunity.findUnique({
     where: { id: opportunityId },
-    select: { inquiryGroupsJson: true, groupSelectionsJson: true, costJson: true },
+    select: {
+      inquiryGroupsJson: true,
+      groupSelectionsJson: true,
+      costJson: true,
+      selectedQuoteId: true,
+    },
   });
   if (!opportunity) return;
   const groups = readInquiryGroups(opportunity.inquiryGroupsJson);
   const selections = readGroupSelections(opportunity.groupSelectionsJson);
-  if (groups.length === 0 || !selectionsComplete(groups, selections)) return;
+  if (groups.length === 0) {
+    if (!opportunity.selectedQuoteId) return;
+    if (editedQuoteId !== undefined && opportunity.selectedQuoteId !== editedQuoteId) return;
+    const selected = await tx.supplierQuote.findFirst({
+      where: { id: opportunity.selectedQuoteId, opportunityId },
+      include: { supplier: { select: { name: true } } },
+    });
+    if (!selected) return;
+    const parts = {
+      goodsCost: decimalToNumber(selected.goodsCost) ?? 0,
+      freightCost: decimalToNumber(selected.freightCost) ?? 0,
+      taxCost: decimalToNumber(selected.taxCost) ?? 0,
+      otherCost: decimalToNumber(selected.otherCost) ?? 0,
+    };
+    if (parts.goodsCost + parts.freightCost + parts.taxCost + parts.otherCost <= 0) return;
+    const previous = readCostJson(opportunity.costJson);
+    const now = new Date();
+    const cost = buildCostJson(
+      parts,
+      previous?.targetMargin ?? DEFAULT_TARGET_MARGIN,
+      {
+        signedAt: previous?.signedAt ?? null,
+        signedBy: previous?.signedBy ?? null,
+      },
+    );
+    await tx.opportunity.update({
+      where: { id: opportunityId },
+      data: { costJson: stringifyJson(cost), updatedAt: now },
+    });
+    const pending = await tx.approval.findFirst({
+      where: { opportunityId, type: "FINAL_PRICE", status: "PENDING" },
+      orderBy: { id: "desc" },
+    });
+    if (pending) {
+      await tx.approval.update({
+        where: { id: pending.id },
+        data: {
+          payloadJson: stringifyJson({
+            cost,
+            supplierName: selected.supplier.name,
+          }),
+        },
+      });
+    }
+    return;
+  }
+  if (!selectionsComplete(groups, selections)) return;
 
   const quoteRows = await tx.supplierQuote.findMany({
     where: { opportunityId },
@@ -510,7 +562,7 @@ export async function upsertQuote(
         return {
           ok: false,
           code: "FORBIDDEN",
-          error: "只有投标负责人可以在核实阶段调整报价",
+          error: "只有投标负责人可以在定商/核实阶段调整报价",
         };
       }
 
@@ -620,7 +672,7 @@ export async function upsertQuote(
         },
       });
       await syncGroupPricing(tx, opportunityId);
-      await refreshGroupedCostAndApproval(tx, opportunityId);
+      await refreshGroupedCostAndApproval(tx, opportunityId, quote.id);
 
       await writeLog(
         {
@@ -694,7 +746,7 @@ export async function selectQuote(
         return {
           ok: false,
           code: "INVALID_INPUT",
-          error: "请在报价页按物料组分别选定供应商",
+          error: "请在定商页按物料组分别选定供应商",
         };
       }
 
@@ -1640,9 +1692,9 @@ export async function applyGroupQuotePlan(input: {
 }
 
 /**
- * 进入报价推荐：SOURCING → QUOTED。
- * 分组询价时要求每个物料组至少有一家已录入单价，定商留到推荐页。
- * 只有收到 ≥ 1 家有效报价才允许推进；推进后「核实」模块才开放。
+ * 进入定商：SOURCING → QUOTED。
+ * 分组询价时要求每个物料组至少有一家已录入单价，定商页再生成推荐组合。
+ * 只有收到 ≥ 1 家有效报价才允许推进；推进后「定商」模块才开放。
  */
 export async function startQuoteRecommendation(input: {
   opportunityId: IdInput;
@@ -1668,7 +1720,7 @@ export async function startQuoteRecommendation(input: {
         return {
           ok: false,
           code: "INVALID_STAGE",
-          error: "当前商机已结束，不能进入报价推荐",
+          error: "当前商机已结束，不能进入定商",
         };
       }
       if (["QUOTED", "SUPPLIER_SELECTED", "VERIFIED", "PRICED", "DOC_READY", "SUBMITTED"].includes(stage)) {
@@ -1681,7 +1733,7 @@ export async function startQuoteRecommendation(input: {
           error:
             stage === "NEW" || stage === "SHORTLISTED"
               ? "请先向供应商发送询价"
-              : "当前阶段不能进入报价推荐",
+              : "当前阶段不能进入定商",
         };
       }
 
@@ -1737,7 +1789,7 @@ export async function startQuoteRecommendation(input: {
       return { ok: true, data: { stage: applied.data.stage } };
     });
   } catch (error) {
-    console.error("[startQuoteRecommendation] 进入报价推荐失败", error);
-    return { ok: false, error: "进入报价推荐失败，请稍后重试" };
+    console.error("[startQuoteRecommendation] 进入定商失败", error);
+    return { ok: false, error: "进入定商失败，请稍后重试" };
   }
 }

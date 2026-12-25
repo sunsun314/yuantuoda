@@ -6,7 +6,7 @@
  * 记录：ai_parse_job / ai_run 中保存 PROMPT_VERSION
  */
 
-export const PROMPT_VERSION = "document-extract-v8";
+export const PROMPT_VERSION = "document-extract-v9";
 
 export const SYSTEM_PROMPT = `你是投标采购文件解析助手。输入是一份招标/询价文件的纯文本。
 请严格按用户给出的 JSON 结构输出，只输出 JSON，不要 Markdown、不要解释。
@@ -21,7 +21,7 @@ export const SYSTEM_PROMPT = `你是投标采购文件解析助手。输入是�
 7. 付款方式与付款周期分开提取：付款方式写结算方式（如电汇、承兑、月结），付款周期写账期或付款时间（如验收后 30 日、月结 60 天）。
 8. 供货周期写发车频率、交货周期或供货周期；不要提取供货批次、采购品类、规格要求、计量单位、数量、交付时间、验收方式或特殊情况。
 9. 联系人只提取项目联系人姓名与项目联系电话，不要提取招标代理或平台客服。
-10. 宽限期提取交货、付款或投标截止相关的宽限天数或宽限约定；没有就填 null。
+10. gracePeriod（宽限期）提取交货、付款或投标截止相关的宽限天数或宽限约定。宽限期在原文中可能有多种叫法，包括但不限于：宽限期、付款宽限期、延期付款宽限期、延期付款期限、延期支付期、顺延支付期、顺延付款期、顺延期、延后付款期、延后支付期、付款缓冲期、缓冲期等，出现这些表述都应提取到 gracePeriod，并保留原文期限和单位（例如“延期付款宽限期7个工作日”“顺延支付期30天”“付款宽限期2个月”）；没有就填 null。
 11. completionAcceptanceMentioned：付款条件、结算条款或质保金条款中明确提及竣工验收/完工时填 true，明确不涉及填 false，未提及或仅在无关条款中提及填 null。
 12. projectName：提取招标文件中的项目名称或采购项目名称；没有就填 null。
 13. 保证金与 CA 要求也是筛选的硬性条件，必须从整份文件（含附件正文、表格）中提取，不能只看公告页面。
@@ -45,7 +45,7 @@ export function buildUserPrompt(documentText: string): string {
     "shippingCycle": "供货周期或 null",
     "payment": "付款方式或 null",
     "paymentCycle": "付款周期或 null",
-    "gracePeriod": "宽限期或 null",
+    "gracePeriod": "宽限期（含顺延支付期、延期付款宽限期等叫法）或 null",
     "completionAcceptanceMentioned": true,
     "depositMentioned": true,
     "depositAmount": null,

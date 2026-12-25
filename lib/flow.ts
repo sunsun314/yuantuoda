@@ -74,6 +74,7 @@ export type OpportunityModule =
   | "original"
   | "match"
   | "quotes"
+  | "selection"
   | "cost"
   | "documents";
 
@@ -92,6 +93,7 @@ export const OPPORTUNITY_MODULES: Array<{
   { module: "overview", label: "立项", segment: "" },
   { module: "match", label: "供应商匹配", segment: "/match" },
   { module: "quotes", label: "询价", segment: "/quotes" },
+  { module: "selection", label: "定商", segment: "/selection" },
   { module: "cost", label: "核实", segment: "/cost" },
   { module: "documents", label: "投递", segment: "/documents" },
 ];
@@ -129,9 +131,12 @@ export function isModuleUnlocked(
       return rank >= 1; // SHORTLISTED
     case "quotes":
       return rank >= 2; // SOURCING
+    case "selection":
+      // 询价完成并汇总报价后，进入定商页查看推荐并选择组合
+      return rank >= 3; // QUOTED
     case "cost":
-      // 询价收齐报价后可进入；定商之前用于选定供应商，核实阶段用于核价
-      return rank >= 3;
+      // 定商完成后开放，用于核价与投标负责人审批
+      return rank >= 4; // SUPPLIER_SELECTED
     case "documents":
       return rank >= 6; // PRICED
     default:
@@ -153,8 +158,10 @@ export function moduleLockHint(
       return "立项审批通过后开放。";
     case "quotes":
       return "标记已发送询价后开放。";
+    case "selection":
+      return "询价完成并汇总有效报价后开放。";
     case "cost":
-      return "询价收到有效报价后开放。选定供应商进入定商，再提交审批进入核实。";
+      return "定商完成后开放。先在定商页选择供应商组合，再提交审批进入核实。";
     case "documents":
       return "核实通过、进入投递后开放。";
     default:
@@ -171,6 +178,7 @@ export function currentWorkflowStep(
   const base = `/opportunities/${id}`;
   const quotes = { module: "quotes" as const, label: "询价", href: `${base}/quotes` };
   const match = { module: "match" as const, label: "供应商匹配", href: `${base}/match` };
+  const selection = { module: "selection" as const, label: "定商", href: `${base}/selection` };
   const cost = { module: "cost" as const, label: "核实", href: `${base}/cost` };
   const documents = { module: "documents" as const, label: "投递", href: `${base}/documents` };
   const overview = { module: "overview" as const, label: "立项", href: base };
@@ -178,7 +186,7 @@ export function currentWorkflowStep(
   if (stage === "NEW") return overview;
   if (stage === "SHORTLISTED") return match;
   if (stage === "SOURCING") return quotes;
-  if (stage === "QUOTED") return cost;
+  if (stage === "QUOTED") return selection;
   if (["SUPPLIER_SELECTED", "VERIFIED"].includes(stage)) return cost;
   if (["PRICED", "DOC_READY", "SUBMITTED", "WON", "LOST"].includes(stage)) {
     return documents;
@@ -198,6 +206,7 @@ export function moduleFromPath(
   if (rest.startsWith("/original")) return "original";
   if (rest.startsWith("/match")) return "match";
   if (rest.startsWith("/quotes")) return "quotes";
+  if (rest.startsWith("/selection")) return "selection";
   if (rest.startsWith("/cost")) return "cost";
   if (rest.startsWith("/documents")) return "documents";
   return null;

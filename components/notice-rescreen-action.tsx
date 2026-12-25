@@ -7,6 +7,7 @@ import { Button } from "@/components/button";
 import { readDemoUser } from "@/components/demo-user";
 import { useToast } from "@/components/toast";
 import { screenNotice } from "@/lib/actions/notice-screening";
+import { screeningStatusLabel } from "@/lib/notice-display";
 
 /** 手动重新触发 AI 筛选（标讯详情 / 数据补充后使用）。 */
 export function NoticeRescreenAction({ noticeId }: { noticeId: string }) {
@@ -25,13 +26,7 @@ export function NoticeRescreenAction({ noticeId }: { noticeId: string }) {
       });
       if (result.ok) {
         show(
-          `AI 筛选：${
-            result.data.status === "PASSED"
-              ? "通过"
-              : result.data.status === "FAILED"
-                ? "未通过"
-                : "未识别"
-          } · ${result.data.reason}`,
+          `AI 筛选：${screeningStatusLabel(result.data.status)} · ${result.data.reason}`,
         );
         router.refresh();
       } else {

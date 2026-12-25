@@ -2,15 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Button, buttonClass } from "@/components/button";
 import { PageHeader } from "@/components/page-header";
 import { useToast } from "@/components/toast";
 import type { Classification } from "@/components/app-types";
-import type { SupplierCategory } from "@/components/supplier-types";
 import { PARSE_FIELD_LABELS, readParsedField } from "@/lib/notice-display";
 import { createManualNotice } from "@/lib/actions/notice";
-import { listCategories } from "@/lib/actions/category-dict";
 
 interface UploadedFile {
   name: string;
@@ -22,18 +20,11 @@ interface FormState {
   title: string;
   tenderCode: string;
   purchaser: string;
-  agency: string;
-  categoryCode: string;
-  budgetAmount: string;
   publishAt: string;
-  signupDeadline: string;
   bidDeadline: string;
   sourceUrl: string;
-  depositRequired: string;
-  caRequired: string;
   classification: Classification;
   classificationReason: string;
-  rawText: string;
   fields: Record<string, string>;
 }
 
@@ -41,18 +32,11 @@ const INITIAL_FORM: FormState = {
   title: "",
   tenderCode: "",
   purchaser: "",
-  agency: "",
-  categoryCode: "",
-  budgetAmount: "",
   publishAt: "",
-  signupDeadline: "",
   bidDeadline: "",
   sourceUrl: "",
-  depositRequired: "",
-  caRequired: "",
   classification: "SIMPLE",
   classificationReason: "手工录入标讯",
-  rawText: "",
   fields: {},
 };
 
@@ -96,19 +80,6 @@ export default function ManualNoticePage() {
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [categoryOptions, setCategoryOptions] = useState<SupplierCategory[]>([]);
-
-  useEffect(() => {
-    let alive = true;
-    listCategories()
-      .then((result) => {
-        if (alive && result.ok) setCategoryOptions(result.data);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -170,12 +141,6 @@ export default function ManualNoticePage() {
       setError("附件正在上传，请稍候");
       return;
     }
-    const budgetRaw = form.budgetAmount.trim();
-    const budgetAmount = budgetRaw === "" ? null : Number(budgetRaw);
-    if (budgetAmount !== null && (!Number.isFinite(budgetAmount) || budgetAmount < 0)) {
-      setError("预算金额必须是非负数字");
-      return;
-    }
 
     setSaving(true);
     setError(null);
@@ -184,20 +149,16 @@ export default function ManualNoticePage() {
         title: form.title.trim(),
         tenderCode: form.tenderCode.trim() || null,
         purchaser: form.purchaser.trim() || null,
-        agency: form.agency.trim() || null,
-        categoryCode: form.categoryCode || null,
-        budgetAmount,
         publishAt: toIso(form.publishAt),
-        signupDeadline: toIso(form.signupDeadline),
         bidDeadline: toIso(form.bidDeadline),
         sourceUrl: form.sourceUrl.trim() || null,
-        depositRequired:
-          form.depositRequired === "" ? null : form.depositRequired === "true",
-        caRequired: form.caRequired === "" ? null : form.caRequired === "true",
         classification: form.classification,
         classificationReason: form.classificationReason.trim() || null,
-        fields: form.fields,
-        rawText: form.rawText.trim() || null,
+        fields: {
+          ...form.fields,
+          // 解析字段中的投标截止时间与基本信息中的投标截止保持一致
+          bidDeadline: form.bidDeadline ? form.bidDeadline.replace("T", " ") : "",
+        },
         files: files.map((file) => ({ ...file, type: "TENDER" as const })),
       });
       if (!result.ok) {
@@ -218,7 +179,7 @@ export default function ManualNoticePage() {
     <>
       <PageHeader
         title="手工录入标讯"
-        subtitle="爬虫不可用时，从 0 手动录入标讯基本信息、公告内容、解析字段和附件"
+        subtitle="爬虫不可用时，按标讯详情字段录入基本信息和 AI 解析结果，并上传招标文件"
         actions={
           <Link href="/notices" className={buttonClass({ variant: "secondary" })}>
             返回列表
@@ -245,7 +206,7 @@ export default function ManualNoticePage() {
                 required
               />
             </Field>
-            <Field label="招标编号 / 项目编号">
+            <Field label="招标编号">
               <input
                 className="input"
                 value={form.tenderCode}
@@ -259,42 +220,8 @@ export default function ManualNoticePage() {
                 onChange={(event) => update("purchaser", event.target.value)}
               />
             </Field>
-            <Field label="代理机构">
-              <input
-                className="input"
-                value={form.agency}
-                onChange={(event) => update("agency", event.target.value)}
-              />
-            </Field>
-            <Field label="品目">
-              <select
-                className="select w-full"
-                value={form.categoryCode}
-                onChange={(event) => update("categoryCode", event.target.value)}
-              >
-                <option value="">未填写</option>
-                {categoryOptions.map((item) => (
-                  <option key={item.code} value={item.code}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="预算金额（元）">
-              <input
-                className="input"
-                inputMode="decimal"
-                value={form.budgetAmount}
-                onChange={(event) => update("budgetAmount", event.target.value)}
-              />
-            </Field>
-            <Field label="原文链接">
-              <input
-                className="input"
-                value={form.sourceUrl}
-                onChange={(event) => update("sourceUrl", event.target.value)}
-                placeholder="https://"
-              />
+            <Field label="标讯来源">
+              <input className="input bg-surface text-ink-muted" value="手工录入" readOnly />
             </Field>
             <Field label="发布时间">
               <input
@@ -302,14 +229,6 @@ export default function ManualNoticePage() {
                 className="input"
                 value={form.publishAt}
                 onChange={(event) => update("publishAt", event.target.value)}
-              />
-            </Field>
-            <Field label="报名截止">
-              <input
-                type="datetime-local"
-                className="input"
-                value={form.signupDeadline}
-                onChange={(event) => update("signupDeadline", event.target.value)}
               />
             </Field>
             <Field label="投标截止">
@@ -320,46 +239,20 @@ export default function ManualNoticePage() {
                 onChange={(event) => update("bidDeadline", event.target.value)}
               />
             </Field>
-            <Field label="是否需要保证金">
-              <select
-                className="select w-full"
-                value={form.depositRequired}
-                onChange={(event) => update("depositRequired", event.target.value)}
-              >
-                <option value="">未识别</option>
-                <option value="true">需要</option>
-                <option value="false">不需要</option>
-              </select>
-            </Field>
-            <Field label="是否需要 CA">
-              <select
-                className="select w-full"
-                value={form.caRequired}
-                onChange={(event) => update("caRequired", event.target.value)}
-              >
-                <option value="">未识别</option>
-                <option value="true">需要</option>
-                <option value="false">不需要</option>
-              </select>
+            <Field label="原文链接">
+              <input
+                className="input"
+                value={form.sourceUrl}
+                onChange={(event) => update("sourceUrl", event.target.value)}
+                placeholder="https://"
+              />
             </Field>
           </div>
         </section>
 
         <section className="card px-5 py-4">
-          <h2 className="text-[14px] font-semibold text-ink">标讯内容与附件</h2>
+          <h2 className="text-[14px] font-semibold text-ink">招标文件</h2>
           <div className="mt-3 space-y-3">
-            <Field
-              label="标讯正文 / 公告内容"
-              hint="可粘贴招标公告、询价单内容或采购要求，保存后在标讯详情中查看"
-            >
-              <textarea
-                className="input min-h-[180px] resize-y py-2 leading-6"
-                value={form.rawText}
-                onChange={(event) => update("rawText", event.target.value)}
-                placeholder="请输入或粘贴标讯正文内容…"
-              />
-            </Field>
-
             <div>
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-[12px] text-ink-muted">招标文件 / 附件</span>
@@ -407,7 +300,7 @@ export default function ManualNoticePage() {
         </section>
 
         <section className="card px-5 py-4">
-          <h2 className="text-[14px] font-semibold text-ink">解析字段</h2>
+          <h2 className="text-[14px] font-semibold text-ink">AI 解析结果</h2>
           <div className="mt-3 space-y-3">
             <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
               <Field label="分类判定">
@@ -433,7 +326,12 @@ export default function ManualNoticePage() {
             </div>
             <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
               {PARSE_FIELD_LABELS.map((field) => {
-                const value = readParsedField(form.fields, field.key);
+                const isSyncedBidDeadline = field.key === "bidDeadline";
+                const value = isSyncedBidDeadline
+                  ? form.bidDeadline
+                    ? form.bidDeadline.replace("T", " ")
+                    : ""
+                  : readParsedField(form.fields, field.key);
                 const kind = field.kind ?? "text";
                 return (
                   <Field
@@ -441,7 +339,14 @@ export default function ManualNoticePage() {
                     label={field.source === "manual" ? `${field.label}（手工）` : field.label}
                     className={kind === "textarea" ? "md:col-span-2" : undefined}
                   >
-                    {kind === "select" ? (
+                    {isSyncedBidDeadline ? (
+                      <input
+                        className="input bg-surface text-ink-muted"
+                        value={value}
+                        readOnly
+                        placeholder="由基本信息中的投标截止同步"
+                      />
+                    ) : kind === "select" ? (
                       <select
                         className="select w-full"
                         value={value}

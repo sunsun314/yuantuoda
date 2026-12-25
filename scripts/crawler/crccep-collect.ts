@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { BrowserContext, Locator, Page } from "@playwright/test";
+import { envDelayMs, sleep } from "./pacing";
 
 import { prisma } from "../../lib/db";
 import {
@@ -45,6 +46,9 @@ import { screenNotice } from "../../lib/actions/notice-screening";
 
 const SOURCE = "crccep";
 const VIEW_PATTERN = /^(查看|查看详情)$/;
+/** 每条公告采集后的间隔 / 每个附件下载间隔，可通过环境变量调整，设为 0 关闭。 */
+export const COLLECT_DELAY_MS = envDelayMs("CRCCEP_COLLECT_DELAY_MS", 3000);
+export const DOWNLOAD_DELAY_MS = envDelayMs("CRCCEP_DOWNLOAD_DELAY_MS", 500);
 
 const FILE_EXTENSION_PATTERN =
   /\.(pdf|docx?|xlsx?|zip|rar|7z)(?:$|[?#])/i;
@@ -652,6 +656,7 @@ export async function downloadAttachments(
     const key = normalizeAttachmentName(entry.name);
     if (key && seenNames.has(key)) continue;
     if (key) seenNames.add(key);
+    await sleep(DOWNLOAD_DELAY_MS);
     const file = await entry.download(externalId, index);
     if (file) files.push(file);
   }
@@ -693,6 +698,7 @@ async function supplementExistingFiles(
     externalIdFromUrl(detailPage.url(), existing.title);
   const downloaded: DemoFile[] = [];
   for (const [offset, entry] of newEntries.entries()) {
+    await sleep(DOWNLOAD_DELAY_MS);
     const file = await entry.download(externalId, existingFiles.length + offset);
     if (file) downloaded.push(file);
   }
@@ -990,6 +996,9 @@ export async function collectRegisteredTenders(
         `[crawler:${SOURCE}] 已达到采集上限 ${limit} 条，停止本轮补录`,
       );
       break;
+    }
+    if (round > 0 && COLLECT_DELAY_MS > 0) {
+      await sleep(COLLECT_DELAY_MS);
     }
     const views = listPage.getByText(VIEW_PATTERN);
     const count = await views.count().catch(() => 0);

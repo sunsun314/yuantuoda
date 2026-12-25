@@ -11,10 +11,13 @@ export function NoticeVoidAction({
   noticeId,
   appearance = "button",
   onVoided,
+  redirectTo = "/notices",
 }: {
   noticeId: string;
   appearance?: "button" | "link";
   onVoided?: () => void;
+  /** 作废后返回的列表地址，默认 /notices */
+  redirectTo?: string;
 }) {
   const router = useRouter();
   const { show } = useToast();
@@ -47,7 +50,7 @@ export function NoticeVoidAction({
         onVoided();
         return;
       }
-      router.push("/notices");
+      router.push(redirectTo);
       router.refresh();
     } catch {
       show("作废失败，请稍后重试", "error");

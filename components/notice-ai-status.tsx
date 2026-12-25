@@ -1,5 +1,6 @@
 import { cn } from "@/components/cn";
 import type { Classification } from "@/components/app-types";
+import { screeningStatusLabel } from "@/lib/notice-display";
 
 const CLASSIFICATION_META: Record<
   Classification,
@@ -36,12 +37,7 @@ export function getNoticeAiStatus(
 
   return {
     screening: {
-      label:
-        screeningStatus === "PASSED"
-          ? "通过"
-          : screeningStatus === "FAILED"
-            ? "未通过"
-            : "未识别",
+      label: screeningStatusLabel(screeningStatus),
       className:
         screeningStatus === "PASSED"
           ? "bg-status-ok/10 text-status-ok"
@@ -100,7 +96,7 @@ export function NoticeAiStatusBadges({
   return (
     <div className="flex flex-wrap items-center gap-3">
       <span className={cn(BADGE_CLASS, status.screening.className)}>
-        筛选{status.screening.label}
+        筛选：{status.screening.label}
       </span>
       <span className={cn(BADGE_CLASS, status.classification.className)}>
         分类 {status.classification.label}

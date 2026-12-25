@@ -97,9 +97,10 @@ export async function listNotices(
       return { ok: false, code: "INVALID_INPUT", error: "标讯状态取值不合法" };
     }
 
+    const expiredOnly = Boolean(filters.expiredOnly);
     // 正常标讯沿用截止筛选；已作废 / 全部标讯不受截止状态和日期窗口限制
     if (scope === "ACTIVE") {
-      const deadline = filters.deadline ?? "ACTIVE";
+      const deadline = expiredOnly ? "EXPIRED" : filters.deadline ?? "ACTIVE";
       if (!["ACTIVE", "EXPIRED", "ALL"].includes(deadline)) {
         return { ok: false, code: "INVALID_INPUT", error: "截止状态取值不合法" };
       }
@@ -117,6 +118,9 @@ export async function listNotices(
       if (Object.keys(deadlineFilter).length > 0) {
         where.bidDeadline = deadlineFilter;
       }
+    }
+    if (expiredOnly && !where.bidDeadline) {
+      where.bidDeadline = { lte: now };
     }
 
     const publishRange = parseShanghaiDayRange(
@@ -218,14 +222,17 @@ export async function listNotices(
 
     // 标讯列表不再展示「已超过投标截止时间且尚未立项」的标讯。
     // 未填写截止时间、尚未到期，或已立项的数据不受此条件影响。
-    and.push({
-      OR: [
-        { bidDeadline: null },
-        { bidDeadline: { gt: now } },
-        { projectCode: { startsWith: "BID-" } },
-        { parsedJson: { contains: '"status":"PROJECT_CREATED"' } },
-      ],
-    });
+    // 过期数据查询模式只查过期数据，因此跳过该排除条件。
+    if (!expiredOnly) {
+      and.push({
+        OR: [
+          { bidDeadline: null },
+          { bidDeadline: { gt: now } },
+          { projectCode: { startsWith: "BID-" } },
+          { parsedJson: { contains: '"status":"PROJECT_CREATED"' } },
+        ],
+      });
+    }
 
     // AI 标讯只展示尚未立项的标讯；已立项记录继续在 AI执行 / AI成交反馈查看。
     // 注意：MySQL 中 NULL NOT LIKE 结果仍为 NULL，不能直接用 NOT (projectCode LIKE ...)，
@@ -839,6 +846,7 @@ const BASIC_FIELD_LABELS: Array<{ key: string; label: string }> = [
   { key: "tenderCode", label: "招标编号" },
   { key: "projectCode", label: "项目编号" },
   { key: "purchaser", label: "采购人" },
+  { key: "sourceUrl", label: "原文链接" },
   { key: "agency", label: "代理机构" },
   { key: "regionCode", label: "项目地区" },
   { key: "categoryCode", label: "品目" },
@@ -934,6 +942,18 @@ export async function updateNotice(
     !CLASSIFICATION_VALUES.includes(input.classification)
   ) {
     return { ok: false, code: "INVALID_INPUT", error: "分类取值不合法" };
+  }
+  if (
+    input.sourceUrl !== undefined &&
+    input.sourceUrl !== null &&
+    input.sourceUrl.trim() &&
+    !/^https?:\/\//i.test(input.sourceUrl.trim())
+  ) {
+    return {
+      ok: false,
+      code: "INVALID_INPUT",
+      error: "原文链接必须以 http:// 或 https:// 开头",
+    };
   }
 
   const dateFields: Array<{
@@ -1057,6 +1077,9 @@ export async function updateNotice(
       if (input.purchaser !== undefined) {
         data.purchaser = input.purchaser?.trim() || null;
       }
+      if (input.sourceUrl !== undefined) {
+        data.sourceUrl = input.sourceUrl?.trim() || null;
+      }
       if (input.agency !== undefined) {
         data.agency = input.agency?.trim() || null;
       }
@@ -1091,6 +1114,7 @@ export async function updateNotice(
         tenderCode: row.tenderCode,
         projectCode: row.projectCode,
         purchaser: row.purchaser,
+        sourceUrl: row.sourceUrl,
         agency: row.agency,
         regionCode: row.regionCode,
         categoryCode: row.categoryCode,
@@ -1114,6 +1138,10 @@ export async function updateNotice(
           input.purchaser !== undefined
             ? input.purchaser?.trim() || null
             : row.purchaser,
+        sourceUrl:
+          input.sourceUrl !== undefined
+            ? input.sourceUrl?.trim() || null
+            : row.sourceUrl,
         agency:
           input.agency !== undefined ? input.agency?.trim() || null : row.agency,
         regionCode:

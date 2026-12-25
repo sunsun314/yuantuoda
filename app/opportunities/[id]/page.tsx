@@ -1,6 +1,5 @@
 import Link from "next/link";
 
-import { BidDocumentSpecPanel } from "@/components/bid-document-spec-panel";
 import { buttonClass } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
 import { NoticeParsedFieldsEditor } from "@/components/notice-parsed-fields";
@@ -201,20 +200,6 @@ export default async function OpportunityDetailPage({
         )}
       </section>
 
-      {notice?.rawText ? (
-        <section className="card mt-4 px-5 py-4">
-          <details>
-            <summary className="cursor-pointer text-[14px] font-semibold text-ink">
-              查看原始公告正文
-            </summary>
-            <pre className="mt-3 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface p-3 text-[12px] leading-6 text-ink-muted">
-              {notice.rawText}
-            </pre>
-          </details>
-        </section>
-      ) : null}
-
-      <BidDocumentSpecPanel opportunityId={id} />
     </>
   );
 }

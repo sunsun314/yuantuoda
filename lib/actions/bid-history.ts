@@ -3,7 +3,8 @@
 /**
  * AI成交反馈列表：
  * - 只展示投递已完成的项目：SUBMITTED / WON / LOST；
- * - 筛选状态表示反馈信息是否已填写：REVIEWED / UNREVIEWED / ALL；
+ * - 投递状态筛选：SUBMITTED / WON / LOST / ALL；
+ * - 兼容旧参数 REVIEWED / UNREVIEWED（反馈是否已填写）；
  * - 已过期、已作废、流标及正常进行中的项目不会出现在这里。
  */
 import type { Prisma } from "@prisma/client";
@@ -85,8 +86,12 @@ export async function listBidHistory(
     );
     const now = new Date();
     const rawStatus = filters.status ?? "ALL";
-    if (!["ALL", "REVIEWED", "UNREVIEWED"].includes(rawStatus)) {
-      return { ok: false, code: "INVALID_INPUT", error: "反馈状态取值不合法" };
+    if (
+      !["ALL", "SUBMITTED", "WON", "LOST", "REVIEWED", "UNREVIEWED"].includes(
+        rawStatus,
+      )
+    ) {
+      return { ok: false, code: "INVALID_INPUT", error: "投递状态取值不合法" };
     }
     const status = rawStatus as BidHistoryFilter;
 
@@ -95,7 +100,9 @@ export async function listBidHistory(
       { stage: { in: COMPLETED_STAGES } },
     ];
 
-    if (status === "REVIEWED") {
+    if (status === "SUBMITTED" || status === "WON" || status === "LOST") {
+      conditions.push({ stage: status });
+    } else if (status === "REVIEWED") {
       conditions.push({ review: { isNot: null } });
     } else if (status === "UNREVIEWED") {
       conditions.push({ review: { is: null } });

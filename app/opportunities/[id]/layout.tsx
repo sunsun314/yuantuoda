@@ -7,7 +7,6 @@ import { formatDateHour, remainingLabel, remainingToneClass } from "@/components
 import { OpportunityCostHint } from "@/components/opportunity-cost-hint";
 import { NoticeDebugAction } from "@/components/notice-debug-dialog";
 import { NoticeReparseAction } from "@/components/notice-reparse-action";
-import { OpportunityModuleActions } from "@/components/opportunity-module-actions";
 import { OpportunityModuleGuard } from "@/components/opportunity-module-guard";
 import { OpportunityStageProvider } from "@/components/opportunity-stage";
 import { OpportunityTabs } from "@/components/opportunity-tabs";
@@ -76,7 +75,6 @@ export default async function OpportunityLayout({
               操作日志
             </Link>
             <OpportunityVoidAction opportunityId={id} stage={opportunity.stage} />
-            <OpportunityModuleActions id={id} />
             <NoticeReparseAction noticeId={id} />
             <NoticeDebugAction noticeId={id} title={opportunity.title} />
           </>
@@ -153,8 +151,8 @@ export default async function OpportunityLayout({
           <span className="text-ink-muted">
             当前是询价。
             {validQuoteCount >= 1
-              ? `已收到 ${validQuoteCount} 家有效报价，在询价页选定供应商后进入定商：`
-              : "收到至少 1 家有效报价后，在询价页选定供应商进入定商："}
+              ? `已收到 ${validQuoteCount} 家有效报价，完成报价录入后进入定商：`
+              : "录入至少 1 家有效报价后进入定商："}
           </span>
           <Link href={`/opportunities/${id}/quotes`} className="link">
             询价
@@ -162,6 +160,17 @@ export default async function OpportunityLayout({
           <span className="text-ink-faint">
             {validQuoteCount >= 1 ? "。" : `。当前 ${validQuoteCount} 家有效报价。`}
           </span>
+        </div>
+      ) : opportunity.stage === "QUOTED" ? (
+        <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-[13px] leading-5 text-ink">
+          <span className="text-brand">提示</span>
+          <span className="text-ink-muted">
+            询价已完成，当前进入定商。查看供应商推荐并选择报价组合：
+          </span>
+          <Link href={`/opportunities/${id}/selection`} className="link">
+            去定商
+          </Link>
+          <span className="text-ink-faint">。采用组合后提交审批进入核实。</span>
         </div>
       ) : ["SUPPLIER_SELECTED", "VERIFIED"].includes(opportunity.stage) ? (
         <OpportunityCostHint id={id} stage={opportunity.stage} />

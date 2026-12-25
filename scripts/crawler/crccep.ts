@@ -21,6 +21,9 @@
  *   CRCCEP_HEADLESS=0        有头运行（人工验证码）
  *   CRCCEP_MANUAL_LOGIN=1    无头模式下也等待人工验证
  *   CRCCEP_REGISTER_DRY_RUN=1 只检查零费用标书，不提交报名
+ *   CRCCEP_REGISTER_DELAY_MS 每条报名处理间隔（默认 3000ms，0 关闭）
+ *   CRCCEP_COLLECT_DELAY_MS 每条公告采集间隔（默认 3000ms，0 关闭）
+ *   CRCCEP_DOWNLOAD_DELAY_MS 每个附件下载间隔（默认 500ms，0 关闭）
  *   CRAWLER_BROWSER=chromium 强制使用 Playwright Chromium
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -33,10 +36,13 @@ import { stringifyJson } from "../../lib/json";
 import { launchCrawlerBrowser } from "./browser";
 import { applyCrccepFilters, CRCCEP_FILTERS } from "./crccep-filters";
 import {
+  COLLECT_DELAY_MS,
+  DOWNLOAD_DELAY_MS,
   collectRegisteredTenders,
   type CrccepCollectResult,
 } from "./crccep-collect";
 import {
+  REGISTER_DELAY_MS,
   registerZeroFeeTenders,
   type CrccepRegisterResult,
 } from "./crccep-register";
@@ -210,6 +216,9 @@ async function main(): Promise<void> {
         : configuredMax;
     console.log(
       `[crawler:${SOURCE}] 每轮最多采集 ${maxItems} 条（配置 ${configuredMax} 条）`,
+    );
+    console.log(
+      `[crawler:${SOURCE}] 间隔设置：报名 ${REGISTER_DELAY_MS}ms，每条公告 ${COLLECT_DELAY_MS}ms，每个附件 ${DOWNLOAD_DELAY_MS}ms`,
     );
 
     for (const [index, method] of CRCCEP_FILTERS.methods.entries()) {

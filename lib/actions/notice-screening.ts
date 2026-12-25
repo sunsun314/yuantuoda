@@ -10,6 +10,7 @@
 import { prisma } from "../db";
 import { pickId, decimalToNumber } from "../convert";
 import { noticeSourceName, regionName } from "../dictionaries";
+import { screeningStatusLabel } from "../notice-display";
 import { resolveCategoryName } from "../category-dict";
 import { stringifyJson } from "../json";
 import { readFiles, readParsed } from "../mappers";
@@ -207,7 +208,7 @@ export async function screenNotice(input: {
               ? "符合当前业务规则"
               : status === "FAILED"
                 ? "不符合当前业务规则"
-                : "待定/未识别，需人工确认";
+                : "待定，需人工确认";
         const originalStatus = status;
         const corrected = correctAiScreeningResult(
           row.source,
@@ -265,9 +266,7 @@ export async function screenNotice(input: {
         action: "notice.screen",
         bizType: "OPPORTUNITY",
         bizId: row.id,
-        summary: `AI 筛选：${
-          status === "PASSED" ? "通过" : status === "FAILED" ? "未通过" : "未识别"
-        } · ${reason.slice(0, 80)}`,
+        summary: `AI 筛选：${screeningStatusLabel(status)} · ${reason.slice(0, 80)}`,
         before: {
           aiScreening: parsed?.aiScreening ?? null,
           screeningReason: parsed?.screeningReason ?? null,
