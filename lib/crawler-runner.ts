@@ -8,6 +8,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, open } from "node:fs/promises";
+import { uptime } from "node:os";
 import path from "node:path";
 
 import { prisma } from "./db";
@@ -50,6 +51,28 @@ export const CRAWLER_RUNNER_SOURCES: Record<string, CrawlerSourceRunnerMeta> = {
 };
 
 const RETRY_DELAY_MINUTES = 5;
+
+/**
+ * 调度器启动时清理上次异常退出/重启遗留的 RUNNING 记录，
+ * 避免某个来源（尤其大企汇）长时间被旧的 RUNNING 锁挡住。
+ */
+export async function resetInterruptedCrawlerRuns(): Promise<number> {
+  try {
+    const now = new Date();
+    const result = await prisma.crawlRun.updateMany({
+      where: { status: "RUNNING" },
+      data: {
+        status: "FAILED",
+        finishedAt: now,
+        errorMessage: "调度器重启，原采集任务已中断",
+      },
+    });
+    return result.count;
+  } catch (error) {
+    console.warn("[crawler-runner] 重置遗留 RUNNING 记录失败", error);
+    return 0;
+  }
+}
 
 /** 同一 Node 进程内防止重复触发（跨进程由 nextRunAt 认领与 RUNNING 记录兜底）。 */
 const inProcessTriggers = new Set<string>();
@@ -291,6 +314,23 @@ export async function startCrawlerRun(
       );
     }
   }
+
+  // 系统重启后，上次开机遗留的 RUNNING 记录不可能仍在运行，直接标记为中断。
+  const bootAt = new Date(now.getTime() - Math.round(uptime() * 1000));
+  await prisma.crawlRun
+    .updateMany({
+      where: {
+        source,
+        status: "RUNNING",
+        startedAt: { lt: bootAt },
+      },
+      data: {
+        status: "FAILED",
+        finishedAt: now,
+        errorMessage: "服务器重启导致采集任务中断",
+      },
+    })
+    .catch(() => undefined);
 
   const running = await prisma.crawlRun.findFirst({
     where: {

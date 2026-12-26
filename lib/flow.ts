@@ -53,7 +53,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
   NEW: "立项",
   SHORTLISTED: "供应商匹配",
   SOURCING: "询价",
-  QUOTED: "询价",
+  QUOTED: "待定商",
   SUPPLIER_SELECTED: "定商",
   VERIFIED: "核实",
   PRICED: "投递",
@@ -132,7 +132,7 @@ export function isModuleUnlocked(
     case "quotes":
       return rank >= 2; // SOURCING
     case "selection":
-      // 询价完成并汇总报价后，进入定商页查看推荐并选择组合
+      // 询价完成（待定商）后开放定商页，用于查看推荐并采用报价/组合
       return rank >= 3; // QUOTED
     case "cost":
       // 定商完成后开放，用于核价与投标负责人审批
@@ -159,7 +159,7 @@ export function moduleLockHint(
     case "quotes":
       return "标记已发送询价后开放。";
     case "selection":
-      return "询价完成并汇总有效报价后开放。";
+      return "完成询价（进入待定商）后开放，用于采用报价或供应商组合。";
     case "cost":
       return "定商完成后开放。先在定商页选择供应商组合，再提交审批进入核实。";
     case "documents":

@@ -4,7 +4,8 @@ import { StatusTag } from "@/components/status-tag";
 const STEPS = [
   { key: "NEW", label: "立项", match: ["NEW"] },
   { key: "SHORTLISTED", label: "供应商匹配", match: ["SHORTLISTED"] },
-  { key: "SOURCING", label: "询价", match: ["SOURCING", "QUOTED"] },
+  { key: "SOURCING", label: "询价", match: ["SOURCING"] },
+  { key: "QUOTED", label: "待定商", match: ["QUOTED"] },
   { key: "SUPPLIER_SELECTED", label: "定商", match: ["SUPPLIER_SELECTED"] },
   { key: "VERIFIED", label: "核实", match: ["VERIFIED"] },
   { key: "PRICED", label: "投递", match: ["PRICED", "DOC_READY"] },

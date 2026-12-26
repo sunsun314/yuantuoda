@@ -16,6 +16,7 @@
  *
  * 可选环境变量：
  *   DQH_MAX_PAGES    最多翻多少页（默认 50，每页 100 条）
+ *   DQH_PAGE_DELAY_MS 列表翻页间隔（默认 1000ms，0 关闭）
  *   DQH_LIMIT        调试用每轮最多入库条数；不填时默认不限制
  *   DQH_HEADLESS     0 表示有头运行，默认无头
  */
@@ -89,6 +90,11 @@ const DELAY_ATTACHMENT_MIN_MS = Math.max(
 const DELAY_ATTACHMENT_MAX_MS = Math.max(
   DELAY_ATTACHMENT_MIN_MS,
   Number(process.env.DQH_DELAY_MAX_MS ?? "30000"),
+);
+/** 列表接口翻页间隔，默认 1000ms，设为 0 关闭。 */
+const PAGE_DELAY_MS = Math.max(
+  0,
+  Number(process.env.DQH_PAGE_DELAY_MS ?? "1000") || 0,
 );
 
 function sleep(ms: number): Promise<void> {
@@ -331,6 +337,7 @@ async function fetchCandidates(
     }
 
     if (data.list.length < 100 || fetched >= total) break;
+    if (PAGE_DELAY_MS > 0) await sleep(PAGE_DELAY_MS);
     current += 1;
   }
 

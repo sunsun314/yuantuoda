@@ -51,7 +51,7 @@ export async function getGroupQuotePlans(input: {
 }
 
 /**
- * 核实阶段投标负责人调整报价后使用：只按当前已录入报价生成每个物料组的可选项，
+ * 已提交审批或已完成后只读查看：按当前已录入报价生成每个物料组的可选项，
  * 不调用 AI 重新推荐，也不覆盖已保存的 quoteAdviceJson。
  */
 export async function getGroupQuoteOptions(input: {

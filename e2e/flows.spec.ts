@@ -111,9 +111,9 @@ test("Flow 3 报价 → 定商", async ({ page }) => {
   await page.getByRole("button", { name: "保存报价" }).click();
   await expect(page.locator("tbody tr")).toHaveCount(4);
 
-  // 不再手动选定，点击后先把阶段推进到「已报价」，再进入报价推荐
-  await page.getByRole("button", { name: "下一步：报价推荐" }).click();
-  await page.waitForURL(/\/opportunities\/1\/cost$/);
+  // 完成询价后进入待定商，并跳转到定商页
+  await page.getByRole("button", { name: "完成询价" }).click();
+  await page.waitForURL(/\/opportunities\/1\/selection$/);
   await expect(page.getByText("最终报价推荐")).toBeVisible();
   // 规则排序先出，AI 综合建议随后补齐（模型不可用时自动规则兜底）
   await expect(page.getByText(/AI 综合建议|规则兜底/).first()).toBeVisible({

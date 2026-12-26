@@ -75,6 +75,7 @@ stop_services() {
   systemctl stop "${APP_NAME}-ai-worker" 2>/dev/null || true
   systemctl stop "${APP_NAME}-crawler" 2>/dev/null || true
   systemctl stop "${APP_NAME}-crawler.timer" 2>/dev/null || true
+systemctl stop "${APP_NAME}-crawler.service" 2>/dev/null || true
 }
 
 clear_directory_contents() {
@@ -487,7 +488,7 @@ EOF
 }
 
 install_crawler_scheduler() {
-  log "安装爬虫定时调度器（systemd timer）"
+  log "安装爬虫常驻调度器（systemd service）"
   local npm_bin
   npm_bin="$(command -v npm)"
 
@@ -497,20 +498,23 @@ Description=BidOps Crawler Scheduler
 After=network.target ${MYSQL_SERVICE}.service
 
 [Service]
-Type=oneshot
+Type=simple
 User=${APP_USER}
 Group=${APP_USER}
 WorkingDirectory=${APP_DIR}
 EnvironmentFile=${APP_DIR}/.env
 Environment=NODE_ENV=production
+Environment=CRAWLER_SCHEDULER_DAEMON=1
 ExecStart=${npm_bin} run crawler:scheduler
-TimeoutStartSec=120
-KillMode=process
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=30
 EOF
 
   cat >"/etc/systemd/system/${APP_NAME}-crawler.timer" <<EOF
 [Unit]
-Description=BidOps Crawler Scheduler Timer
+Description=BidOps Crawler Scheduler Timer (disabled)
 
 [Timer]
 OnCalendar=*-*-* *:*:00
@@ -523,9 +527,16 @@ WantedBy=timers.target
 EOF
 
   systemctl daemon-reload
-  systemctl enable "${APP_NAME}-crawler.timer"
-  systemctl restart "${APP_NAME}-crawler.timer"
-  log "爬虫定时调度器已启动（每分钟检查到期任务）"
+  systemctl disable --now "${APP_NAME}-crawler.timer" 2>/dev/null || true
+  systemctl stop "${APP_NAME}-crawler.service" 2>/dev/null || true
+  # 清理旧版 oneshot 调度器可能遗留的爬虫子进程
+  pkill -u "${APP_USER}" -f "scripts/crawler/(crecgec|crccep|daqihui)\.ts" 2>/dev/null || true
+  pkill -u "${APP_USER}" -f "chrome-headless" 2>/dev/null || true
+  pkill -u "${APP_USER}" -f "xvfb-run.*scripts/crawler/crecgec" 2>/dev/null || true
+  pkill -u "${APP_USER}" -f "Xvfb" 2>/dev/null || true
+  systemctl enable "${APP_NAME}-crawler.service"
+  systemctl restart "${APP_NAME}-crawler.service"
+  log "爬虫常驻调度器已启动（多来源同时触发、各自独立运行）"
 }
 
 install_chromium_deps() {
@@ -630,7 +641,7 @@ install_crawler_deps() {
   if [ "$INSTALL_CRAWLER" = "yes" ]; then
     warn "中铁鲁班爬虫首次仍需人工登录："
     warn "  cd $APP_DIR && xvfb-run -a npm run crawler:login"
-    warn "已安装 ${APP_NAME}-crawler.timer，登录后按页面调度配置自动运行。"
+    warn "已安装 ${APP_NAME}-crawler.service，登录后按页面调度配置自动运行。"
   fi
 }
 

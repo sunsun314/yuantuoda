@@ -27,7 +27,8 @@ import type {
 
 function stagesForFilter(stage: Stage | "ALL" | null | undefined): Stage[] {
   if (!stage || stage === "ALL") return ACTIVE_BID_STAGES;
-  if (stage === "SOURCING" || stage === "QUOTED") return ["SOURCING", "QUOTED"];
+  if (stage === "SOURCING") return ["SOURCING"];
+  if (stage === "QUOTED") return ["QUOTED"];
   if (stage === "PRICED" || stage === "DOC_READY") return ["PRICED", "DOC_READY"];
   return ACTIVE_BID_STAGES.filter((item) => item === stage);
 }

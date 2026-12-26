@@ -6,10 +6,11 @@ import { prisma } from "../db";
 import { decimalToNumber, pickId, toIntId } from "../convert";
 import { buildCostJson, DEFAULT_TARGET_MARGIN, readCostJson } from "../cost";
 import { canTransition, isTerminal, MIN_VALID_QUOTES, nextDueFor } from "../flow";
-import { stringifyJson } from "../json";
+import { parseJson, stringifyJson } from "../json";
 import {
   buildGroupQuoteItems,
   costFromSelections,
+  groupLineAmount,
   readGroupSelections,
   readInquiryGroups,
   selectionsComplete,
@@ -29,12 +30,15 @@ import type {
   QuoteRecommendationItem,
   QuoteStatus,
   QuoteSummary,
+  LeadApprovalQuoteAdjustInput,
+  LeadApprovalQuoteAdjustResult,
   SelectQuoteInput,
   SelectQuoteResult,
   Stage,
   UpsertQuoteInput,
   UpsertQuoteResult,
 } from "../types";
+import { requireBidLead } from "../authz";
 import { resolveActor, writeLog } from "./log";
 import { applyTransition } from "./opportunity-core";
 
@@ -51,7 +55,7 @@ const STAGE_LABEL: Record<string, string> = {
   NEW: "立项",
   SHORTLISTED: "供应商匹配",
   SOURCING: "询价",
-  QUOTED: "询价",
+  QUOTED: "待定商",
   SUPPLIER_SELECTED: "定商",
   VERIFIED: "核实",
   PRICED: "投递",
@@ -552,18 +556,9 @@ export async function upsertQuote(
       }
 
       const stage = opportunity.stage as Stage;
-      const canLeadAdjust = actor.role === "BID_LEAD" || actor.role === "ADMIN";
       const normalEditable = ["SOURCING", "QUOTED"].includes(stage);
-      const leadEditable = ["SUPPLIER_SELECTED", "VERIFIED"].includes(stage);
-      if (!normalEditable && !leadEditable) {
+      if (!normalEditable) {
         return { ok: false, code: "INVALID_STAGE", error: "当前阶段不能修改报价" };
-      }
-      if (leadEditable && !canLeadAdjust) {
-        return {
-          ok: false,
-          code: "FORBIDDEN",
-          error: "只有投标负责人可以在定商/核实阶段调整报价",
-        };
       }
 
       const supplier = await tx.supplier.findUnique({ where: { id: supplierId } });
@@ -718,7 +713,7 @@ export async function upsertQuote(
  * 选报价（事务）：
  * 1) 报价必须属于该商机，且有效报价 ≥ 1；
  * 2) 清旧 isSelected → 设新；
- * 3) SOURCING 先置 QUOTED（写日志），再置 SUPPLIER_SELECTED；
+ * 3) SOURCING 先置 QUOTED（待定商，写日志），再置 SUPPLIER_SELECTED（定商）；
  * 4) 回写 opportunity.selectedQuoteId 与 bidPrice = finalCost；
  * 5) 写 operation_log（before / after）。
  */
@@ -802,14 +797,14 @@ export async function selectQuote(
       const now = new Date();
       const logs: Array<() => Promise<void>> = [];
 
-      // SOURCING → QUOTED：写一条阶段日志，再进入定商
+      // SOURCING → QUOTED：询价完成进入待定商，写阶段日志后再进入定商
       let stageAfterQuote: Stage = fromStage;
       if (fromStage === "SOURCING") {
         if (!canTransition("SOURCING", "QUOTED")) {
           return {
             ok: false,
             code: "INVALID_TRANSITION",
-            error: "当前阶段不能进入定商",
+            error: "当前阶段不能完成询价",
           };
         }
         const quotedDue = nextDueFor("QUOTED", now);
@@ -1420,7 +1415,7 @@ export async function selectGroupQuote(input: {
 
 /**
  * 采用一套物料组组合，或采用页面上自行调整后的组合。
- * 写入各组选定结果并推进到定商。提交审批才进入核实。
+ * 写入各组选定结果并推进到定商（SUPPLIER_SELECTED）。提交审批才进入核实。
  */
 export async function applyGroupQuotePlan(input: {
   opportunityId: IdInput;
@@ -1428,8 +1423,6 @@ export async function applyGroupQuotePlan(input: {
   actorId?: IdInput;
   /** 为 true 时同时提交核价，阶段进入核实。采用组合本身保持 false。 */
   submitForApproval?: boolean;
-  /** 投标负责人核对 AI 记录并改选报价后，进入待审批，随后可自审自批。 */
-  leadReview?: boolean;
 }): Promise<
   ActionResult<{
     stage: Stage;
@@ -1456,23 +1449,7 @@ export async function applyGroupQuotePlan(input: {
         return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
       }
       const stage = opportunity.stage as Stage;
-      const leadReview = input.leadReview === true;
-      const storedCost = readCostJson(opportunity.costJson);
-      if (leadReview) {
-        if (actor.role !== "BID_LEAD" && actor.role !== "ADMIN") {
-          return {
-            ok: false,
-            code: "FORBIDDEN",
-            error: "只有投标负责人可以核对推荐并进入待审批",
-          };
-        }
-        if (storedCost?.signedAt || isTerminal(stage) || ["PRICED", "DOC_READY", "SUBMITTED"].includes(stage)) {
-          return { ok: false, code: "INVALID_STAGE", error: "核价已完成，不能再调整报价" };
-        }
-        if (!["QUOTED", "SUPPLIER_SELECTED", "VERIFIED"].includes(stage)) {
-          return { ok: false, code: "INVALID_STAGE", error: "当前阶段还不能核对报价组合" };
-        }
-      } else if (isTerminal(stage) || ["VERIFIED", "PRICED", "DOC_READY", "SUBMITTED"].includes(stage)) {
+      if (isTerminal(stage) || ["VERIFIED", "PRICED", "DOC_READY", "SUBMITTED"].includes(stage)) {
         return { ok: false, code: "INVALID_STAGE", error: "当前阶段不能再调整供应商组合" };
       }
       const groups = readInquiryGroups(opportunity.inquiryGroupsJson);
@@ -1554,8 +1531,8 @@ export async function applyGroupQuotePlan(input: {
       }
 
       let approvalId: string | null = null;
-      if (input.submitForApproval || leadReview) {
-        if (actor.role === "BID_LEAD" && !leadReview) {
+      if (input.submitForApproval) {
+        if (actor.role === "BID_LEAD") {
           return {
             ok: false,
             code: "FORBIDDEN",
@@ -1613,13 +1590,7 @@ export async function applyGroupQuotePlan(input: {
         const approval = pending
           ? await tx.approval.update({
               where: { id: pending.id },
-              data: leadReview
-                ? {
-                    requestedBy: actor.id,
-                    requestedByName: actor.name,
-                    payloadJson,
-                  }
-                : { payloadJson },
+              data: { payloadJson },
             })
           : await tx.approval.create({
               data: {
@@ -1639,9 +1610,7 @@ export async function applyGroupQuotePlan(input: {
             action: "cost.submit_approval",
             bizType: "OPPORTUNITY",
             bizId: opportunity.id,
-            summary: leadReview
-              ? `投标负责人确认组合并进入待审批：${opportunity.title}`
-              : `采用组合并提交最终核价审批：${opportunity.title}`,
+            summary: `采用组合并提交最终核价审批：${opportunity.title}`,
             after: {
               stage: nextStage,
               approvalId: approval.id,
@@ -1691,10 +1660,497 @@ export async function applyGroupQuotePlan(input: {
   }
 }
 
+const LEAD_NEW_QUOTE_TOKEN = "__NEW__";
+
 /**
- * 进入定商：SOURCING → QUOTED。
+ * 核价审批阶段：投标负责人录入新报价，并按物料组与已有报价组合，
+ * 或整单仅采用新报价/某个已有报价；同步重算成本卡与待审批核价单。
+ * 仅待审批（VERIFIED + PENDING 最终核价单）的投标负责人/管理员可调用。
+ */
+export async function applyLeadApprovalQuoteAdjustment(
+  input: LeadApprovalQuoteAdjustInput,
+): Promise<ActionResult<LeadApprovalQuoteAdjustResult>> {
+  const opportunityId = pickId(input?.opportunityId, "opportunityId");
+  if (opportunityId === null) {
+    return { ok: false, code: "INVALID_ID", error: "商机 ID 不合法" };
+  }
+  const guard = await requireBidLead(input?.actorId);
+  if (!guard.ok) return guard;
+  const actor = guard.actor;
+
+  try {
+    return await prisma.$transaction(
+      async (tx): Promise<ActionResult<LeadApprovalQuoteAdjustResult>> => {
+        const opportunity = await tx.opportunity.findUnique({
+          where: { id: opportunityId },
+        });
+        if (!opportunity) {
+          return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
+        }
+        if (opportunity.stage !== "VERIFIED") {
+          return {
+            ok: false,
+            code: "INVALID_STAGE",
+            error: "当前不是核价审批阶段，不能调整报价",
+          };
+        }
+        const pendingApproval = await tx.approval.findFirst({
+          where: {
+            opportunityId,
+            type: "FINAL_PRICE",
+            status: "PENDING",
+          },
+          orderBy: { id: "desc" },
+        });
+        if (!pendingApproval) {
+          return {
+            ok: false,
+            code: "INVALID_STAGE",
+            error: "当前没有待审批的核价单",
+          };
+        }
+
+        const payload = parseJson<Record<string, unknown>>(
+          pendingApproval.payloadJson,
+          {},
+        );
+        const payloadCostRaw =
+          payload && typeof payload === "object" && "cost" in payload
+            ? stringifyJson((payload as { cost?: unknown }).cost)
+            : null;
+        const payloadCost = readCostJson(payloadCostRaw);
+        const storedCost = readCostJson(opportunity.costJson);
+        const targetMargin =
+          payloadCost?.targetMargin ??
+          storedCost?.targetMargin ??
+          DEFAULT_TARGET_MARGIN;
+
+        const groups = readInquiryGroups(opportunity.inquiryGroupsJson);
+        const grouped = groups.length > 0;
+        const now = new Date();
+        let newQuoteId: string | null = null;
+        let nextInquiryGroupsJson = opportunity.inquiryGroupsJson;
+        let inquiryGroupsChanged = false;
+
+        if (input.newQuote) {
+          const supplierId = pickId(input.newQuote.supplierId, "supplierId");
+          if (supplierId === null) {
+            return {
+              ok: false,
+              code: "INVALID_INPUT",
+              error: "请选择新报价的供应商",
+            };
+          }
+          const supplier = await tx.supplier.findUnique({
+            where: { id: supplierId },
+          });
+          if (!supplier) {
+            return { ok: false, code: "NOT_FOUND", error: "供应商不存在" };
+          }
+          if (supplier.blacklisted || supplier.status === "BLACKLISTED") {
+            return {
+              ok: false,
+              code: "SUPPLIER_BLACKLISTED",
+              error: "不能录入黑名单供应商的报价",
+            };
+          }
+          const normalized = normalizeQuoteItems(input.newQuote.items);
+          if (!normalized.ok) {
+            return { ok: false, code: "INVALID_INPUT", error: normalized.error };
+          }
+          const pricedItems = (normalized.items as Array<Record<string, unknown>>)
+            .filter((item) => Number(item.amount ?? 0) > 0);
+          if (pricedItems.length === 0) {
+            return {
+              ok: false,
+              code: "INVALID_INPUT",
+              error: "请至少填写一项物料的含税到站报价",
+            };
+          }
+          if (grouped) {
+            const groupIds = new Set(groups.map((group) => group.groupId));
+            for (const item of pricedItems) {
+              const groupId =
+                typeof item.group_id === "string" ? item.group_id : "";
+              if (!groupId || !groupIds.has(groupId)) {
+                return {
+                  ok: false,
+                  code: "INVALID_INPUT",
+                  error: "新报价明细缺少有效的物料组",
+                };
+              }
+            }
+          }
+          const goodsCost = round2(
+            pricedItems.reduce(
+              (sum, item) => sum + Number(item.amount ?? 0),
+              0,
+            ),
+          );
+          const maxRound = await tx.supplierQuote.findFirst({
+            where: { opportunityId, supplierId },
+            orderBy: { round: "desc" },
+            select: { round: true },
+          });
+          const round = (maxRound?.round ?? 0) + 1;
+          const taxIncluded =
+            typeof input.newQuote.taxIncluded === "boolean"
+              ? input.newQuote.taxIncluded
+              : pricedItems.every((item) => item.tax_included === true);
+          const created = await tx.supplierQuote.create({
+            data: {
+              quoteNo: await nextQuoteNo(tx),
+              opportunityId,
+              supplierId,
+              round,
+              currency: "CNY",
+              freightIncluded: true,
+              goodsCost,
+              freightCost: 0,
+              taxCost: 0,
+              otherCost: 0,
+              finalCost: goodsCost,
+              quotedTotal: goodsCost,
+              items: stringifyJson(pricedItems),
+              status: "RECEIVED",
+              taxIncluded,
+              enteredBy: actor.id,
+              createdAt: now,
+              updatedAt: now,
+            },
+          });
+          newQuoteId = created.id.toString();
+          if (grouped) {
+            const groupIds = new Set(
+              readQuoteItems(created.items)
+                .filter((item) => item.amount > 0 && item.groupId)
+                .map((item) => item.groupId as string),
+            );
+            const supplierKey = supplierId.toString();
+            const nextGroups = groups.map((group) => {
+              if (
+                !groupIds.has(group.groupId) ||
+                group.supplierIds.includes(supplierKey)
+              ) {
+                return group;
+              }
+              inquiryGroupsChanged = true;
+              return {
+                ...group,
+                supplierIds: [...group.supplierIds, supplierKey],
+              };
+            });
+            if (inquiryGroupsChanged) {
+              nextInquiryGroupsJson = stringifyJson(nextGroups);
+            }
+          }
+          await writeLog(
+            {
+              userId: actor.id,
+              userName: actor.displayName,
+              action: "quote.create",
+              bizType: "QUOTE",
+              bizId: created.id,
+              summary: `投标负责人录入新报价：${supplier.name}，报价总额 ${goodsCost} 元`,
+              after: {
+                opportunityId: opportunity.id.toString(),
+                supplierId: supplierId.toString(),
+                supplierName: supplier.name,
+                goodsCost,
+                round,
+                newQuote: true,
+              },
+            },
+            tx,
+          );
+        }
+
+        const allQuoteRows = await tx.supplierQuote.findMany({
+          where: { opportunityId },
+          include: { supplier: true },
+          orderBy: [{ finalCost: "asc" }, { id: "asc" }],
+        });
+        const quoteInputs: SelectionQuoteInput[] = allQuoteRows.map((row) => ({
+          id: row.id.toString(),
+          supplierId: row.supplierId.toString(),
+          supplierName: row.supplier.name,
+          goodsCost: decimalToNumber(row.goodsCost) ?? 0,
+          freightCost: decimalToNumber(row.freightCost) ?? 0,
+          taxCost: decimalToNumber(row.taxCost) ?? 0,
+          otherCost: decimalToNumber(row.otherCost) ?? 0,
+          items: readQuoteItems(row.items),
+        }));
+        const rowById = new Map(
+          allQuoteRows.map((row) => [row.id.toString(), row]),
+        );
+        const quoteById = new Map(
+          quoteInputs.map((quote) => [quote.id, quote]),
+        );
+        const resolveToken = (token: string): string | null => {
+          const trimmed = token.trim();
+          if (!trimmed) return null;
+          if (trimmed === LEAD_NEW_QUOTE_TOKEN) return newQuoteId;
+          return trimmed;
+        };
+
+        let selections: GroupQuoteSelection[] = [];
+        let selectedQuoteRowId: number | null = null;
+        let parts: {
+          goodsCost: number;
+          freightCost: number;
+          taxCost: number;
+          otherCost: number;
+        };
+        let bidPrice: number;
+        let supplierNameForApproval: string;
+
+        if (grouped) {
+          const picks = Array.isArray(input.picks) ? input.picks : [];
+          const resolved: GroupQuoteSelection[] = [];
+          for (const group of groups) {
+            const pick = picks.find((item) => item?.groupId === group.groupId);
+            const token = resolveToken(
+              typeof pick?.quoteId === "string" ? pick.quoteId : "",
+            );
+            if (!token) {
+              return {
+                ok: false,
+                code: "INVALID_INPUT",
+                error: `请为「${group.groupName}」选择一家供应商报价`,
+              };
+            }
+            const row = rowById.get(token);
+            const quote = quoteById.get(token);
+            if (!row || !quote) {
+              return {
+                ok: false,
+                code: "NOT_FOUND",
+                error: "所选报价不存在",
+              };
+            }
+            if (!EFFECTIVE_STATUSES.includes(row.status)) {
+              return {
+                ok: false,
+                code: "INVALID_INPUT",
+                error: `${row.supplier.name} 的报价不是有效报价`,
+              };
+            }
+            if (row.supplier.blacklisted || row.supplier.status === "BLACKLISTED") {
+              return {
+                ok: false,
+                code: "SUPPLIER_BLACKLISTED",
+                error: "不能选定黑名单供应商",
+              };
+            }
+            const amount = groupLineAmount(quote.items, group.groupId);
+            if (amount <= 0) {
+              return {
+                ok: false,
+                code: "INVALID_INPUT",
+                error: `${row.supplier.name} 还没有「${group.groupName}」的有效单价`,
+              };
+            }
+            resolved.push({
+              groupId: group.groupId,
+              groupName: group.groupName,
+              quoteId: quote.id,
+              supplierId: quote.supplierId,
+              supplierName: quote.supplierName,
+              amount,
+            });
+          }
+          const computed = costFromSelections(groups, resolved, quoteInputs);
+          if (!computed) {
+            return {
+              ok: false,
+              code: "INVALID_INPUT",
+              error: "所选报价组合不完整，无法计算成本",
+            };
+          }
+          selections = resolved;
+          parts = {
+            goodsCost: computed.goodsCost,
+            freightCost: computed.freightCost,
+            taxCost: computed.taxCost,
+            otherCost: computed.otherCost,
+          };
+          selectedQuoteRowId = Number(computed.quoteId);
+          bidPrice = computed.landedCost;
+          supplierNameForApproval = computed.supplierName;
+        } else {
+          const token = resolveToken(
+            typeof input.selectedQuoteId === "string"
+              ? input.selectedQuoteId
+              : "",
+          );
+          if (!token) {
+            return {
+              ok: false,
+              code: "INVALID_INPUT",
+              error: "请选择采用的报价，或先录入新报价",
+            };
+          }
+          const row = rowById.get(token);
+          const quote = quoteById.get(token);
+          if (!row || !quote) {
+            return {
+              ok: false,
+              code: "NOT_FOUND",
+              error: "所选报价不存在",
+            };
+          }
+          if (!EFFECTIVE_STATUSES.includes(row.status)) {
+            return {
+              ok: false,
+              code: "INVALID_INPUT",
+              error: `${row.supplier.name} 的报价不是有效报价`,
+            };
+          }
+          if (row.supplier.blacklisted || row.supplier.status === "BLACKLISTED") {
+            return {
+              ok: false,
+              code: "SUPPLIER_BLACKLISTED",
+              error: "不能选定黑名单供应商",
+            };
+          }
+          const total = round2(
+            quote.goodsCost +
+              quote.freightCost +
+              quote.taxCost +
+              quote.otherCost,
+          );
+          if (total <= 0) {
+            return {
+              ok: false,
+              code: "INVALID_INPUT",
+              error: "所选报价金额无效",
+            };
+          }
+          parts = {
+            goodsCost: round2(quote.goodsCost),
+            freightCost: round2(quote.freightCost),
+            taxCost: round2(quote.taxCost),
+            otherCost: round2(quote.otherCost),
+          };
+          selectedQuoteRowId = row.id;
+          bidPrice = round2(
+            decimalToNumber(row.quotedTotal) ??
+              decimalToNumber(row.finalCost) ??
+              total,
+          );
+          supplierNameForApproval = row.supplier.name;
+        }
+
+        if (!selectedQuoteRowId || !Number.isInteger(selectedQuoteRowId)) {
+          return {
+            ok: false,
+            code: "INVALID_INPUT",
+            error: "所选报价组合无效",
+          };
+        }
+
+        const newCost = buildCostJson(parts, targetMargin, {
+          signedAt: null,
+          signedBy: null,
+        });
+        const winnerIds = grouped
+          ? Array.from(
+              new Set(
+                selections
+                  .map((item) => Number(item.quoteId))
+                  .filter((id) => Number.isInteger(id)),
+              ),
+            )
+          : [selectedQuoteRowId];
+        await tx.supplierQuote.updateMany({
+          where: { opportunityId, isSelected: true },
+          data: { isSelected: false, selectedAt: null },
+        });
+        if (winnerIds.length > 0) {
+          await tx.supplierQuote.updateMany({
+            where: { id: { in: winnerIds }, opportunityId },
+            data: { isSelected: true, selectedAt: now },
+          });
+        }
+        await tx.opportunity.update({
+          where: { id: opportunityId },
+          data: {
+            ...(inquiryGroupsChanged
+              ? { inquiryGroupsJson: nextInquiryGroupsJson }
+              : {}),
+            groupSelectionsJson: grouped ? stringifyJson(selections) : "[]",
+            selectedQuoteId: selectedQuoteRowId,
+            bidPrice,
+            costJson: stringifyJson(newCost),
+            quoteAdviceJson: null,
+            quoteAdviceAt: null,
+            quoteAdviceModel: null,
+            updatedAt: now,
+          },
+        });
+        const nextPayload = {
+          ...(payload && typeof payload === "object" ? payload : {}),
+          cost: newCost,
+          supplierName: supplierNameForApproval,
+        };
+        await tx.approval.update({
+          where: { id: pendingApproval.id },
+          data: { payloadJson: stringifyJson(nextPayload) },
+        });
+        await writeLog(
+          {
+            userId: actor.id,
+            userName: actor.displayName,
+            action: "approval.quote_adjust",
+            bizType: "OPPORTUNITY",
+            bizId: opportunity.id,
+            summary: `投标负责人调整核价报价：${opportunity.title}`,
+            before: {
+              selectedQuoteId: opportunity.selectedQuoteId,
+              groupSelections: readGroupSelections(opportunity.groupSelectionsJson),
+              cost: storedCost ?? payloadCost,
+            },
+            after: {
+              newQuoteId,
+              selectedQuoteId: selectedQuoteRowId,
+              groupSelections: selections,
+              cost: newCost,
+              approvalId: pendingApproval.id,
+            },
+          },
+          tx,
+        );
+
+        return {
+          ok: true,
+          data: {
+            opportunityId: opportunity.id.toString(),
+            stage: "VERIFIED",
+            newQuoteId,
+            cost: {
+              goodsCost: newCost.goodsCost,
+              freightCost: newCost.freightCost,
+              taxCost: newCost.taxCost,
+              otherCost: newCost.otherCost,
+              landedCost: newCost.landedCost,
+              targetMargin: newCost.targetMargin,
+              suggestedPrice: newCost.suggestedPrice,
+            },
+          },
+        };
+      },
+    );
+  } catch (error) {
+    console.error("[applyLeadApprovalQuoteAdjustment] 调整核价报价失败", error);
+    return { ok: false, error: "调整核价报价失败，请稍后重试" };
+  }
+}
+
+/**
+ * 完成询价，进入待定商：SOURCING → QUOTED。
  * 分组询价时要求每个物料组至少有一家已录入单价，定商页再生成推荐组合。
  * 只有收到 ≥ 1 家有效报价才允许推进；推进后「定商」模块才开放。
+ * 实际从待定商进入定商（SUPPLIER_SELECTED）由定商页采用报价/组合触发。
  */
 export async function startQuoteRecommendation(input: {
   opportunityId: IdInput;
@@ -1720,7 +2176,7 @@ export async function startQuoteRecommendation(input: {
         return {
           ok: false,
           code: "INVALID_STAGE",
-          error: "当前商机已结束，不能进入定商",
+          error: "当前商机已结束，不能完成询价",
         };
       }
       if (["QUOTED", "SUPPLIER_SELECTED", "VERIFIED", "PRICED", "DOC_READY", "SUBMITTED"].includes(stage)) {
@@ -1733,7 +2189,7 @@ export async function startQuoteRecommendation(input: {
           error:
             stage === "NEW" || stage === "SHORTLISTED"
               ? "请先向供应商发送询价"
-              : "当前阶段不能进入定商",
+              : "当前阶段不能完成询价",
         };
       }
 
@@ -1789,7 +2245,7 @@ export async function startQuoteRecommendation(input: {
       return { ok: true, data: { stage: applied.data.stage } };
     });
   } catch (error) {
-    console.error("[startQuoteRecommendation] 进入定商失败", error);
-    return { ok: false, error: "进入定商失败，请稍后重试" };
+    console.error("[startQuoteRecommendation] 完成询价失败", error);
+    return { ok: false, error: "完成询价失败，请稍后重试" };
   }
 }

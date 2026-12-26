@@ -11,12 +11,20 @@ import {
   CLASSIFICATION_LABELS,
   PARSE_FIELD_LABELS,
   missingFromParsedFields,
+  screeningStatusLabel,
   serializeParsedFields,
 } from "../notice-display";
-import { nextDueFor } from "../flow";
+import { STAGES, isTerminal, nextDueFor, stageLabel } from "../flow";
 import { splitTenderTitle } from "../tender-title";
-import { mapNoticeDetail, mapNoticeListItem, normalizeRequirements, readParsed } from "../mappers";
+import {
+  mapNoticeDetail,
+  mapNoticeListItem,
+  normalizeRequirements,
+  readNoticeStatus,
+  readParsed,
+} from "../mappers";
 import { storageFileExists, storageUrl, toStorageKey } from "../storage";
+import { requireBidLead } from "../authz";
 import type {
   ActionResult,
   Classification,
@@ -29,6 +37,9 @@ import type {
   NoticeDetail,
   NoticeListItem,
   ParsedNotice,
+  RestoreVoidedNoticeInput,
+  RestoreVoidedNoticeResult,
+  Stage,
   UpdateNoticeInput,
 } from "../types";
 import { resolveActor, writeLog } from "./log";
@@ -322,6 +333,137 @@ export async function getNotice(
   } catch (error) {
     console.error("[getNotice] 查询标讯详情失败", error);
     return { ok: false, error: "标讯详情加载失败，请稍后重试" };
+  }
+}
+
+/**
+ * 恢复已作废标讯：ABANDONED → 作废前阶段（缺失或异常时回落 NEW）。
+ * 仅投标负责人（管理员）可操作；写阶段流转日志，保留作废记录可追溯。
+ */
+export async function restoreVoidedNotice(
+  input: RestoreVoidedNoticeInput | IdInput,
+): Promise<ActionResult<RestoreVoidedNoticeResult>> {
+  const noticeId = pickId(input, "noticeId");
+  if (noticeId === null) {
+    return { ok: false, code: "INVALID_ID", error: "标讯 ID 不合法" };
+  }
+
+  const guard = await requireBidLead(
+    typeof input === "object" && input !== null
+      ? (input as { actorId?: IdInput }).actorId
+      : undefined,
+  );
+  if (!guard.ok) {
+    if (guard.code === "FORBIDDEN") {
+      return {
+        ok: false,
+        code: "FORBIDDEN",
+        error: "仅投标负责人可以恢复已作废标讯",
+      };
+    }
+    return guard;
+  }
+  const actor = guard.actor;
+
+  try {
+    return await prisma.$transaction(
+      async (tx): Promise<ActionResult<RestoreVoidedNoticeResult>> => {
+        const row = await tx.opportunity.findUnique({ where: { id: noticeId } });
+        if (!row) {
+          return { ok: false, code: "NOT_FOUND", error: "标讯不存在或已被删除" };
+        }
+        if (row.stage !== "ABANDONED") {
+          return {
+            ok: false,
+            code: "INVALID_STAGE",
+            error: "该标讯当前不是已作废状态，无需恢复",
+          };
+        }
+        const noticeStatus = readNoticeStatus(row.parsedJson);
+        if (
+          noticeStatus === "PROJECT_CREATED" ||
+          (row.projectCode && row.projectCode.startsWith("BID-"))
+        ) {
+          return {
+            ok: false,
+            code: "INVALID_STAGE",
+            error: "已立项项目不能在标讯中恢复",
+          };
+        }
+
+        const voidLog = await tx.operationLog.findFirst({
+          where: {
+            bizType: "OPPORTUNITY",
+            bizId: row.id,
+            action: "opportunity.stage_change",
+            afterJson: { contains: '"stage":"ABANDONED"' },
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { beforeJson: true, createdAt: true },
+        });
+
+        let restoredStage: Stage = "NEW";
+        let restoredNextDueAt: Date | null = null;
+        if (voidLog?.beforeJson) {
+          try {
+            const before = JSON.parse(voidLog.beforeJson) as {
+              stage?: unknown;
+              nextDueAt?: unknown;
+            };
+            const candidate =
+              typeof before.stage === "string" ? (before.stage as Stage) : null;
+            if (candidate && STAGES.includes(candidate) && !isTerminal(candidate)) {
+              restoredStage = candidate;
+            }
+            if (typeof before.nextDueAt === "string" && before.nextDueAt) {
+              const parsedDue = new Date(before.nextDueAt);
+              if (!Number.isNaN(parsedDue.getTime())) restoredNextDueAt = parsedDue;
+            }
+          } catch {
+            // 作废日志缺失/脏数据时回落到 NEW
+          }
+        }
+
+        const now = new Date();
+        const nextDueAt = restoredNextDueAt ?? nextDueFor(restoredStage, now);
+        await tx.opportunity.update({
+          where: { id: row.id },
+          data: {
+            stage: restoredStage,
+            nextDueAt,
+            updatedAt: now,
+          },
+        });
+
+        await writeLog(
+          {
+            userId: actor.id,
+            userName: actor.displayName,
+            action: "opportunity.stage_change",
+            bizType: "OPPORTUNITY",
+            bizId: row.id,
+            summary: `恢复已作废标讯：已作废 → ${stageLabel(restoredStage)}`,
+            before: {
+              stage: "ABANDONED",
+              nextDueAt: row.nextDueAt?.toISOString() ?? null,
+              voidedAt: voidLog?.createdAt.toISOString() ?? null,
+            },
+            after: {
+              stage: restoredStage,
+              reason: "投标负责人恢复作废",
+              restoredFromVoid: true,
+              nextDueAt: nextDueAt?.toISOString() ?? null,
+            },
+          },
+          tx,
+        );
+
+        return { ok: true, data: { stage: restoredStage } };
+      },
+    );
+  } catch (error) {
+    console.error("[restoreVoidedNotice] 恢复已作废标讯失败", error);
+    return { ok: false, error: "恢复失败，请稍后重试" };
   }
 }
 
@@ -881,6 +1023,9 @@ function displayLogValue(key: string, value: unknown): string {
     const label = CLASSIFICATION_LABELS[value as Classification];
     return label ?? String(value);
   }
+  if (key === "aiScreening") {
+    return screeningStatusLabel(value);
+  }
   if (
     key === "completionAcceptanceMentioned" ||
     key === "depositRequired" ||
@@ -942,6 +1087,12 @@ export async function updateNotice(
     !CLASSIFICATION_VALUES.includes(input.classification)
   ) {
     return { ok: false, code: "INVALID_INPUT", error: "分类取值不合法" };
+  }
+  if (
+    input.aiScreening !== undefined &&
+    !["PASSED", "FAILED", "UNKNOWN"].includes(input.aiScreening)
+  ) {
+    return { ok: false, code: "INVALID_INPUT", error: "AI 筛选结果取值不合法" };
   }
   if (
     input.sourceUrl !== undefined &&
@@ -1036,6 +1187,10 @@ export async function updateNotice(
         }));
       }
 
+      const beforeAiScreening = baseParsed.aiScreening ?? "UNKNOWN";
+      const screeningChanged =
+        input.aiScreening !== undefined &&
+        input.aiScreening !== beforeAiScreening;
       const nextParsed: ParsedNotice = {
         ...baseParsed,
         classification: input.classification ?? baseParsed.classification,
@@ -1043,6 +1198,18 @@ export async function updateNotice(
           input.classificationReason !== undefined
             ? input.classificationReason?.trim() || undefined
             : baseParsed.classificationReason,
+        ...(input.aiScreening !== undefined
+          ? { aiScreening: input.aiScreening }
+          : {}),
+        ...(screeningChanged
+          ? {
+              // 人工调整后清空旧筛选说明，等待重新 AI 筛选
+              screeningReason: undefined,
+              screeningModel: undefined,
+              screenedAt: undefined,
+              screeningSource: undefined,
+            }
+          : {}),
         fields: nextFields as ParsedNotice["fields"],
         missing: input.missing ?? baseParsed.missing,
         requirements: nextRequirements,
@@ -1203,6 +1370,13 @@ export async function updateNotice(
         "classificationReason",
         baseParsed.classificationReason ?? "",
         nextParsed.classificationReason ?? "",
+      );
+      pushChange(
+        changes,
+        "AI 筛选",
+        "aiScreening",
+        beforeAiScreening,
+        nextParsed.aiScreening ?? "UNKNOWN",
       );
       for (const field of PARSE_FIELD_LABELS) {
         const beforeFields = (baseParsed.fields ?? {}) as Record<string, unknown>;

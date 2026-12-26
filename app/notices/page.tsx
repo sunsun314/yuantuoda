@@ -25,6 +25,7 @@ import {
 } from "@/lib/notice-display";
 import { NoticeAiStatusField } from "@/components/notice-ai-status";
 import { NoticeLogButton } from "@/components/notice-log-timeline";
+import { NoticeRestoreAction } from "@/components/notice-restore-action";
 import { NoticeVoidAction } from "@/components/notice-void-action";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
@@ -633,11 +634,21 @@ function NoticesContent() {
               查看
             </Link>
             {isClosed ? (
-              <NoticeLogButton
-                noticeId={notice.id}
-                title={notice.title}
-                appearance="link"
-              />
+              <>
+                {notice.stage === "ABANDONED" ? (
+                  <NoticeRestoreAction
+                    noticeId={notice.id}
+                    title={notice.title}
+                    appearance="link"
+                    onRestored={() => setReloadToken((token) => token + 1)}
+                  />
+                ) : null}
+                <NoticeLogButton
+                  noticeId={notice.id}
+                  title={notice.title}
+                  appearance="link"
+                />
+              </>
             ) : (
               <>
                 <NoticeVoidAction

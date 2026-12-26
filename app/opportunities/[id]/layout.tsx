@@ -151,26 +151,28 @@ export default async function OpportunityLayout({
           <span className="text-ink-muted">
             当前是询价。
             {validQuoteCount >= 1
-              ? `已收到 ${validQuoteCount} 家有效报价，完成报价录入后进入定商：`
-              : "录入至少 1 家有效报价后进入定商："}
+              ? `已收到 ${validQuoteCount} 家有效报价，录入完成后点击「完成询价」进入待定商：`
+              : "录入至少 1 家有效报价后点击「完成询价」进入待定商："}
           </span>
           <Link href={`/opportunities/${id}/quotes`} className="link">
-            询价
+            去询价
           </Link>
           <span className="text-ink-faint">
-            {validQuoteCount >= 1 ? "。" : `。当前 ${validQuoteCount} 家有效报价。`}
+            {validQuoteCount >= 1
+              ? "。进入待定商后，在定商页采用报价/组合才会进入定商。"
+              : `。当前 ${validQuoteCount} 家有效报价。`}
           </span>
         </div>
       ) : opportunity.stage === "QUOTED" ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-[13px] leading-5 text-ink">
           <span className="text-brand">提示</span>
           <span className="text-ink-muted">
-            询价已完成，当前进入定商。查看供应商推荐并选择报价组合：
+            询价已完成，当前是待定商。请在定商页查看供应商推荐并采用报价或供应商组合：
           </span>
           <Link href={`/opportunities/${id}/selection`} className="link">
             去定商
           </Link>
-          <span className="text-ink-faint">。采用组合后提交审批进入核实。</span>
+          <span className="text-ink-faint">。采用后进入定商，再提交审批进入核实。</span>
         </div>
       ) : ["SUPPLIER_SELECTED", "VERIFIED"].includes(opportunity.stage) ? (
         <OpportunityCostHint id={id} stage={opportunity.stage} />

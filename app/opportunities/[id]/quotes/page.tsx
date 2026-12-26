@@ -9,7 +9,6 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { Money } from "@/components/money";
 import { readDemoUser } from "@/components/demo-user";
-import { useDemoUser } from "@/components/use-demo-user";
 import { QuoteEntryDialog } from "@/components/quote-entry-dialog";
 import {
   fetchSupplierOptions,
@@ -47,7 +46,6 @@ export default function QuotesPage() {
   const id = Array.isArray(params?.id) ? params.id[0] : (params?.id ?? "");
   const router = useRouter();
   const { show } = useToast();
-  const user = useDemoUser();
 
   const [quotes, setQuotes] = useState<QuoteSummary[] | null>(null);
   const [stage, setStage] = useState<string | null>(null);
@@ -159,14 +157,10 @@ export default function QuotesPage() {
     (supplier) => !quotedSupplierIds.has(supplier.id),
   );
   const enoughQuotes = validCount >= MIN_EFFECTIVE_QUOTES;
-  const isBidLead = user?.role === "BID_LEAD" || user?.role === "ADMIN";
-  const leadAdjustable =
-    isBidLead && (stage === "SUPPLIER_SELECTED" || stage === "VERIFIED");
   const quoteEditable =
     stage === null ||
     stage === "SOURCING" ||
-    stage === "QUOTED" ||
-    leadAdjustable;
+    stage === "QUOTED";
   const groupsPriced =
     inquiryGroups.length === 0 ||
     inquiryGroups.every((group) =>
@@ -227,13 +221,14 @@ export default function QuotesPage() {
         actorId: actor?.id,
       });
       if (result.ok) {
+        show("询价已完成，当前阶段：待定商");
         router.push(`/opportunities/${id}/selection`);
         router.refresh();
       } else {
         show(result.error, "error");
       }
     } catch {
-      show("进入定商失败，请稍后重试", "error");
+      show("完成询价失败，请稍后重试", "error");
     } finally {
       setEntering(false);
     }
@@ -401,13 +396,13 @@ export default function QuotesPage() {
               有效报价 {validCount} 家
               <span className="mx-1 text-ink-faint">/</span>
               <span className="text-[12px] font-normal text-ink-muted">
-                至少 {MIN_EFFECTIVE_QUOTES} 家可进入定商
+                至少 {MIN_EFFECTIVE_QUOTES} 家可完成询价
               </span>
             </span>
             {canEnterSelection ? (
               <span className="inline-flex h-6 items-center gap-1 rounded-md bg-status-ok/10 px-2 text-[12px] font-medium leading-none text-status-ok">
                 <span className="h-1.5 w-1.5 rounded-full bg-status-ok" />
-                可进入定商
+                可完成询价
               </span>
             ) : (
               <span className="inline-flex h-6 items-center gap-1 rounded-md bg-status-warn/10 px-2 text-[12px] font-medium leading-none text-status-warn">
@@ -419,21 +414,17 @@ export default function QuotesPage() {
             )}
           </div>
           <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
-            {leadAdjustable
-              ? stage === "SUPPLIER_SELECTED"
-                ? "当前阶段投标负责人可修改报价明细或录入新报价；修改后请到定商页调整组合，再提交审批。"
-                : "已提交审批；投标负责人可修改报价明细或录入新报价，并到定商页调整组合后自审自批。"
-              : stage === "SUPPLIER_SELECTED" || stage === "VERIFIED"
-                ? "报价已提交，当前阶段仅可查看报价；如需调整请联系投标负责人。"
-                : stage === "QUOTED"
-                  ? "报价已汇总，可继续修改报价，或前往定商页查看供应商推荐并选择组合。"
-                  : stage === "PRICED" ||
-                      stage === "DOC_READY" ||
-                      stage === "SUBMITTED" ||
-                      stage === "WON" ||
-                      stage === "LOST"
-                    ? "项目已进入后续阶段，报价仅供查看。"
-                    : "录入各家报价并保存。比价口径：按含税到站汇总报价排序，低价高亮；有效报价指已收到且已完成归一化的报价。"}
+            {stage === "SUPPLIER_SELECTED" || stage === "VERIFIED"
+              ? "报价已锁定，当前阶段仅可查看报价。"
+              : stage === "QUOTED"
+                ? "报价已汇总，当前是待定商；可继续修改报价，或前往定商页查看供应商推荐并采用报价/组合。"
+                : stage === "PRICED" ||
+                    stage === "DOC_READY" ||
+                    stage === "SUBMITTED" ||
+                    stage === "WON" ||
+                    stage === "LOST"
+                  ? "项目已进入后续阶段，报价仅供查看。"
+                  : "录入各家报价并保存。比价口径：按含税到站汇总报价排序，低价高亮；有效报价指已收到且已完成归一化的报价。"}
           </p>
           {selectedQuote ? (
             <p className="mt-1 text-[12px] leading-5 text-status-ok">
@@ -455,11 +446,7 @@ export default function QuotesPage() {
                 size: "sm",
               })}
             >
-              {leadAdjustable
-                ? "去定商调整组合"
-                : stage === "QUOTED"
-                  ? "去定商"
-                  : "查看定商"}
+              {stage === "QUOTED" ? "去定商" : "查看定商"}
             </Link>
           ) : null}
           {quoteEditable ? (
@@ -470,7 +457,7 @@ export default function QuotesPage() {
           {stage === null || stage === "SOURCING" ? (
             canEnterSelection ? (
               <Button onClick={handleEnterSelection} disabled={entering || loading}>
-                {entering ? "进入中…" : "进入定商"}
+                {entering ? "提交中…" : "完成询价"}
               </Button>
             ) : (
               <Tooltip
@@ -483,7 +470,7 @@ export default function QuotesPage() {
                 }
               >
                 <span className="inline-flex">
-                  <Button disabled>进入定商</Button>
+                  <Button disabled>完成询价</Button>
                 </span>
               </Tooltip>
             )
@@ -512,7 +499,7 @@ export default function QuotesPage() {
         <div className="card">
           <EmptyState
             title="还没有报价，先标记已发送询价"
-            description="在供应商匹配页选中候选供应商并点击「去填写报价」。录入各家报价后，点击「进入定商」查看供应商推荐并选择组合。"
+            description="在供应商匹配页选中候选供应商并点击「去填写报价」。录入各家报价后，点击「完成询价」进入待定商，再到定商页采用报价或供应商组合。"
             action={
               <>
                 <Link href={`/opportunities/${id}/match`} className={buttonClass()}>
@@ -549,7 +536,7 @@ export default function QuotesPage() {
 
       {!loading && !error && rows.length > 0 && (stage === "SOURCING" || stage === null) ? (
         <p className="mt-3 text-[12px] leading-5 text-ink-muted">
-          询价页只负责录入报价。录完报价后点击「进入定商」，系统会在定商页推荐供应商组合并供选择。
+          询价页只负责录入报价。录完报价后点击「完成询价」，阶段进入「待定商」；随后在定商页采用报价或供应商组合，才会进入「定商」并提交审批进入核实。
         </p>
       ) : null}
 

@@ -102,12 +102,13 @@ npm run crawler:crecgec
 
 统一调度入口：`npm run crawler:scheduler`（可加 `-- --dry-run` 查看到期任务）。
 
-服务器由 `${APP_NAME}-crawler.timer` 每分钟触发一次 `${APP_NAME}-crawler.service`：
+服务器由常驻的 `${APP_NAME}-crawler.service` 运行调度器 daemon（原 timer 已停用）：
 
-- 读取 `enabled + scheduleEnabled` 且 `nextRunAt` 到期的爬虫配置；
+- 每 10 秒检查 `enabled + scheduleEnabled` 且 `nextRunAt` 到期的爬虫配置；
 - 校验每日运行时段（Asia/Shanghai）；
 - 同一来源存在运行中任务时跳过并 5 分钟后重试；
-- 原子推进 `nextRunAt` 后启动对应爬虫脚本；
+- 原子推进 `nextRunAt` 后为每个到期来源独立启动爬虫进程，多来源同时触发时互不等待；
+- 调度器重启时会清理上次异常遗留的 `RUNNING` 状态，避免单个来源阻塞后续任务；
 - 失败或未启动时写入操作日志 / 失败采集记录。
 
 ## 10. 已知待补

@@ -15,6 +15,7 @@ import { nextDueFor } from "../flow";
 import { stringifyJson, parseJson } from "../json";
 import { readMaterialTable } from "../material-table";
 import {
+  mapQuoteSummary,
   normalizeRequirements,
   readFiles,
   readParsed,
@@ -41,6 +42,8 @@ import type {
   ListResult,
   ParsedNotice,
   QuoteItem,
+  ReopenFinalPriceApprovalInput,
+  ReopenFinalPriceApprovalResult,
   Stage,
 } from "../types";
 import { writeLog } from "./log";
@@ -101,7 +104,7 @@ export async function listApprovals(
               inquiryGroupsJson: true,
               groupSelectionsJson: true,
               quotes: {
-                include: { supplier: { select: { name: true } } },
+                include: { supplier: { select: { id: true, name: true } } },
               },
             },
           },
@@ -224,6 +227,58 @@ export async function listApprovals(
                   }
                 : null;
 
+            const selectedGroupNames = new Map<string, string[]>();
+            for (const selection of selections) {
+              const list = selectedGroupNames.get(selection.quoteId) ?? [];
+              list.push(selection.groupName);
+              selectedGroupNames.set(selection.quoteId, list);
+            }
+            const selectedIds = new Set<string>([
+              ...selections.map((item) => item.quoteId),
+              ...(opportunity.selectedQuoteId !== null
+                ? [opportunity.selectedQuoteId.toString()]
+                : []),
+            ]);
+            const rawQuotes = opportunity.quotes
+              .filter((quote) => quote.status !== "DRAFT")
+              .map((quote) => {
+                const summary = mapQuoteSummary(quote);
+                return {
+                  id: summary.id,
+                  supplierId: summary.supplierId,
+                  supplierName: summary.supplierName,
+                  quotedTotal: summary.quotedTotal,
+                  finalCost: summary.finalCost,
+                  goodsCost: summary.goodsCost,
+                  freightCost: summary.freightCost,
+                  taxCost: summary.taxCost,
+                  otherCost: summary.otherCost,
+                  taxIncluded: summary.taxIncluded ?? null,
+                  status: summary.status,
+                  isSelected: selectedIds.has(summary.id) || summary.isSelected,
+                  selectedGroups: selectedGroupNames.get(summary.id) ?? [],
+                  submittedForReview: true,
+                  items: summary.items.map((item) => ({
+                    lineNo: item.lineNo,
+                    name: item.name,
+                    spec: item.spec,
+                    unit: item.unit,
+                    qty: item.qty,
+                    unitPrice: item.unitPrice,
+                    taxFactoryPrice: item.taxFactoryPrice,
+                    taxFreightFee: item.taxFreightFee,
+                    taxArrivalPrice: item.taxArrivalPrice,
+                    taxIncluded: item.taxIncluded,
+                    taxRate: item.taxRate,
+                    amount: item.amount,
+                    remark: item.remark,
+                    brand: item.brand,
+                    deliveryDate: item.deliveryDate,
+                    groupName: item.groupName ?? null,
+                  })),
+                };
+              });
+
             rawInfo = {
               tender: {
                 title: opportunity.title,
@@ -250,6 +305,7 @@ export async function listApprovals(
                 })),
               },
               quote: quoteInfo,
+              quotes: rawQuotes,
               price: priceInfo,
             };
           }
@@ -500,6 +556,191 @@ export async function approveApproval(input: {
   } catch (error) {
     console.error("[approveApproval] 审批失败", error);
     return { ok: false, error: "审批失败，请稍后重试" };
+  }
+}
+
+/**
+ * 修改审批结果（撤回已通过的最终核价）：
+ * - 仅 BID_LEAD / ADMIN，且阶段为 PRICED / DOC_READY、尚未完成投递；
+ * - 复用最新一条 FINAL_PRICE 审批记录，重置为 PENDING；
+ * - 清除成本卡签署、清空已生成报价文件、阶段回退到 VERIFIED；
+ * - 历史通过 operation_log 留存（approval.price_reopened）。
+ */
+export async function reopenFinalPriceApproval(
+  input: ReopenFinalPriceApprovalInput,
+): Promise<ActionResult<ReopenFinalPriceApprovalResult>> {
+  const guard = await requireBidLead(input?.actorId);
+  if (!guard.ok) return guard;
+  const opportunityId = pickId(input?.opportunityId, "opportunityId");
+  if (opportunityId === null) {
+    return { ok: false, code: "INVALID_ID", error: "商机 ID 不合法" };
+  }
+  const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+  if (!reason) {
+    return { ok: false, code: "INVALID_INPUT", error: "请填写修改审批结果的原因" };
+  }
+
+  try {
+    return await prisma.$transaction(
+      async (tx): Promise<ActionResult<ReopenFinalPriceApprovalResult>> => {
+        const opportunity = await tx.opportunity.findUnique({
+          where: { id: opportunityId },
+        });
+        if (!opportunity) {
+          return { ok: false, code: "NOT_FOUND", error: "商机不存在或已被删除" };
+        }
+        const fromStage = opportunity.stage as Stage;
+        if (
+          !["PRICED", "DOC_READY"].includes(fromStage) ||
+          opportunity.bidAt
+        ) {
+          return {
+            ok: false,
+            code: "INVALID_STAGE",
+            error: "只有已审批通过且尚未完成投递的项目，才能修改审批结果",
+          };
+        }
+        const approval = await tx.approval.findFirst({
+          where: { opportunityId, type: "FINAL_PRICE" },
+          orderBy: [{ id: "desc" }],
+        });
+        if (!approval || approval.status !== "APPROVED") {
+          return {
+            ok: false,
+            code: "INVALID_STAGE",
+            error: "当前没有已通过的最终核价审批记录",
+          };
+        }
+
+        const now = new Date();
+        const oldPayload = parseJson<Record<string, unknown>>(
+          approval.payloadJson,
+          {},
+        );
+        const oldPayloadCost =
+          oldPayload &&
+          typeof oldPayload === "object" &&
+          "cost" in oldPayload
+            ? readCostJson(stringifyJson((oldPayload as { cost?: unknown }).cost))
+            : null;
+        const currentCost = readCostJson(opportunity.costJson) ?? oldPayloadCost;
+        if (!currentCost) {
+          return { ok: false, code: "NO_COST", error: "缺少成本卡，无法重新核价" };
+        }
+        const unsignedCost: CostJson = {
+          ...currentCost,
+          signedAt: null,
+          signedBy: null,
+        };
+        const supplierName =
+          typeof (oldPayload as { supplierName?: unknown })?.supplierName ===
+          "string"
+            ? ((oldPayload as { supplierName?: string }).supplierName ?? null)
+            : null;
+        const nextPayload = {
+          ...(oldPayload && typeof oldPayload === "object" ? oldPayload : {}),
+          cost: unsignedCost,
+          ...(supplierName ? { supplierName } : {}),
+        };
+        const beforeFiles = readFiles(opportunity.bidFiles);
+
+        await tx.approval.update({
+          where: { id: approval.id },
+          data: {
+            status: "PENDING",
+            requestedBy: guard.actor.id,
+            requestedByName: guard.actor.displayName,
+            payloadJson: stringifyJson(nextPayload),
+            decisionNote: null,
+            decidedBy: null,
+            decidedByName: null,
+            decidedAt: null,
+            createdAt: now,
+          },
+        });
+        const nextDueAt = nextDueFor("VERIFIED", now);
+        await tx.opportunity.update({
+          where: { id: opportunity.id },
+          data: {
+            stage: "VERIFIED",
+            costJson: stringifyJson(unsignedCost),
+            bidPrice: null,
+            bidFiles: "[]",
+            nextDueAt,
+            updatedAt: now,
+          },
+        });
+
+        await writeLog(
+          {
+            userId: guard.actor.id,
+            userName: guard.actor.displayName,
+            action: "opportunity.stage_change",
+            bizType: "OPPORTUNITY",
+            bizId: opportunity.id,
+            summary: "阶段 投递 → 核实（修改审批结果）",
+            before: {
+              stage: fromStage,
+              nextDueAt: opportunity.nextDueAt?.toISOString() ?? null,
+            },
+            after: {
+              stage: "VERIFIED",
+              reason,
+              reopenedApproval: true,
+              nextDueAt: nextDueAt?.toISOString() ?? null,
+            },
+          },
+          tx,
+        );
+        await writeLog(
+          {
+            userId: guard.actor.id,
+            userName: guard.actor.displayName,
+            action: "approval.price_reopened",
+            bizType: "OPPORTUNITY",
+            bizId: opportunity.id,
+            summary: `修改审批结果：${opportunity.title}`,
+            before: {
+              approvalId: approval.id,
+              status: approval.status,
+              requestedBy: approval.requestedBy,
+              requestedByName: approval.requestedByName,
+              decidedBy: approval.decidedBy,
+              decidedByName: approval.decidedByName,
+              decidedAt: approval.decidedAt?.toISOString() ?? null,
+              decisionNote: approval.decisionNote,
+              payload: oldPayload,
+              stage: fromStage,
+              bidPrice: opportunity.bidPrice?.toString() ?? null,
+              cost: currentCost,
+              files: beforeFiles.map((file) => file.name),
+            },
+            after: {
+              approvalId: approval.id,
+              status: "PENDING",
+              requestedBy: guard.actor.id,
+              requestedByName: guard.actor.displayName,
+              reason,
+              stage: "VERIFIED",
+              cost: unsignedCost,
+              files: [],
+            },
+          },
+          tx,
+        );
+
+        return {
+          ok: true,
+          data: {
+            opportunityId: opportunity.id.toString(),
+            stage: "VERIFIED",
+          },
+        };
+      },
+    );
+  } catch (error) {
+    console.error("[reopenFinalPriceApproval] 修改审批结果失败", error);
+    return { ok: false, error: "修改审批结果失败，请稍后重试" };
   }
 }
 

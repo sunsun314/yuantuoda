@@ -1183,6 +1183,8 @@ export interface UpdateNoticeInput {
   caRequired?: boolean | null;
   categoryCode?: string | null;
   classification?: Classification;
+  /** AI 筛选结果：可在标讯编辑弹窗中人工调整 */
+  aiScreening?: "PASSED" | "FAILED" | "UNKNOWN";
   classificationReason?: string | null;
   fields?: Partial<ParsedFields>;
   missing?: string[];
@@ -1222,6 +1224,47 @@ export interface CreateCaseResult {
 export type ApprovalType = "PROJECT_CREATE" | "FINAL_PRICE";
 export type ApprovalStatus = "PENDING" | "APPROVED" | "REJECTED";
 
+export interface ApprovalRawQuoteItem {
+  lineNo: number;
+  name: string;
+  spec: string;
+  unit: string;
+  qty: number;
+  unitPrice: number;
+  taxFactoryPrice?: number | null;
+  taxFreightFee?: number | null;
+  taxArrivalPrice?: number | null;
+  taxIncluded?: boolean | null;
+  taxRate: number | null;
+  amount: number;
+  remark: string;
+  brand?: string;
+  deliveryDate?: string;
+  groupName?: string | null;
+}
+
+/** 核价/审批「报价信息」中的一条供应商报价 */
+export interface ApprovalRawQuote {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  quotedTotal: number;
+  finalCost: number;
+  goodsCost: number;
+  freightCost: number;
+  taxCost: number;
+  otherCost: number;
+  taxIncluded: boolean | null;
+  status: string;
+  /** 是否被当前供应商组合/整单选中 */
+  isSelected: boolean;
+  /** 分组询价时，该报价被选中的物料组名称 */
+  selectedGroups: string[];
+  /** 是否已随核价单提交审核；仅选中且提交审核的记录整行标绿 */
+  submittedForReview: boolean;
+  items: ApprovalRawQuoteItem[];
+}
+
 export interface ApprovalRawInfo {
   tender: {
     title: string;
@@ -1240,25 +1283,10 @@ export interface ApprovalRawInfo {
   quote: {
     supplierName: string | null;
     groups: Array<{ groupName: string; supplierName: string; amount: number }>;
-    items: Array<{
-      lineNo: number;
-      name: string;
-      spec: string;
-      unit: string;
-      qty: number;
-      unitPrice: number;
-      taxFactoryPrice?: number | null;
-      taxFreightFee?: number | null;
-      taxArrivalPrice?: number | null;
-      taxIncluded?: boolean | null;
-      taxRate: number | null;
-      amount: number;
-      remark: string;
-      brand?: string;
-      deliveryDate?: string;
-      groupName?: string | null;
-    }>;
+    items: ApprovalRawQuoteItem[];
   } | null;
+  /** 该标讯询价阶段录入的全部公司报价（按公司排布） */
+  quotes: ApprovalRawQuote[];
   price: {
     goodsCost: number;
     freightCost: number;
@@ -1453,11 +1481,66 @@ export interface SelectQuoteInput {
   actorId?: IdInput;
 }
 
+/** 撤回最终核价审批结果，允许投标负责人在完成投递前重新修改并审批 */
+export interface ReopenFinalPriceApprovalInput {
+  opportunityId: IdInput;
+  reason: string;
+  actorId?: IdInput;
+}
+
+export interface ReopenFinalPriceApprovalResult {
+  opportunityId: string;
+  stage: "VERIFIED";
+}
+
+/** 核价审批阶段：投标负责人录入新报价并重新组合/采用报价 */
+export interface LeadApprovalQuoteAdjustInput {
+  opportunityId: IdInput;
+  actorId?: IdInput;
+  /** 可选：新增一条报价（不会覆盖询价阶段已有报价） */
+  newQuote?: {
+    supplierId: IdInput;
+    items: QuoteItemInput[];
+    quotedTotal?: number | null;
+    taxIncluded?: boolean | null;
+  } | null;
+  /** 分组询价：每个物料组选择 quoteId；新报价使用 "__NEW__" */
+  picks?: Array<{ groupId: string; quoteId: string }>;
+  /** 非分组询价：整单采用某个 quoteId 或 "__NEW__" */
+  selectedQuoteId?: string | null;
+}
+
+export interface LeadApprovalQuoteAdjustResult {
+  opportunityId: string;
+  stage: Stage;
+  newQuoteId: string | null;
+  cost: {
+    goodsCost: number;
+    freightCost: number;
+    taxCost: number;
+    otherCost: number;
+    landedCost: number;
+    targetMargin: number;
+    suggestedPrice: number;
+  };
+}
+
 export interface TransitionInput {
   opportunityId: IdInput;
   to: Stage;
   reason?: string | null;
   actorId?: IdInput;
+}
+
+/** 恢复已作废标讯：仅投标负责人/管理员可操作。 */
+export interface RestoreVoidedNoticeInput {
+  noticeId: IdInput;
+  actorId?: IdInput;
+}
+
+export interface RestoreVoidedNoticeResult {
+  /** 恢复后的标讯阶段（优先还原作废前阶段，缺失时回落到 NEW） */
+  stage: Stage;
 }
 
 export interface AdvanceToSourcingInput {

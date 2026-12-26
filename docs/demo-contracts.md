@@ -312,15 +312,17 @@ SQLite 适配要求：
 - 支持来源、状态筛选与分页；
 - 状态：RUNNING / SUCCESS / PARTIAL / FAILED / STOPPED。
 
-### 报价推荐
+### 询价与定商
 
 - 报价页只负责录入/编辑，不再手动「选定」；
-- 报价页「下一步：报价推荐」先把阶段推进到 `QUOTED`，再进入 `/opportunities/[id]/cost`；
-- 成本页在未定商时展示「最终报价推荐」：规则评分先按落地成本、交期、供应商评分、资质有效期给出候选排序；
-- DeepSeek 再结合项目预算、采购内容、报价明细、交期、资质与风险，输出「AI 综合建议」和推荐 quoteId；
+- 报价页「完成询价」调用 `startQuoteRecommendation`，把阶段从 `SOURCING` 推进到 `QUOTED`（界面显示「待定商」），再进入 `/opportunities/[id]/selection` 定商页；
+- `SOURCING → QUOTED` 门禁：至少 1 家有效报价；分组询价时还要求每个物料组至少有一家已录入金额的有效报价；
+- 定商页在 `QUOTED` / 待定商阶段展示推荐：分组询价展示供应商组合推荐，非分组展示最终报价推荐；
+- 分组询价在定商页采用组合时调用 `applyGroupQuotePlan`；非分组采用报价时调用 `selectQuote`；成功后阶段才从 `QUOTED` 推进到 `SUPPLIER_SELECTED`（定商）；
+- 定商完成后通过「提交审批」调用 `submitCostForApproval`，阶段进入 `VERIFIED`（核实），由投标负责人核价审批；
+- 规则评分先按落地成本、交期、供应商评分、资质有效期给出候选排序；DeepSeek 再结合项目预算、采购内容、报价明细、交期、资质与风险，输出「AI 综合建议」和推荐 quoteId；
 - 推荐 ID 必须属于当前有效报价，模型输出不合格或无 Key/超时时自动回落到规则建议；
 - 建议缓存于 `opportunity.quote_advice_json / _at / _model`，报价新增、修改或定商后失效；
-- 用户点「采用推荐报价」后才调用 `selectQuote` 定商，然后进入成本卡；
 - 黑名单供应商与无效报价不参与推荐。
 
 ### 供应商资质档案
@@ -379,7 +381,7 @@ type ActionResult<T> =
 | `recommendQuotes` | `{ opportunityId }` | `{ items: QuoteRecommendationItem[] }` |
 | `matchSuppliers` | `{ opportunityId }` | `SupplierMatch[]` |
 | `createInquiry` | `{ opportunityId, supplierIds[] }` | `{ inquiryCount, stage }` |
-| `startQuoteRecommendation` | `{ opportunityId, actorId? }` | `{ stage }`（有效报价 ≥ 3 时把 SOURCING 推进到 QUOTED） |
+| `startQuoteRecommendation` | `{ opportunityId, actorId? }` | `{ stage }`（至少 1 家有效报价、分组每组已录价时把 SOURCING 推进到 QUOTED 待定商） |
 | `listQuotes` | `{ opportunityId }` | `QuoteSummary[]` |
 | `upsertQuote` | `{ opportunityId, supplierId, ... }` | `{ quoteId }` |
 | `transition` | `{ opportunityId, to, reason? }` | `{ stage }` |
@@ -432,7 +434,9 @@ NEW → SHORTLISTED → SOURCING → QUOTED → SUPPLIER_SELECTED
 
 任意阶段可转 `ABANDONED` / `FAILED`，必须填原因。
 
-`SOURCING → QUOTED` 由询价页的「下一步：报价推荐」显式触发：服务端校验有效报价 ≥ 3 后才推进；推进前「推荐与成本」不开放，不能提前查看或操作。
+阶段展示文案：`SOURCING` = 询价，`QUOTED` = 待定商，`SUPPLIER_SELECTED` = 定商。
+
+`SOURCING → QUOTED` 由询价页的「完成询价」显式触发：服务端校验至少 1 家有效报价（分组询价要求每个物料组都有有效报价金额）后才推进；推进前「定商」模块不开放，不能提前查看或操作。`QUOTED → SUPPLIER_SELECTED` 由定商页采用报价/供应商组合（`selectQuote` / `applyGroupQuotePlan`）触发。
 
 「作废」= `transition({ opportunityId, to: "ABANDONED", reason })`，前端必须要求填写原因并二次确认；作废后从「进行中投标」移除。
 
@@ -442,8 +446,9 @@ NEW → SHORTLISTED → SOURCING → QUOTED → SUPPLIER_SELECTED
 
 | 流转 | 条件 |
 |---|---|
-| `QUOTED → SUPPLIER_SELECTED` | 有效报价 ≥ 3 条 |
-| `SUPPLIER_SELECTED → VERIFIED` | 一致性核对通过 |
+| `SOURCING → QUOTED` | 至少 1 家有效报价；分组询价每个物料组至少有一家已录价 |
+| `QUOTED → SUPPLIER_SELECTED` | 已采用一套有效报价/完整供应商组合（分组询价需所有物料组都有选择） |
+| `SUPPLIER_SELECTED → VERIFIED` | 已选定供应商/组合，业务员提交核价审批 |
 | `VERIFIED → PRICED` | 成本卡已保存，且投标负责人核价审批通过（签署记入成本卡） |
 | `PRICED → DOC_READY` | 报价文件已生成 |
 | `DOC_READY → SUBMITTED` | 已生成报价文件 |
@@ -479,7 +484,8 @@ NEW → SHORTLISTED → SOURCING → QUOTED → SUPPLIER_SELECTED
 | 商机详情 | 始终可看 | — |
 | 供应商匹配 | 立项审批通过（`SHORTLISTED`+） | 导航隐藏；直接访问显示锁定页 |
 | 询价与报价 | 已发送询价（`SOURCING`+） | 同上 |
-| 推荐与成本 | 询价页点击「下一步：报价推荐」后（`QUOTED`+） | 同上，提示还差几家有效报价 |
+| 定商 | 询价页点击「完成询价」进入待定商（`QUOTED`+） | 同上，提示还差几家有效报价 |
+| 核实 | 定商完成（`SUPPLIER_SELECTED`+） | 同上，提示先完成定商 |
 | 报价文件 | 最终核价审批通过（`PRICED`+） | 同上 |
 
 - 侧边模块 Tab、顶部快捷按钮、「下一步」步骤卡只展示已开放模块；

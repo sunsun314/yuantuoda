@@ -14,6 +14,7 @@ import type { Classification } from "@/components/app-types";
 import { NoticeAiStatusBadges } from "@/components/notice-ai-status";
 import { NoticeCaseAction } from "@/components/notice-case-action";
 import { NoticeDebugAction } from "@/components/notice-debug-dialog";
+import { NoticeRestoreAction } from "@/components/notice-restore-action";
 import { NoticeVoidAction } from "@/components/notice-void-action";
 import { NoticeEditAction } from "@/components/notice-edit-dialog";
 import { NoticeLogButton } from "@/components/notice-log-timeline";
@@ -164,12 +165,24 @@ export default async function NoticeDetailPage({
       />
 
       {notice.stage === "ABANDONED" ? (
-        <div className="mb-4 rounded-md border border-status-danger/30 bg-status-danger/5 px-4 py-3">
-          <div className="text-[13px] font-medium text-status-danger">该标讯已作废</div>
-          <div className="mt-1 text-[12px] leading-5 text-ink-muted">
-            {notice.voidReason ? `作废原因：${notice.voidReason}` : "未记录作废原因"}
-            {notice.voidedAt ? ` · 作废时间：${formatDateTime(notice.voidedAt)}` : ""}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-status-danger/30 bg-status-danger/5 px-4 py-3">
+          <div className="min-w-0">
+            <div className="text-[13px] font-medium text-status-danger">该标讯已作废</div>
+            <div className="mt-1 text-[12px] leading-5 text-ink-muted">
+              {notice.voidReason ? `作废原因：${notice.voidReason}` : "未记录作废原因"}
+              {notice.voidedAt ? ` · 作废时间：${formatDateTime(notice.voidedAt)}` : ""}
+            </div>
+            {!notice.opportunityId ? (
+              <div className="mt-1 text-[11px] leading-4 text-ink-faint">
+                仅投标负责人可以恢复为未作废状态。
+              </div>
+            ) : null}
           </div>
+          {!notice.opportunityId ? (
+            <div className="shrink-0">
+              <NoticeRestoreAction noticeId={notice.id} title={notice.title} />
+            </div>
+          ) : null}
         </div>
       ) : notice.stage === "FAILED" ? (
         <div className="mb-4 rounded-md border border-status-danger/30 bg-status-danger/5 px-4 py-3">

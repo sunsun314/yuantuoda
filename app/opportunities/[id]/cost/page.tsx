@@ -8,6 +8,8 @@ import {
   ApprovalCorrectionButton,
 } from "@/components/approval-correction-dialog";
 import { ApprovalRawInfoPanel } from "@/components/approval-raw-info";
+import { LeadQuoteAdjustDialog } from "@/components/lead-quote-adjust-dialog";
+import { ReopenApprovalDialog } from "@/components/reopen-approval-dialog";
 import { Button, buttonClass } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
@@ -33,6 +35,7 @@ import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { approveApproval } from "@/lib/actions/approval";
 import { getOpportunity } from "@/lib/actions/opportunity";
+import { listQuotes } from "@/lib/actions/quote";
 import { isModuleUnlocked, moduleLockHint } from "@/lib/flow";
 import { generateMarginAdvice, getMarginAdvice } from "@/lib/actions/margin-advice";
 import type { MarginAdvice } from "@/lib/margin-advice";
@@ -126,6 +129,38 @@ function toNumber(value: string): number {
 function rawInfoFromDetail(
   detail: OpportunityDetail,
   cost: CostSheet | null,
+  allQuotes: Array<{
+    id: string;
+    supplierId: string;
+    supplierName: string;
+    quotedTotal: number;
+    finalCost: number;
+    goodsCost: number;
+    freightCost: number;
+    taxCost: number;
+    otherCost: number;
+    taxIncluded?: boolean | null;
+    status: string;
+    isSelected: boolean;
+    items: Array<{
+      lineNo: number;
+      name: string;
+      spec: string;
+      unit: string;
+      qty: number;
+      unitPrice: number;
+      taxFactoryPrice?: number | null;
+      taxFreightFee?: number | null;
+      taxArrivalPrice?: number | null;
+      taxIncluded?: boolean | null;
+      taxRate: number | null;
+      amount: number;
+      remark: string;
+      brand?: string;
+      deliveryDate?: string;
+      groupName?: string | null;
+    }>;
+  }> = [],
 ): ApprovalRawInfo {
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(detail.parsed?.fields ?? {})) {
@@ -179,6 +214,52 @@ function rawInfoFromDetail(
           })),
         }
       : null;
+  const selectedGroupNames = new Map<string, string[]>();
+  for (const selection of detail.groupSelections) {
+    const list = selectedGroupNames.get(selection.quoteId) ?? [];
+    list.push(selection.groupName);
+    selectedGroupNames.set(selection.quoteId, list);
+  }
+  const selectedIds = new Set<string>([
+    ...detail.groupSelections.map((item) => item.quoteId),
+    ...(detail.selectedQuoteId ? [detail.selectedQuoteId] : []),
+  ]);
+  const quotes = allQuotes
+    .filter((item) => item.status !== "DRAFT")
+    .map((item) => ({
+      id: item.id,
+      supplierId: item.supplierId,
+      supplierName: item.supplierName,
+      quotedTotal: item.quotedTotal,
+      finalCost: item.finalCost,
+      goodsCost: item.goodsCost,
+      freightCost: item.freightCost,
+      taxCost: item.taxCost,
+      otherCost: item.otherCost,
+      taxIncluded: item.taxIncluded ?? null,
+      status: item.status,
+      isSelected: selectedIds.has(item.id) || item.isSelected,
+      selectedGroups: selectedGroupNames.get(item.id) ?? [],
+      submittedForReview: false,
+      items: item.items.map((line) => ({
+        lineNo: line.lineNo,
+        name: line.name,
+        spec: line.spec,
+        unit: line.unit,
+        qty: line.qty,
+        unitPrice: line.unitPrice,
+        taxFactoryPrice: line.taxFactoryPrice,
+        taxFreightFee: line.taxFreightFee,
+        taxArrivalPrice: line.taxArrivalPrice,
+        taxIncluded: line.taxIncluded,
+        taxRate: line.taxRate,
+        amount: line.amount,
+        remark: line.remark,
+        brand: line.brand,
+        deliveryDate: line.deliveryDate,
+        groupName: line.groupName ?? null,
+      })),
+    }));
   return {
     tender: {
       title: detail.title,
@@ -199,6 +280,7 @@ function rawInfoFromDetail(
       })),
     },
     quote,
+    quotes,
     price: cost
       ? {
           goodsCost: cost.goodsCost,
@@ -255,6 +337,8 @@ export default function CostPage() {
   const [marginAdvice, setMarginAdvice] = useState<MarginAdvice | null>(null);
   const [marginAdviceLoading, setMarginAdviceLoading] = useState(false);
   const [rawInfoDetail, setRawInfoDetail] = useState<ApprovalRawInfo | null>(null);
+  const [quoteAdjustOpen, setQuoteAdjustOpen] = useState(false);
+  const [reopenOpen, setReopenOpen] = useState(false);
 
   useEffect(() => {
     setCurrentUser(readDemoUser());
@@ -268,8 +352,9 @@ export default function CostPage() {
     Promise.all([
       fetchCost({ opportunityId: id }),
       getOpportunity({ id }).catch(() => null),
+      listQuotes({ opportunityId: id }).catch(() => null),
     ])
-      .then(([costResult, opportunityResult]) => {
+      .then(([costResult, opportunityResult, quotesResult]) => {
         if (!alive) return;
 
         if (costResult.ok) {
@@ -284,7 +369,9 @@ export default function CostPage() {
 
         if (opportunityResult && opportunityResult.ok) {
           const detail = opportunityResult.data;
-          setRawInfoDetail(rawInfoFromDetail(detail, null));
+          const allQuotes =
+            quotesResult && quotesResult.ok ? quotesResult.data : [];
+          setRawInfoDetail(rawInfoFromDetail(detail, null, allQuotes));
           setOpportunity({
             title: detail.title,
             stage: detail.stage,
@@ -315,8 +402,18 @@ export default function CostPage() {
   );
   const rawInfoWithPrice = useMemo<ApprovalRawInfo | null>(() => {
     if (!rawInfoDetail) return null;
+    const reviewSubmitted = Boolean(
+      approvalSubmitted ||
+        cost?.signedAt ||
+        (opportunity &&
+          ["VERIFIED", ...SIGNED_STAGES].includes(opportunity.stage)),
+    );
     return {
       ...rawInfoDetail,
+      quotes: rawInfoDetail.quotes.map((quote) => ({
+        ...quote,
+        submittedForReview: reviewSubmitted,
+      })),
       price: cost
         ? {
             goodsCost: cost.goodsCost,
@@ -329,7 +426,7 @@ export default function CostPage() {
           }
         : rawInfoDetail.price,
     };
-  }, [cost, rawInfoDetail]);
+  }, [approvalSubmitted, cost, opportunity, rawInfoDetail]);
 
   const errors = validate(form);
   const hasErrors = Object.keys(errors).length > 0;
@@ -648,29 +745,23 @@ export default function CostPage() {
               </span>
             )}
           </div>
-          <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
-            {approvalSubmitted && isBidLead
-              ? "这是待审批的核价单。核对落地成本和建议报价，通过后锁定投标价并进入投递；可先调整报价明细/组合，再确认两项结果后直接审批通过。金额不对也可以更正后通过。"
-              : "成本卡口径：落地成本 = 货值 + 运费 + 税费 + 其他；建议报价 = 落地成本 ÷（1 − 目标毛利率）。提交后由投标负责人审批；通过后成本卡锁定，阶段进入「投递」。"}
-          </p>
+          {approvalSubmitted && isBidLead ? null : (
+            <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
+              成本卡口径：落地成本 = 货值 + 运费 + 税费 + 其他；建议报价 = 落地成本 ÷（1 − 目标毛利率）。提交后由投标负责人审批；通过后成本卡锁定，阶段进入「投递」。
+            </p>
+          )}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {isBidLead && !signed ? (
-            <Link
-              href={`/opportunities/${id}/quotes`}
-              className={buttonClass({ variant: "secondary", size: "sm" })}
+          {isBidLead && signed && (stage === "PRICED" || stage === "DOC_READY") ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setReopenOpen(true)}
+              disabled={saving || signing || approvalBusy}
             >
-              调整报价明细
-            </Link>
-          ) : null}
-          {isBidLead && !signed && opportunity?.groupedInquiry ? (
-            <Link
-              href={`/opportunities/${id}/selection`}
-              className={buttonClass({ variant: "secondary", size: "sm" })}
-            >
-              调整报价组合
-            </Link>
+              修改审批结果
+            </Button>
           ) : null}
           <Button variant="secondary" size="sm" onClick={reload} disabled={saving || signing}>
             刷新
@@ -710,13 +801,25 @@ export default function CostPage() {
                     : "填写落地成本与目标毛利率，保存后可签署。"}
               </p>
             </div>
-            {signed && cost.signedAt ? (
-              <span className="text-[12px] text-ink-muted">
-                签署于 <span className="tabular-nums text-ink">{formatDateTime(cost.signedAt)}</span>
-                <span className="mx-1 text-ink-faint">·</span>
-                {cost.signedBy ?? "当前用户"}
-              </span>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              {signed && cost.signedAt ? (
+                <span className="text-[12px] text-ink-muted">
+                  签署于 <span className="tabular-nums text-ink">{formatDateTime(cost.signedAt)}</span>
+                  <span className="mx-1 text-ink-faint">·</span>
+                  {cost.signedBy ?? "当前用户"}
+                </span>
+              ) : null}
+              {!signed && approvalSubmitted && isBidLead && cost?.pendingApprovalId ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setQuoteAdjustOpen(true)}
+                  disabled={approvalBusy || saving || signing}
+                >
+                  录入新报价并组合
+                </Button>
+              ) : null}
+            </div>
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
@@ -908,6 +1011,41 @@ export default function CostPage() {
         <div className="card mt-4 px-5 py-4">
           <ApprovalRawInfoPanel info={rawInfoWithPrice} />
         </div>
+      ) : null}
+      {reopenOpen ? (
+        <ReopenApprovalDialog
+          opportunityId={id}
+          title={opportunity?.title ?? "当前商机"}
+          cost={
+            cost
+              ? {
+                  landedCost: cost.landedCost,
+                  targetMargin: cost.targetMargin,
+                  suggestedPrice: cost.suggestedPrice,
+                }
+              : null
+          }
+          onClose={() => setReopenOpen(false)}
+          onApplied={() => {
+            setSupplierConfirmed(false);
+            setProductConfirmed(false);
+            setReloadToken((token) => token + 1);
+            router.refresh();
+          }}
+        />
+      ) : null}
+      {quoteAdjustOpen ? (
+        <LeadQuoteAdjustDialog
+          opportunityId={id}
+          targetMargin={cost?.targetMargin ?? computed.margin}
+          onClose={() => setQuoteAdjustOpen(false)}
+          onApplied={() => {
+            setSupplierConfirmed(false);
+            setProductConfirmed(false);
+            setReloadToken((token) => token + 1);
+            router.refresh();
+          }}
+        />
       ) : null}
       <SubmitApprovalConfirmDialog
         open={submitConfirmOpen}

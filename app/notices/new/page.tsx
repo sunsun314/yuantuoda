@@ -6,8 +6,6 @@ import { useRef, useState, type FormEvent } from "react";
 import { Button, buttonClass } from "@/components/button";
 import { PageHeader } from "@/components/page-header";
 import { useToast } from "@/components/toast";
-import type { Classification } from "@/components/app-types";
-import { PARSE_FIELD_LABELS, readParsedField } from "@/lib/notice-display";
 import { createManualNotice } from "@/lib/actions/notice";
 
 interface UploadedFile {
@@ -23,9 +21,6 @@ interface FormState {
   publishAt: string;
   bidDeadline: string;
   sourceUrl: string;
-  classification: Classification;
-  classificationReason: string;
-  fields: Record<string, string>;
 }
 
 const INITIAL_FORM: FormState = {
@@ -35,9 +30,6 @@ const INITIAL_FORM: FormState = {
   publishAt: "",
   bidDeadline: "",
   sourceUrl: "",
-  classification: "SIMPLE",
-  classificationReason: "手工录入标讯",
-  fields: {},
 };
 
 function toIso(value: string): string | null {
@@ -83,14 +75,6 @@ export default function ManualNoticePage() {
 
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
-    setError(null);
-  };
-
-  const updateField = (key: string, value: string) => {
-    setForm((current) => ({
-      ...current,
-      fields: { ...current.fields, [key]: value },
-    }));
     setError(null);
   };
 
@@ -152,13 +136,6 @@ export default function ManualNoticePage() {
         publishAt: toIso(form.publishAt),
         bidDeadline: toIso(form.bidDeadline),
         sourceUrl: form.sourceUrl.trim() || null,
-        classification: form.classification,
-        classificationReason: form.classificationReason.trim() || null,
-        fields: {
-          ...form.fields,
-          // 解析字段中的投标截止时间与基本信息中的投标截止保持一致
-          bidDeadline: form.bidDeadline ? form.bidDeadline.replace("T", " ") : "",
-        },
         files: files.map((file) => ({ ...file, type: "TENDER" as const })),
       });
       if (!result.ok) {
@@ -179,7 +156,7 @@ export default function ManualNoticePage() {
     <>
       <PageHeader
         title="手工录入标讯"
-        subtitle="爬虫不可用时，按标讯详情字段录入基本信息和 AI 解析结果，并上传招标文件"
+        subtitle="爬虫不可用时，录入标讯基本信息并上传招标文件"
         actions={
           <Link href="/notices" className={buttonClass({ variant: "secondary" })}>
             返回列表
@@ -295,85 +272,6 @@ export default function ManualNoticePage() {
               ) : (
                 <p className="mt-2 text-[12px] text-ink-faint">暂未添加附件</p>
               )}
-            </div>
-          </div>
-        </section>
-
-        <section className="card px-5 py-4">
-          <h2 className="text-[14px] font-semibold text-ink">AI 解析结果</h2>
-          <div className="mt-3 space-y-3">
-            <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
-              <Field label="分类判定">
-                <select
-                  className="select w-full"
-                  value={form.classification}
-                  onChange={(event) =>
-                    update("classification", event.target.value as Classification)
-                  }
-                >
-                  <option value="SIMPLE">简单</option>
-                  <option value="COMPLEX">复杂</option>
-                  <option value="UNKNOWN">未识别</option>
-                </select>
-              </Field>
-              <Field label="分类理由">
-                <input
-                  className="input"
-                  value={form.classificationReason}
-                  onChange={(event) => update("classificationReason", event.target.value)}
-                />
-              </Field>
-            </div>
-            <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
-              {PARSE_FIELD_LABELS.map((field) => {
-                const isSyncedBidDeadline = field.key === "bidDeadline";
-                const value = isSyncedBidDeadline
-                  ? form.bidDeadline
-                    ? form.bidDeadline.replace("T", " ")
-                    : ""
-                  : readParsedField(form.fields, field.key);
-                const kind = field.kind ?? "text";
-                return (
-                  <Field
-                    key={field.key}
-                    label={field.source === "manual" ? `${field.label}（手工）` : field.label}
-                    className={kind === "textarea" ? "md:col-span-2" : undefined}
-                  >
-                    {isSyncedBidDeadline ? (
-                      <input
-                        className="input bg-surface text-ink-muted"
-                        value={value}
-                        readOnly
-                        placeholder="由基本信息中的投标截止同步"
-                      />
-                    ) : kind === "select" ? (
-                      <select
-                        className="select w-full"
-                        value={value}
-                        onChange={(event) => updateField(field.key, event.target.value)}
-                      >
-                        {(field.options ?? []).map((option) => (
-                          <option key={option.value || "empty"} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    ) : kind === "textarea" ? (
-                      <textarea
-                        className="input min-h-[80px] py-2"
-                        value={value}
-                        onChange={(event) => updateField(field.key, event.target.value)}
-                      />
-                    ) : (
-                      <input
-                        className="input"
-                        value={value}
-                        onChange={(event) => updateField(field.key, event.target.value)}
-                      />
-                    )}
-                  </Field>
-                );
-              })}
             </div>
           </div>
         </section>

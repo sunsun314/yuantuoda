@@ -86,10 +86,34 @@ async function attachmentListContentReady(page: Page): Promise<boolean> {
   return /附件列表/.test(activeTab);
 }
 
+/**
+ * 等待供应商页面完成首屏加载。
+ * 鲁班供应商首页是 Angular SPA：从 redirect.html 跳转后可能需要 15~30 秒才渲染步骤条，
+ * 旧实现固定等待 3 秒后只给 20 秒查找页签，服务器并发时会误判为「未找到询价信息」。
+ */
+async function waitForSupplierPageReady(
+  page: Page,
+  timeoutMs = 45_000,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (page.isClosed()) return false;
+    const body = await page.locator("body").innerText().catch(() => "");
+    if (/询价信息/.test(body)) return true;
+    const step = page
+      .locator(".ant-steps-item-container, .ant-steps-item, .ant-tabs-tab")
+      .filter({ hasText: /询价信息/ })
+      .first();
+    if (await isVisible(step)) return true;
+    await page.waitForTimeout(500);
+  }
+  return false;
+}
+
 async function clickInquiryInfoTab(page: Page): Promise<boolean> {
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 35_000;
   let clickAttempts = 0;
-  while (Date.now() < deadline && clickAttempts < 3) {
+  while (Date.now() < deadline && clickAttempts < 4) {
     const candidates = [
       // 鲁班供应商页把「询价信息 / 响应报价 / 成交结果」做成步骤条，必须点步骤容器
       page
@@ -117,6 +141,17 @@ async function clickInquiryInfoTab(page: Page): Promise<boolean> {
           return true;
         }
       }
+      // 某些步骤条节点被加载遮罩覆盖时坐标点击无效，直接触发 DOM click
+      await candidate
+        .evaluate((element) => (element as HTMLElement).click())
+        .catch(() => undefined);
+      for (let wait = 0; wait < 12 && Date.now() < deadline; wait += 1) {
+        await page.waitForTimeout(500);
+        if (await inquiryInfoContentReady(page)) {
+          console.log("[crawler:crecgec] 已切换到「询价信息」");
+          return true;
+        }
+      }
       // 某些步骤条节点需要强制点击容器才会触发 Angular 路由切换
       await candidate.click({ timeout: 8_000, force: true }).catch(() => undefined);
       for (let wait = 0; wait < 12 && Date.now() < deadline; wait += 1) {
@@ -135,9 +170,9 @@ async function clickInquiryInfoTab(page: Page): Promise<boolean> {
 }
 
 async function clickAttachmentListTab(page: Page): Promise<boolean> {
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 30_000;
   let clickAttempts = 0;
-  while (Date.now() < deadline && clickAttempts < 3) {
+  while (Date.now() < deadline && clickAttempts < 4) {
     const candidates = [
       page.getByRole("tab", { name: /附件列表/ }).first(),
       page
@@ -154,6 +189,16 @@ async function clickAttachmentListTab(page: Page): Promise<boolean> {
       clicked = true;
       clickAttempts += 1;
       await candidate.click({ timeout: 8_000 }).catch(() => undefined);
+      for (let wait = 0; wait < 12 && Date.now() < deadline; wait += 1) {
+        await page.waitForTimeout(500);
+        if (await attachmentListContentReady(page)) {
+          console.log("[crawler:crecgec] 已切换到「附件列表」");
+          return true;
+        }
+      }
+      await candidate
+        .evaluate((element) => (element as HTMLElement).click())
+        .catch(() => undefined);
       for (let wait = 0; wait < 12 && Date.now() < deadline; wait += 1) {
         await page.waitForTimeout(500);
         if (await attachmentListContentReady(page)) {
@@ -211,17 +256,30 @@ export async function openSupplierResponseInquiry(
     );
     return null;
   }
-  await detailPage.waitForTimeout(3_000);
-  const newPage = context.pages().find((item) => !beforePages.has(item)) ?? null;
+  let newPage: Page | null = null;
+  const pageDeadline = Date.now() + 8_000;
+  while (Date.now() < pageDeadline) {
+    newPage = context.pages().find((item) => !beforePages.has(item)) ?? null;
+    if (newPage) break;
+    await detailPage.waitForTimeout(250);
+  }
   const targetPage = newPage ?? detailPage;
   if (newPage) {
     await newPage.waitForLoadState("domcontentloaded", { timeout: 30_000 }).catch(() => undefined);
-    await newPage.waitForTimeout(3_000);
   }
-  if (targetPage.url().includes("passport.crecgec.com")) {
-    console.warn("[crawler:crecgec] 点击「我要响应」后跳转到了登录页");
-    if (newPage) await newPage.close().catch(() => undefined);
-    return null;
+  const ready = await waitForSupplierPageReady(targetPage);
+  if (!ready) {
+    if (targetPage.url().includes("passport.crecgec.com")) {
+      console.warn("[crawler:crecgec] 点击「我要响应」后跳转到了登录页");
+      if (newPage) await newPage.close().catch(() => undefined);
+      return null;
+    }
+    console.warn(
+      `[crawler:crecgec] 供应商页面首屏加载超时（仍尝试读取）：${targetPage.url()}`,
+    );
+  } else {
+    // 等待步骤条完成 Angular 首屏事件绑定，避免刚渲染时点击无效
+    await targetPage.waitForTimeout(500);
   }
   console.log(`[crawler:crecgec] 已进入供应商页面：${targetPage.url()}`);
   await clickInquiryInfoTab(targetPage);
@@ -308,7 +366,12 @@ export async function downloadSupplierResponseAttachments(
   externalId: string,
   startIndex = 0,
 ): Promise<DemoFile[]> {
-  await clickAttachmentListTab(page);
+  const attachmentTabReady = await clickAttachmentListTab(page);
+  if (!attachmentTabReady) {
+    // 首次可能因供应商页面尚未切到「询价信息」而找不到附件页签，重试一次完整切换。
+    const inquiryReady = await clickInquiryInfoTab(page);
+    if (inquiryReady) await clickAttachmentListTab(page);
+  }
   const files: DemoFile[] = [];
   const seenUrls = new Set<string>();
   const seenNames = new Set<string>();

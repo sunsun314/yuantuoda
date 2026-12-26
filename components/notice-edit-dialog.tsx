@@ -6,9 +6,11 @@ import { Button } from "@/components/button";
 import { cn } from "@/components/cn";
 import {
   PARSE_FIELD_LABELS,
+  SCREENING_STATUS_LABELS,
   missingFromParsedFields,
   readParsedField,
   serializeParsedFields,
+  type ScreeningStatus,
 } from "@/lib/notice-display";
 import type {
   Classification,
@@ -27,6 +29,7 @@ interface FormState {
   publishAt: string;
   bidDeadline: string;
   classification: Classification;
+  aiScreening: ScreeningStatus;
   classificationReason: string;
   fields: Record<string, string>;
 }
@@ -61,6 +64,7 @@ function toForm(notice: NoticeDetail): FormState {
     publishAt: toLocalInput(notice.publishAt),
     bidDeadline: toLocalInput(notice.bidDeadline),
     classification: parsed.classification,
+    aiScreening: parsed.aiScreening ?? "UNKNOWN",
     classificationReason: parsed.classificationReason,
     fields: { ...parsed.fields },
   };
@@ -171,6 +175,7 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
         publishAt: toIso(form.publishAt),
         bidDeadline: toIso(form.bidDeadline),
         classification: form.classification,
+        aiScreening: form.aiScreening,
         classificationReason: form.classificationReason.trim() || null,
         fields,
         missing,
@@ -295,7 +300,30 @@ export function NoticeEditAction({ notice }: { notice: NoticeDetail }) {
                         <option value="UNKNOWN">未识别</option>
                       </select>
                     </Field>
-                    <Field label="分类理由">
+                    <Field
+                      label="AI 筛选"
+                      hint="人工调整后会清空旧筛选理由，可重新执行 AI 筛选"
+                    >
+                      <select
+                        className="select w-full"
+                        value={form.aiScreening}
+                        onChange={(event) =>
+                          update(
+                            "aiScreening",
+                            event.target.value as ScreeningStatus,
+                          )
+                        }
+                      >
+                        {(
+                          Object.keys(SCREENING_STATUS_LABELS) as ScreeningStatus[]
+                        ).map((value) => (
+                          <option key={value} value={value}>
+                            {SCREENING_STATUS_LABELS[value]}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="分类理由" className="col-span-2">
                       <input
                         className="input"
                         value={form.classificationReason}

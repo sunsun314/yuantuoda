@@ -238,11 +238,8 @@ export default function SelectionPage() {
     [id, reload, router, show],
   );
 
-  const isLead = user?.role === "BID_LEAD" || user?.role === "ADMIN";
   const stage = opportunity?.stage ?? "QUOTED";
-  const canEditQuote =
-    stage === "QUOTED" ||
-    (isLead && (stage === "SUPPLIER_SELECTED" || stage === "VERIFIED"));
+  const canEditQuote = stage === "QUOTED";
   const canViewCost = canViewCostModule(user?.role);
   const costUnlocked = isModuleUnlocked("cost", { stage });
 
@@ -250,29 +247,23 @@ export default function SelectionPage() {
     if (!opportunity) return "";
     if (opportunity.groupedInquiry) {
       if (stage === "QUOTED") {
-        return "查看供应商组合推荐，或按物料组自行组织组合；采用后进入定商，再提交审批进入核实。";
+        return "询价已完成，当前是待定商。查看供应商组合推荐，或按物料组自行组织组合；采用后进入定商，再提交审批进入核实。";
       }
       if (stage === "SUPPLIER_SELECTED") {
-        return isLead
-          ? "组合已采用，当前是定商；投标负责人可继续调整组合或到询价页修改报价，确认后提交审批进入核实。"
-          : "组合已采用，当前是定商；可继续调整组合，确认后提交审批进入核实。";
+        return "组合已采用，当前是定商；可继续调整组合，确认后提交审批进入核实。";
       }
       if (stage === "VERIFIED") {
-        return isLead
-          ? "已提交审批；投标负责人可调整组合或到询价页修改报价，保存后同步更新待审批核价。"
-          : "已提交审批，等待投标负责人核实；组合仅供查看。";
+        return "已提交审批，等待投标负责人核实；组合仅供查看。";
       }
       return "已定商，供应商组合仅供查看。";
     }
     if (opportunity.selectedQuote) {
       return stage === "VERIFIED"
-        ? isLead
-          ? "已选定供应商报价并提交审批；投标负责人可到询价页调整报价明细。"
-          : "已选定供应商报价，等待投标负责人核实。"
+        ? "已选定供应商报价并提交审批，等待投标负责人核实。"
         : "已选定供应商报价；提交审批后进入核实。";
     }
-    return "查看最终报价推荐，采用推荐或自选报价后进入定商。";
-  }, [isLead, opportunity, stage]);
+    return "询价已完成，当前是待定商。查看最终报价推荐，采用推荐或自选报价后进入定商。";
+  }, [opportunity, stage]);
 
   if (loading && !opportunity) {
     return (

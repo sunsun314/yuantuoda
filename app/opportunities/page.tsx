@@ -19,6 +19,7 @@ const STAGE_OPTIONS: Array<{ value: Stage | "ALL"; label: string }> = [
   { value: "ALL", label: "全部阶段" },
   { value: "SHORTLISTED", label: "供应商匹配" },
   { value: "SOURCING", label: "询价" },
+  { value: "QUOTED", label: "待定商" },
   { value: "SUPPLIER_SELECTED", label: "定商" },
   { value: "VERIFIED", label: "核实" },
   { value: "PRICED", label: "投递" },
