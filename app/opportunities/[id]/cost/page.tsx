@@ -745,11 +745,7 @@ export default function CostPage() {
               </span>
             )}
           </div>
-          {approvalSubmitted && isBidLead ? null : (
-            <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
-              成本卡口径：落地成本 = 货值 + 运费 + 税费 + 其他；建议报价 = 落地成本 ÷（1 − 目标毛利率）。提交后由投标负责人审批；通过后成本卡锁定，阶段进入「投递」。
-            </p>
-          )}
+
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">

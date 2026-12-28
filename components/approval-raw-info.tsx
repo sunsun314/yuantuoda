@@ -152,7 +152,6 @@ export function ApprovalRawInfoPanel({ info }: { info: ApprovalRawInfo }) {
     }
     return [...groups.entries()];
   })();
-  const price = info.price;
 
   return (
     <details open className="mt-3 border-t border-line pt-3">
@@ -342,36 +341,6 @@ export function ApprovalRawInfoPanel({ info }: { info: ApprovalRawInfo }) {
           )}
         </section>
 
-        <section className="rounded-md border border-line bg-surface/40 px-3 py-2.5">
-          <h3 className="text-[13px] font-semibold text-ink">详细价格信息</h3>
-          {price ? (
-            <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-[12px] sm:grid-cols-4 lg:grid-cols-7">
-              {[
-                { label: "货值", value: <Money value={price.goodsCost} className="text-[13px] text-ink" /> },
-                { label: "运费", value: <Money value={price.freightCost} className="text-[13px] text-ink" /> },
-                { label: "税费", value: <Money value={price.taxCost} className="text-[13px] text-ink" /> },
-                { label: "其他费用", value: <Money value={price.otherCost} className="text-[13px] text-ink" /> },
-                { label: "落地成本", value: <Money value={price.landedCost} className="text-[13px] font-medium text-ink" /> },
-                {
-                  label: "目标毛利率",
-                  value: (
-                    <span className="text-[13px] tabular-nums text-ink">
-                      {Math.round(price.targetMargin * 1000) / 10}%
-                    </span>
-                  ),
-                },
-                { label: "建议报价", value: <Money value={price.suggestedPrice} className="text-[13px] font-medium text-brand" /> },
-              ].map((item) => (
-                <div key={item.label} className="min-w-0">
-                  <dt className="text-ink-faint">{item.label}</dt>
-                  <dd className="mt-0.5">{item.value}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p className="mt-2 text-[12px] text-ink-faint">暂无价格信息。</p>
-          )}
-        </section>
       </div>
     </details>
   );
