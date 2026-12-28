@@ -19,7 +19,7 @@ export interface ScreeningSignals {
   paymentCycleMaxDays: number | null;
   /** 付款周期是否 >= 18 个月（540 天） */
   paymentCycleExceedsLimit: boolean | null;
-  /** 付款条件中是否提及竣工验收/完工 */
+  /** 付款条件中是否提及竣工验收/完工（仅作模型参考，不再作为代码硬性筛选条件） */
   paymentCompletionAcceptanceMentioned: boolean | null;
   depositEvidence: string | null;
   caEvidence: string | null;
@@ -473,9 +473,6 @@ export function screeningRuleDecision(
         reason: `${label}：付款周期最长 ${signals.paymentCycleMaxDays} 天（≥18个月）`,
       };
     }
-    if (signals.paymentCompletionAcceptanceMentioned === true) {
-      return { status: "FAILED", reason: `${label}：付款条件提及竣工验收/完工` };
-    }
     return null;
   }
 
@@ -491,15 +488,12 @@ export function screeningRuleDecision(
     if (signals.caRequired === true) {
       return { status: "FAILED", reason: `${label}：有 CA 要求` };
     }
-    if (signals.paymentCompletionAcceptanceMentioned === true) {
-      return { status: "FAILED", reason: `${label}：付款条件提及竣工验收/完工` };
-    }
   }
 
   return null;
 }
 
-/** 纠正 AI 因天数换算或非付款“竣工验收”误判产生的搞笑理由。 */
+/** 纠正 AI 因付款周期天数换算误判产生的搞笑理由；竣工验收/完工付款交由模型综合判断。 */
 export function correctAiScreeningResult(
   source: string,
   status: "PASSED" | "FAILED" | "UNKNOWN",
@@ -511,10 +505,7 @@ export function correctAiScreeningResult(
   const invalidPayment =
     signals.paymentCycleExceedsLimit === false &&
     /(?:付款周期|账期|18\s*个月|540\s*天)/.test(reason);
-  const invalidCompletion =
-    signals.paymentCompletionAcceptanceMentioned === false &&
-    /竣工验收|完工/.test(reason);
-  if (!invalidPayment && !invalidCompletion) return { status, reason };
+  if (!invalidPayment) return { status, reason };
 
   const otherBlockingRule =
     /保证金|CA\s*(?:要求|证书)|国企|央企|租赁|劳务|宽限期|质保期超过|截止时间已过|投标截止已过|品类不符|业务范围|信息严重缺失/.test(
@@ -533,9 +524,6 @@ export function correctAiScreeningResult(
     } else {
       corrections.push("付款周期不足 18 个月，未命中付款周期不通过规则");
     }
-  }
-  if (invalidCompletion) {
-    corrections.push("付款条件未提及竣工验收/完工");
   }
   return {
     status: "PASSED",
