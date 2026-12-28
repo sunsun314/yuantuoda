@@ -26,8 +26,8 @@ import {
 import {
   crawlerMaterialTable,
   isCrawlerMaterialSource,
-  mergeDaqihuiMaterialTables,
 } from "../crawler-material";
+import { mergeMaterialTables } from "../material-merge";
 import {
   normalizeMaterialGroups,
   ruleGroupMaterialTable,
@@ -179,9 +179,8 @@ export async function ensureOpportunityMaterialTable(input: {
           table.id === webFallbackTable?.id ||
           (webFallbackTable ? sameTableRows(table, webFallbackTable) : false),
       );
-    const cachedNeedsDaqihuiMerge =
-      opportunity.source === "daqihui" &&
-      (cachedExtraction?.tables.length ?? 0) > 1;
+    // 旧缓存存在多张有效表时，重新解析并按通用规则合并去重
+    const cachedNeedsMerge = (cachedExtraction?.tables.length ?? 0) > 1;
     const cachedHasDuplicateTables = Boolean(
       cachedExtraction?.tables.some((table, index) => {
         const tables = cachedExtraction?.tables ?? [];
@@ -206,7 +205,7 @@ export async function ensureOpportunityMaterialTable(input: {
       cached &&
       !hasGarbledSource &&
       !cachedMissingWebFallback &&
-      !cachedNeedsDaqihuiMerge &&
+      !cachedNeedsMerge &&
       !cachedHasDuplicateTables
     ) {
       const grouped = await ensureTableGroups(cached);
@@ -258,17 +257,21 @@ export async function ensureOpportunityMaterialTable(input: {
         ),
       };
     }
-    // 大企汇：多文件/网页明细合并去重为一个版本，附件优先，按名称+规格去重
-    if (opportunity.source === "daqihui") {
-      const merged = mergeDaqihuiMaterialTables(
-        extraction.tables,
-        webFallbackTable?.id ?? null,
-      );
-      if (merged) {
+    // 所有来源：多文件/多表格物料明细合并去重为一个版本（附件优先、网页兜底补充）
+    if (extraction.tables.length > 1) {
+      const mergedResult = mergeMaterialTables(extraction.tables, {
+        webTableId: webFallbackTable?.id ?? null,
+      });
+      if (mergedResult) {
         extraction = {
           ...extraction,
-          tables: [merged],
-          selectedTableId: merged.id,
+          tables: [mergedResult.table],
+          selectedTableId: mergedResult.table.id,
+          warnings: [...extraction.warnings, ...mergedResult.warnings],
+          conflicts: [
+            ...(extraction.conflicts ?? []),
+            ...mergedResult.conflicts,
+          ],
         };
       }
     }

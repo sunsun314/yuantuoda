@@ -24,7 +24,7 @@ import {
   readParsed,
 } from "../mappers";
 import { storageFileExists, storageUrl, toStorageKey } from "../storage";
-import { requireBidLead } from "../authz";
+import { requireNoticeRestore } from "../authz";
 import type {
   ActionResult,
   Classification,
@@ -348,20 +348,17 @@ export async function restoreVoidedNotice(
     return { ok: false, code: "INVALID_ID", error: "标讯 ID 不合法" };
   }
 
-  const guard = await requireBidLead(
+  const guard = await requireNoticeRestore(
     typeof input === "object" && input !== null
       ? (input as { actorId?: IdInput }).actorId
       : undefined,
   );
   if (!guard.ok) {
-    if (guard.code === "FORBIDDEN") {
-      return {
-        ok: false,
-        code: "FORBIDDEN",
-        error: "仅投标负责人可以恢复已作废标讯",
-      };
-    }
-    return guard;
+    return {
+      ok: false,
+      code: guard.code,
+      error: guard.error,
+    };
   }
   const actor = guard.actor;
 

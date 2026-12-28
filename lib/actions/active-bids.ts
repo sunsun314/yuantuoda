@@ -28,7 +28,10 @@ import type {
 function stagesForFilter(stage: Stage | "ALL" | null | undefined): Stage[] {
   if (!stage || stage === "ALL") return ACTIVE_BID_STAGES;
   if (stage === "SOURCING") return ["SOURCING"];
-  if (stage === "QUOTED") return ["QUOTED"];
+  // 待定商（QUOTED）与定商（SUPPLIER_SELECTED）都属于执行流程的「定商」阶段
+  if (stage === "SUPPLIER_SELECTED" || stage === "QUOTED") {
+    return ["QUOTED", "SUPPLIER_SELECTED"];
+  }
   if (stage === "PRICED" || stage === "DOC_READY") return ["PRICED", "DOC_READY"];
   return ACTIVE_BID_STAGES.filter((item) => item === stage);
 }

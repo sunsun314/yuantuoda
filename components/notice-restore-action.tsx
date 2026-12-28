@@ -9,7 +9,7 @@ import { useDemoUser } from "@/components/use-demo-user";
 import { restoreVoidedNotice } from "@/lib/actions/notice";
 
 /**
- * 恢复已作废标讯：仅投标负责人/管理员可见可操作；
+ * 恢复已作废标讯：投标负责人、部门负责人或管理员可见可操作；
  * 服务端 restoreVoidedNotice 仍会再次校验角色。
  */
 export function NoticeRestoreAction({
@@ -28,7 +28,10 @@ export function NoticeRestoreAction({
   const user = useDemoUser();
   const [pending, setPending] = useState(false);
 
-  const canRestore = user?.role === "BID_LEAD" || user?.role === "ADMIN";
+  const canRestore =
+    user?.role === "BID_LEAD" ||
+    user?.role === "MANAGER" ||
+    user?.role === "ADMIN";
   if (!canRestore) return null;
 
   const handleRestore = async () => {

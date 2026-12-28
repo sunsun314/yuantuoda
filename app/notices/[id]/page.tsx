@@ -174,7 +174,7 @@ export default async function NoticeDetailPage({
             </div>
             {!notice.opportunityId ? (
               <div className="mt-1 text-[11px] leading-4 text-ink-faint">
-                仅投标负责人可以恢复为未作废状态。
+                仅投标负责人或部门负责人可以恢复为未作废状态。
               </div>
             ) : null}
           </div>

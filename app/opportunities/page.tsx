@@ -19,7 +19,6 @@ const STAGE_OPTIONS: Array<{ value: Stage | "ALL"; label: string }> = [
   { value: "ALL", label: "全部阶段" },
   { value: "SHORTLISTED", label: "供应商匹配" },
   { value: "SOURCING", label: "询价" },
-  { value: "QUOTED", label: "待定商" },
   { value: "SUPPLIER_SELECTED", label: "定商" },
   { value: "VERIFIED", label: "核实" },
   { value: "PRICED", label: "投递" },
@@ -36,7 +35,9 @@ export default async function ActiveBidsPage({
 }) {
   const params = await searchParams;
   const keyword = firstParam(params.keyword);
-  const stage = firstParam(params.stage) || "ALL";
+  const rawStage = firstParam(params.stage) || "ALL";
+  // 兼容旧链接：QUOTED（待定商）在执行流程中属于定商页，筛选合并到「定商」
+  const stage = rawStage === "QUOTED" ? "SUPPLIER_SELECTED" : rawStage;
   const owner = firstParam(params.owner);
   const deadlineRange = firstParam(params.deadlineRange);
   const deadlineFromParam = firstParam(params.deadlineFrom);

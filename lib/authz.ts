@@ -56,3 +56,17 @@ export async function requireBidLead(actorId?: unknown): Promise<BidLeadGuard> {
   }
   return resolved;
 }
+
+/** 恢复已作废标讯：投标负责人、部门负责人或管理员可操作。 */
+export async function requireNoticeRestore(actorId?: unknown): Promise<BidLeadGuard> {
+  const resolved = await resolveGuardActor(actorId);
+  if (!resolved.ok) return resolved;
+  if (!["BID_LEAD", "MANAGER", "ADMIN"].includes(resolved.actor.role)) {
+    return {
+      ok: false,
+      code: "FORBIDDEN",
+      error: "仅投标负责人或部门负责人可以恢复已作废标讯",
+    };
+  }
+  return resolved;
+}
