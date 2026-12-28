@@ -510,6 +510,9 @@ Restart=always
 RestartSec=5
 KillMode=mixed
 TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
 EOF
 
   cat >"/etc/systemd/system/${APP_NAME}-crawler.timer" <<EOF

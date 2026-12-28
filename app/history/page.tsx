@@ -17,9 +17,8 @@ const PAGE_SIZE = 20;
 
 const STATUS_OPTIONS: Array<{ value: BidHistoryFilter; label: string }> = [
   { value: "ALL", label: "全部" },
-  { value: "SUBMITTED", label: "已投标" },
-  { value: "WON", label: "中标" },
-  { value: "LOST", label: "未中标" },
+  { value: "REVIEWED", label: "已反馈" },
+  { value: "UNREVIEWED", label: "未反馈" },
 ];
 
 const DEFAULT_STATUS: BidHistoryFilter = "ALL";
@@ -37,9 +36,8 @@ export default async function BidHistoryPage({
   const keyword = firstParam(params.keyword);
   const rawStatus = firstParam(params.status);
   const status: BidHistoryFilter =
-    rawStatus === "SUBMITTED" ||
-    rawStatus === "WON" ||
-    rawStatus === "LOST" ||
+    rawStatus === "REVIEWED" ||
+    rawStatus === "UNREVIEWED" ||
     rawStatus === "ALL"
       ? rawStatus
       : DEFAULT_STATUS;
@@ -275,7 +273,7 @@ export default async function BidHistoryPage({
               autoComplete="off"
             />
           </FilterField>
-          <FilterField label="投递状态" className="w-[160px]">
+          <FilterField label="反馈状态" className="w-[160px]">
             <select name="status" defaultValue={status} className="select w-full">
               {STATUS_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
