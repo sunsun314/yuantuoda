@@ -282,7 +282,7 @@ async function syncGroupPricing(
 }
 
 /**
- * 报价明细变更后，同步按当前组合或已选定报价重算成本卡；若已存在待审批的最终核价，
+ * 报价明细变更后，同步按当前组合或已选定报价重算最终确认卡；若已存在待审批的最终核价，
  * 同步刷新待审批 payload，避免审批使用旧报价数据。
  */
 async function refreshGroupedCostAndApproval(
@@ -1663,9 +1663,9 @@ export async function applyGroupQuotePlan(input: {
 const LEAD_NEW_QUOTE_TOKEN = "__NEW__";
 
 /**
- * 核价审批阶段：投标负责人录入新报价，并按物料组与已有报价组合，
- * 或整单仅采用新报价/某个已有报价；同步重算成本卡与待审批核价单。
- * 仅待审批（VERIFIED + PENDING 最终核价单）的投标负责人/管理员可调用。
+ * 核价审批阶段：投标负责人/部门负责人录入新报价，并按物料组与已有报价组合，
+ * 或整单仅采用新报价/某个已有报价；同步重算最终确认卡与待审批核价单。
+ * 仅待审批（VERIFIED + PENDING 最终核价单）的投标负责人/部门负责人/管理员可调用。
  */
 export async function applyLeadApprovalQuoteAdjustment(
   input: LeadApprovalQuoteAdjustInput,
@@ -1851,7 +1851,7 @@ export async function applyLeadApprovalQuoteAdjustment(
               action: "quote.create",
               bizType: "QUOTE",
               bizId: created.id,
-              summary: `投标负责人录入新报价：${supplier.name}，报价总额 ${goodsCost} 元`,
+              summary: `投标负责人/部门负责人录入新报价：${supplier.name}，报价总额 ${goodsCost} 元`,
               after: {
                 opportunityId: opportunity.id.toString(),
                 supplierId: supplierId.toString(),
@@ -2104,7 +2104,7 @@ export async function applyLeadApprovalQuoteAdjustment(
             action: "approval.quote_adjust",
             bizType: "OPPORTUNITY",
             bizId: opportunity.id,
-            summary: `投标负责人调整核价报价：${opportunity.title}`,
+            summary: `投标负责人/部门负责人调整核价报价：${opportunity.title}`,
             before: {
               selectedQuoteId: opportunity.selectedQuoteId,
               groupSelections: readGroupSelections(opportunity.groupSelectionsJson),

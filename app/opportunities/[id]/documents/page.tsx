@@ -27,7 +27,7 @@ import { listQuoteTemplates } from "@/lib/actions/quote-template";
 import { getOpportunity, transition } from "@/lib/actions/opportunity";
 import type { CompanyOption, QuoteTemplateItem } from "@/lib/types";
 
-/** 阶段达到「已定价」后，成本卡必然已签署（用于 signedAt 缺失时兜底） */
+/** 阶段达到「已定价」后，最终确认卡必然已签署（用于 signedAt 缺失时兜底） */
 const COST_SIGNED_STAGES = ["PRICED", "DOC_READY", "SUBMITTED", "WON", "LOST"];
 const DOC_READY_STAGES = ["DOC_READY", "SUBMITTED", "WON", "LOST"];
 
@@ -411,7 +411,7 @@ export default function DocumentsPage() {
               href={`/opportunities/${id}/cost`}
               className={buttonClass({ variant: "secondary", size: "sm" })}
             >
-              成本卡
+              最终确认卡
             </Link>
           ) : null}
           {documentReady ? (
@@ -436,12 +436,12 @@ export default function DocumentsPage() {
           <span className="font-medium text-status-warn">提示</span>
           <span className="text-ink-muted">
             {showCost
-              ? "成本卡尚未签署，生成报价文件前请先完成成本卡："
-              : "成本卡尚未签署，请等待投标负责人完成核价。"}
+              ? "最终确认卡尚未签署，生成报价文件前请先完成最终确认卡："
+              : "最终确认卡尚未签署，请等待投标负责人完成核价。"}
           </span>
           {showCost ? (
             <Link href={`/opportunities/${id}/cost`} className="link">
-              去成本卡定价并签署
+              去最终确认卡定价并签署
             </Link>
           ) : null}
           <span className="text-ink-faint">。</span>
@@ -573,7 +573,7 @@ export default function DocumentsPage() {
                   {generating ? "生成中…" : hasFiles ? "重新生成报价文件" : "生成报价文件"}
                 </Button>
               ) : (
-                <Tooltip content="先完成成本卡并签署，才能生成报价文件">
+                <Tooltip content="先完成最终确认卡并签署，才能生成报价文件">
                   <Button size="sm" disabled>
                     生成报价文件
                   </Button>
@@ -588,11 +588,11 @@ export default function DocumentsPage() {
             rowKey={(file) => file.path}
             empty={
               <EmptyState
-                title={costSigned ? "还没有生成报价文件" : "先完成成本卡，再生成报价文件"}
+                title={costSigned ? "还没有生成报价文件" : "先完成最终确认卡，再生成报价文件"}
                 description={
                   costSigned
                     ? "点击「生成报价文件」，系统按招标 Word 原件或所选固定模板填充公司、报价和成本，生成 DOCX。需要 PDF 时请下载后自行转换。"
-                    : "报价文件依赖签署后的成本卡。完成定价与签署后回到本页，即可一键生成。"
+                    : "报价文件依赖签署后的最终确认卡。完成定价与签署后回到本页，即可一键生成。"
                 }
                 action={
                   costSigned ? (
@@ -602,7 +602,7 @@ export default function DocumentsPage() {
                   ) : (
                     showCost ? (
                     <Link href={`/opportunities/${id}/cost`} className={buttonClass()}>
-                      去完成成本卡
+                      去完成最终确认卡
                     </Link>
                     ) : (
                       <span className="text-[12px] text-ink-muted">等待投标负责人核价</span>

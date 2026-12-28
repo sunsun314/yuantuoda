@@ -52,9 +52,9 @@ export function OpportunityModuleGuard({
     const selectionUnlocked = isModuleUnlocked("selection", workflow);
     return (
       <section className="card px-6 py-12 text-center">
-        <h2 className="text-[16px] font-semibold text-ink">核实仅投标负责人可见</h2>
+        <h2 className="text-[16px] font-semibold text-ink">核实仅投标负责人或部门负责人可见</h2>
         <p className="mx-auto mt-2 max-w-lg text-[13px] leading-6 text-ink-muted">
-          询价完成后请到定商页查看推荐并选择供应商组合，提交后由投标负责人核实。
+          询价完成后请到定商页查看推荐并选择供应商组合，提交后由投标负责人或部门负责人核实。
         </p>
         <div className="mt-5">
           <Link

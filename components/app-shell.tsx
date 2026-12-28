@@ -34,7 +34,7 @@ const NAV_ITEMS = [
   {
     href: "/approvals",
     label: "审批中心",
-    roles: ["BID_LEAD", "ADMIN"],
+    roles: ["BID_LEAD", "MANAGER", "ADMIN"],
     match: (pathname: string) => pathname.startsWith("/approvals"),
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">

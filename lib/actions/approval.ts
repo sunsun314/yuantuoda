@@ -2,7 +2,7 @@
 
 /**
  * 审批中心：立项审批 + 最终核价审批。
- * 只有投标负责人（BID_LEAD）或管理员可以审批。
+ * 投标负责人、部门负责人或管理员可以审批。
  */
 import type { Prisma } from "@prisma/client";
 
@@ -445,7 +445,7 @@ export async function approveApproval(input: {
           ) ?? readCostJson(opportunity.costJson);
         const corrected = input.cost;
         if (!corrected && !originalCost) {
-          return { ok: false, code: "NO_COST", error: "缺少成本卡，无法核价" };
+          return { ok: false, code: "NO_COST", error: "缺少最终确认卡，无法核价" };
         }
 
         let signed: CostJson;
@@ -561,9 +561,9 @@ export async function approveApproval(input: {
 
 /**
  * 修改审批结果（撤回已通过的最终核价）：
- * - 仅 BID_LEAD / ADMIN，且阶段为 PRICED / DOC_READY、尚未完成投递；
+ * - 仅 BID_LEAD / MANAGER / ADMIN，且阶段为 PRICED / DOC_READY、尚未完成投递；
  * - 复用最新一条 FINAL_PRICE 审批记录，重置为 PENDING；
- * - 清除成本卡签署、清空已生成报价文件、阶段回退到 VERIFIED；
+ * - 清除最终确认卡签署、清空已生成报价文件、阶段回退到 VERIFIED；
  * - 历史通过 operation_log 留存（approval.price_reopened）。
  */
 export async function reopenFinalPriceApproval(
@@ -625,7 +625,7 @@ export async function reopenFinalPriceApproval(
             : null;
         const currentCost = readCostJson(opportunity.costJson) ?? oldPayloadCost;
         if (!currentCost) {
-          return { ok: false, code: "NO_COST", error: "缺少成本卡，无法重新核价" };
+          return { ok: false, code: "NO_COST", error: "缺少最终确认卡，无法重新核价" };
         }
         const unsignedCost: CostJson = {
           ...currentCost,

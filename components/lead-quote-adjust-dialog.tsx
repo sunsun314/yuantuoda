@@ -596,7 +596,7 @@ export function LeadQuoteAdjustDialog({
               录入新报价并重新组合
             </h2>
             <p className="truncate text-[11px] text-ink-faint">
-              可录入负责人新报价并与已有报价按物料组组合，也可只采用新报价；确认后重新计算成本卡和待审批核价单。
+              可录入负责人新报价并与已有报价按物料组组合，也可只采用新报价；确认后重新计算最终确认卡和待审批核价单。
             </p>
           </div>
           <button

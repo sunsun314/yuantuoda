@@ -2,7 +2,7 @@
  * 商机状态流转内核（非 Server Action）。
  *
  * 从 lib/actions/opportunity.ts 抽出来，供 cost.ts 在同一事务内复用：
- * 签成本卡时需要在事务里连续推进 SUPPLIER_SELECTED → VERIFIED → PRICED。
+ * 签最终确认卡时需要在事务里连续推进 SUPPLIER_SELECTED → VERIFIED → PRICED。
  * 这里不加 "use server"，避免把事务客户端暴露成可被前端调用的 Action。
  */
 import type { DbClient } from "../db";
@@ -28,7 +28,7 @@ export type ActorRef = { id: number | null; name: string };
 
 /**
  * 按目标阶段收集门禁数据（5 表模型下能算的都在这里算）。
- * - PRICED：成本卡已签署；
+ * - PRICED：最终确认卡已签署；
  * - DOC_READY：报价文件已生成；
  * - SUBMITTED：由 document.ts 校验当前阶段与报价文件后推进。
  */
@@ -158,7 +158,7 @@ export async function applyTransition(
   return { ok: true, data: { stage: to } };
 }
 
-/** 读取成本卡里的签署时间（供门禁复用）。 */
+/** 读取最终确认卡里的签署时间（供门禁复用）。 */
 export function readCostSignedAt(costJson: string | null | undefined): string | null {
   const cost = readCostJson(costJson);
   return cost?.signedAt ?? null;

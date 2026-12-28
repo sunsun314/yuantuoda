@@ -55,7 +55,7 @@ export interface CostSheet {
   pendingApprovalId?: string | null;
 }
 
-/** 成本卡入参（saveCost） */
+/** 最终确认卡入参（saveCost） */
 export interface SaveCostInput {
   opportunityId: string;
   goodsCost: number;

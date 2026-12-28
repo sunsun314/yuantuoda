@@ -46,6 +46,11 @@ export function canViewCostModule(role: string | null | undefined): boolean {
   return role === "BID_LEAD" || role === "MANAGER" || role === "ADMIN";
 }
 
+/** 核价/立项审批及审批后调整：部门负责人覆盖投标负责人权限。 */
+export function canApproveBid(role: string | null | undefined): boolean {
+  return role === "BID_LEAD" || role === "MANAGER" || role === "ADMIN";
+}
+
 /** AI 复盘建议：普通业务员不可见，其他角色可见。 */
 export function canViewBidReviewAdvice(role: string | null | undefined): boolean {
   return Boolean(role) && role !== "BIDDER";

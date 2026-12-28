@@ -298,7 +298,7 @@ export interface SelectedQuoteBrief {
 }
 
 // ------------------------------------------------------------
-// 成本卡 / 报价文件 DTO
+// 最终确认卡 / 报价文件 DTO
 // ------------------------------------------------------------
 
 /** getCost / saveCost 返回：金额均为元，计算在服务端完成。 */
@@ -321,7 +321,7 @@ export interface CostSheet {
   signedBy: string | null;
   /** 是否已落库；false 表示由选中报价临时推算，提交核价前需先保存 */
   persisted: boolean;
-  /** 待审批的最终核价单 ID；有值时成本卡只读 */
+  /** 待审批的最终核价单 ID；有值时最终确认卡只读 */
   pendingApprovalId: string | null;
 }
 
@@ -1309,7 +1309,7 @@ export interface ApprovalListItem {
   createdAt: string;
   decidedAt: string | null;
   decisionNote: string | null;
-  /** 成本卡关联的目标毛利率推荐理由 */
+  /** 最终确认卡关联的目标毛利率推荐理由 */
   marginAdviceReason?: string | null;
   rawInfo?: ApprovalRawInfo | null;
   payload: unknown;
@@ -1549,7 +1549,7 @@ export interface AdvanceToSourcingInput {
 }
 
 // ------------------------------------------------------------
-// 成本卡 / 报价文件 Action 入参与出参
+// 最终确认卡 / 报价文件 Action 入参与出参
 // ------------------------------------------------------------
 
 export interface GetCostInput {

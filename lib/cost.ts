@@ -1,7 +1,7 @@
 /**
- * 成本卡计算与存储形状。
+ * 最终确认卡计算与存储形状。
  *
- * 成本卡存于 opportunity.cost_json（MySQL 下为 TEXT），
+ * 最终确认卡存于 opportunity.cost_json（MySQL 下为 TEXT），
  * 金额计算只在服务端做，前端只拿 DTO 展示。
  */
 import { parseJson } from "./json";
@@ -97,7 +97,7 @@ export function readCostJson(raw: string | null | undefined): CostJson | null {
   };
 }
 
-/** 由分项与毛利重算整张成本卡，保留签署信息（调用方决定是否清空）。 */
+/** 由分项与毛利重算整张最终确认卡，保留签署信息（调用方决定是否清空）。 */
 export function buildCostJson(
   parts: CostParts,
   targetMargin: number,
@@ -120,7 +120,7 @@ export function buildCostJson(
   };
 }
 
-/** 金额 / 毛利率是否与已存成本卡一致（用于判断签署是否需要失效）。 */
+/** 金额 / 毛利率是否与已存最终确认卡一致（用于判断签署是否需要失效）。 */
 export function isSameCostInput(
   previous: CostJson | null,
   parts: CostParts,

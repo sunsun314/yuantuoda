@@ -13,7 +13,7 @@ import { ReopenApprovalDialog } from "@/components/reopen-approval-dialog";
 import { Button, buttonClass } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
-import { readDemoUser, type DemoUser } from "@/components/demo-user";
+import { canApproveBid, readDemoUser, type DemoUser } from "@/components/demo-user";
 import { formatDateTime } from "@/components/format";
 import { Money } from "@/components/money";
 import { MarginAdviceCard } from "@/components/margin-advice-card";
@@ -40,7 +40,7 @@ import { isModuleUnlocked, moduleLockHint } from "@/lib/flow";
 import { generateMarginAdvice, getMarginAdvice } from "@/lib/actions/margin-advice";
 import type { MarginAdvice } from "@/lib/margin-advice";
 
-/** 阶段达到「已定价」后，成本卡必然已签署（用于 signedAt 缺失时兜底） */
+/** 阶段达到「已定价」后，最终确认卡必然已签署（用于 signedAt 缺失时兜底） */
 const SIGNED_STAGES = ["PRICED", "DOC_READY", "SUBMITTED", "WON", "LOST"];
 
 interface OpportunityBrief {
@@ -68,7 +68,7 @@ const FIELDS: Array<{
   suffix: string;
   step: string;
 }> = [
-  { key: "goodsCost", label: "货值", hint: "按选定报价的行项目合计", suffix: "元", step: "0.01" },
+  { key: "goodsCost", label: "货值", hint: "按当前选择的细项合计", suffix: "元", step: "0.01" },
   { key: "freightCost", label: "运费", hint: "含送货运费", suffix: "元", step: "0.01" },
   { key: "taxCost", label: "税费", hint: "增值税及附加", suffix: "元", step: "0.01" },
   { key: "otherCost", label: "其他费用", hint: "包装、装卸、检测等", suffix: "元", step: "0.01" },
@@ -295,6 +295,76 @@ function rawInfoFromDetail(
   };
 }
 
+interface SelectedDetailRow {
+  key: string;
+  groupName: string;
+  name: string;
+  spec: string;
+  unit: string;
+  qty: number;
+  taxFactoryPrice: number | null;
+  taxFreightFee: number | null;
+  unitPrice: number;
+  amount: number;
+  supplierName: string;
+}
+
+/** 从当前选定报价/物料组组合中提取细项，用于最终确认卡展示。 */
+function selectedDetailRows(detail: OpportunityDetail): SelectedDetailRow[] {
+  const selected = detail.selectedQuote;
+  if (!selected) return [];
+  const selectionByGroupId = new Map(
+    detail.groupSelections.map((item) => [item.groupId, item]),
+  );
+  const selectionByGroupName = new Map(
+    detail.groupSelections.map((item) => [item.groupName, item]),
+  );
+  const rows = selected.items.map((item, index): SelectedDetailRow => {
+    const selection =
+      (item.groupId ? selectionByGroupId.get(item.groupId) : undefined) ??
+      (item.groupName ? selectionByGroupName.get(item.groupName) : undefined);
+    const qty = Number.isFinite(item.qty) ? item.qty : 0;
+    const unitPrice = Number.isFinite(item.unitPrice) ? item.unitPrice : 0;
+    const amount = Number.isFinite(item.amount)
+      ? item.amount
+      : Math.round(qty * unitPrice * 100) / 100;
+    return {
+      key: `${item.groupId ?? item.groupName ?? "all"}-${item.lineNo}-${index}`,
+      groupName: item.groupName ?? selection?.groupName ?? "",
+      name: item.name,
+      spec: item.spec,
+      unit: item.unit,
+      qty,
+      taxFactoryPrice:
+        item.taxFactoryPrice === null || item.taxFactoryPrice === undefined
+          ? null
+          : Number(item.taxFactoryPrice),
+      taxFreightFee:
+        item.taxFreightFee === null || item.taxFreightFee === undefined
+          ? null
+          : Number(item.taxFreightFee),
+      unitPrice,
+      amount,
+      supplierName:
+        selection?.supplierName ?? selected.supplierName ?? "未记录供应商",
+    };
+  });
+  if (rows.length > 0) return rows;
+  return detail.groupSelections.map((selection, index) => ({
+    key: `group-${selection.groupId}-${index}`,
+    groupName: selection.groupName,
+    name: selection.groupName,
+    spec: "",
+    unit: "",
+    qty: 0,
+    taxFactoryPrice: null,
+    taxFreightFee: null,
+    unitPrice: 0,
+    amount: selection.amount,
+    supplierName: selection.supplierName,
+  }));
+}
+
 function SkeletonBlock() {
   return (
     <div className="space-y-3">
@@ -337,6 +407,7 @@ export default function CostPage() {
   const [marginAdvice, setMarginAdvice] = useState<MarginAdvice | null>(null);
   const [marginAdviceLoading, setMarginAdviceLoading] = useState(false);
   const [rawInfoDetail, setRawInfoDetail] = useState<ApprovalRawInfo | null>(null);
+  const [selectedRows, setSelectedRows] = useState<SelectedDetailRow[]>([]);
   const [quoteAdjustOpen, setQuoteAdjustOpen] = useState(false);
   const [reopenOpen, setReopenOpen] = useState(false);
 
@@ -372,6 +443,7 @@ export default function CostPage() {
           const allQuotes =
             quotesResult && quotesResult.ok ? quotesResult.data : [];
           setRawInfoDetail(rawInfoFromDetail(detail, null, allQuotes));
+          setSelectedRows(selectedDetailRows(detail));
           setOpportunity({
             title: detail.title,
             stage: detail.stage,
@@ -383,7 +455,7 @@ export default function CostPage() {
       .catch(() => {
         if (alive) {
           setCost(null);
-          setError("成本卡加载失败，请稍后重试");
+          setError("最终确认卡加载失败，请稍后重试");
         }
       })
       .finally(() => {
@@ -505,14 +577,14 @@ export default function CostPage() {
           });
           setForm(costToForm(toCostSheet(result.data, id)));
           setTouched({});
-          if (!silent) show("成本卡已保存");
+          if (!silent) show("最终确认卡已保存");
           router.refresh();
           return true;
         }
         show(result.error, "error");
         return false;
       } catch {
-        show("成本卡保存失败，请稍后重试", "error");
+        show("最终确认卡保存失败，请稍后重试", "error");
         return false;
       } finally {
         setSaving(false);
@@ -551,7 +623,7 @@ export default function CostPage() {
         setOpportunity((current) =>
           current ? { ...current, stage: result.data.stage } : current,
         );
-        show("已提交投标负责人核价");
+        show("已提交核价审批");
         router.refresh();
         reload();
       } else if (result.code === "MISSING_SUPPLIER_PHOTOS" && result.missingSuppliers?.length) {
@@ -566,6 +638,7 @@ export default function CostPage() {
     }
   }, [computed.landed, computed.suggested, cost, dirty, hasErrors, id, opportunity, reload, router, saveCostForm, show]);
 
+  const isApprover = canApproveBid(currentUser?.role);
   const isBidLead =
     currentUser?.role === "BID_LEAD" || currentUser?.role === "ADMIN";
   const locked = Boolean(signed || approvalSubmitted);
@@ -617,7 +690,7 @@ export default function CostPage() {
     approvalSubmitted,
     currentUser,
     id,
-    isBidLead,
+    isApprover,
     loading,
     show,
     signed,
@@ -682,7 +755,7 @@ export default function CostPage() {
     return (
       <div className="card">
         <ErrorState
-          title="成本卡加载失败"
+          title="最终确认卡加载失败"
           description={error}
           action={
             <>
@@ -731,12 +804,12 @@ export default function CostPage() {
             {signed ? (
               <span className="inline-flex h-6 items-center gap-1 rounded-md bg-status-ok/10 px-2 text-[12px] font-medium leading-none text-status-ok">
                 <span className="h-1.5 w-1.5 rounded-full bg-status-ok" />
-                成本卡已签署
+                最终确认卡已签署
               </span>
             ) : approvalSubmitted ? (
               <span className="inline-flex h-6 items-center gap-1 rounded-md bg-status-warn/10 px-2 text-[12px] font-medium leading-none text-status-warn">
                 <span className="h-1.5 w-1.5 rounded-full bg-status-warn" />
-                待投标负责人审批
+                待核价审批
               </span>
             ) : (
               <span className="inline-flex h-6 items-center gap-1 rounded-md bg-status-warn/10 px-2 text-[12px] font-medium leading-none text-status-warn">
@@ -749,7 +822,7 @@ export default function CostPage() {
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {isBidLead && signed && (stage === "PRICED" || stage === "DOC_READY") ? (
+          {isApprover && signed && (stage === "PRICED" || stage === "DOC_READY") ? (
             <Button
               variant="secondary"
               size="sm"
@@ -787,12 +860,12 @@ export default function CostPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[14px] font-semibold text-ink">
-                {approvalSubmitted && isBidLead ? "核价审批" : "成本卡"}
+                {approvalSubmitted && isApprover ? "核价审批" : "最终确认卡"}
               </h2>
               <p className="mt-0.5 text-[12px] leading-5 text-ink-muted">
                 {signed
                   ? "已签署，金额只读；如需调整需重新签署。"
-                  : approvalSubmitted && isBidLead
+                  : approvalSubmitted && isApprover
                     ? "审批期间金额只读。通过后进入投递，也可以按更正后的成本直接通过。"
                     : "填写落地成本与目标毛利率，保存后可签署。"}
               </p>
@@ -805,7 +878,7 @@ export default function CostPage() {
                   {cost.signedBy ?? "当前用户"}
                 </span>
               ) : null}
-              {!signed && approvalSubmitted && isBidLead && cost?.pendingApprovalId ? (
+              {!signed && approvalSubmitted && isApprover && cost?.pendingApprovalId ? (
                 <Button
                   variant="secondary"
                   size="sm"
@@ -817,6 +890,86 @@ export default function CostPage() {
               ) : null}
             </div>
           </div>
+
+          {selectedRows.length > 0 ? (
+            <div className="mt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[13px] font-semibold text-ink">当前选择细项</h3>
+                  <p className="mt-0.5 text-[12px] text-ink-muted">
+                    共 {selectedRows.length} 项，细项合计{" "}
+                    <Money
+                      value={Math.round(
+                        selectedRows.reduce((sum, row) => sum + row.amount, 0) * 100,
+                      ) / 100}
+                      className="text-[12px] font-medium text-ink"
+                    />
+                    ，货值按当前选择细项展示。
+                  </p>
+                </div>
+              </div>
+              <div className="mt-2 max-h-[280px] overflow-auto rounded-card border border-line bg-white">
+                <table className="w-full min-w-[1080px] border-collapse text-left text-[12px]">
+                  <thead className="sticky top-0 bg-surface text-ink-muted">
+                    <tr>
+                      <th className="px-2 py-1.5 font-medium">物料组</th>
+                      <th className="px-2 py-1.5 font-medium">产品名称</th>
+                      <th className="px-2 py-1.5 font-medium">规格型号</th>
+                      <th className="px-2 py-1.5 font-medium">单位</th>
+                      <th className="px-2 py-1.5 text-right font-medium">数量</th>
+                      <th className="px-2 py-1.5 text-right font-medium">含税出厂</th>
+                      <th className="px-2 py-1.5 text-right font-medium">含税运杂费</th>
+                      <th className="px-2 py-1.5 text-right font-medium">含税到站价</th>
+                      <th className="px-2 py-1.5 text-right font-medium">小计</th>
+                      <th className="px-2 py-1.5 font-medium">供应商</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {selectedRows.map((row) => (
+                      <tr key={row.key}>
+                        <td className="px-2 py-1.5 text-ink-muted">
+                          {row.groupName || "整单"}
+                        </td>
+                        <td className="px-2 py-1.5 text-ink">{row.name}</td>
+                        <td className="px-2 py-1.5 text-ink-muted">
+                          {row.spec || "—"}
+                        </td>
+                        <td className="px-2 py-1.5 text-ink-muted">
+                          {row.unit || "—"}
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-ink">
+                          {row.qty}
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-ink">
+                          {row.taxFactoryPrice === null || !Number.isFinite(row.taxFactoryPrice) ? (
+                            "—"
+                          ) : (
+                            <Money value={row.taxFactoryPrice} className="text-[12px] text-ink" />
+                          )}
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-ink">
+                          {row.taxFreightFee === null || !Number.isFinite(row.taxFreightFee) ? (
+                            "—"
+                          ) : (
+                            <Money value={row.taxFreightFee} className="text-[12px] text-ink" />
+                          )}
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-ink">
+                          <Money value={row.unitPrice} className="text-[12px] text-ink" />
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-ink">
+                          <Money value={row.amount} className="text-[12px] text-ink" />
+                        </td>
+                        <td className="px-2 py-1.5 text-ink-muted">
+                          {row.supplierName}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
 
           <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
             {FIELDS.map((field) => {
@@ -906,12 +1059,12 @@ export default function CostPage() {
               {signed
                 ? "修改金额需重新签署，重新签署会覆盖原签署记录。"
                 : approvalSubmitted
-                  ? isBidLead
+                  ? isApprover
                     ? approvalChecksReady
                       ? "两项都已确认，可以审批通过。通过后锁定投标价并进入投递。"
                       : "请先确认供应商和产品一致性，两项都确认后才能审批通过。"
-                    : "已提交核价，等待投标负责人审批；审批期间成本卡只读。"
-                  : "保存只落库不推进阶段；提交核价并经投标负责人审批后，才进入「投递」。"}
+                    : "已提交核价，等待投标负责人或部门负责人审批；审批期间最终确认卡只读。"
+                  : "保存只落库不推进阶段；提交核价并经审批后，才进入「投递」。"}
             </p>
             <div className="flex flex-wrap items-center justify-end gap-2">
               <Button
@@ -919,14 +1072,14 @@ export default function CostPage() {
                 onClick={handleSave}
                 disabled={locked || saving || signing || approvalBusy}
               >
-                {saving ? "保存中…" : "保存成本卡"}
+                {saving ? "保存中…" : "保存最终确认卡"}
               </Button>
 
               {signed ? (
-                <Tooltip content="最终核价已通过，成本卡已签署">
+                <Tooltip content="最终核价已通过，最终确认卡已签署">
                   <Button disabled>核价已通过</Button>
                 </Tooltip>
-              ) : approvalSubmitted && isBidLead && cost?.pendingApprovalId ? (
+              ) : approvalSubmitted && isApprover && cost?.pendingApprovalId ? (
                 <>
                   <ApprovalConfirmations
                     supplierConfirmed={supplierConfirmed}
@@ -965,17 +1118,17 @@ export default function CostPage() {
                   )}
                 </>
               ) : approvalSubmitted ? (
-                <Tooltip content="等待投标负责人核价">
-                  <Button disabled>等待投标负责人核价</Button>
+                <Tooltip content="等待审批">
+                  <Button disabled>等待审批</Button>
                 </Tooltip>
               ) : isBidLead ? (
-                <Tooltip content="核价由业务员提交，投标负责人负责审批">
+                <Tooltip content="核价由业务员提交，由投标负责人或部门负责人审批">
                   <Button variant="secondary" disabled>
                     等待业务员提交核价
                   </Button>
                 </Tooltip>
               ) : dirty ? (
-                <Tooltip content="有未保存的修改，请先保存成本卡">
+                <Tooltip content="有未保存的修改，请先保存最终确认卡">
                   <Button disabled>提交核价审批</Button>
                 </Tooltip>
               ) : hasErrors ? (

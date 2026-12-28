@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 成本卡 / 报价文件的「接线层」。
+ * 最终确认卡 / 报价文件的「接线层」。
  *
  * 页面只依赖本文件导出的函数，签名与 `docs/demo-contracts.md` 第 5 节一致：
  *   getCost({ opportunityId })        -> CostSheet
@@ -164,7 +164,7 @@ export async function fetchCost(input: {
     if (!result.ok) return result;
     return { ok: true, data: toCostSheet(result.data, input.opportunityId) };
   } catch {
-    return { ok: false, error: "成本卡加载失败，请稍后重试" };
+    return { ok: false, error: "最终确认卡加载失败，请稍后重试" };
   }
 }
 
@@ -209,7 +209,7 @@ export async function persistCost(
     }
     return { ok: true, data: toCostSheet(result.data, input.opportunityId) };
   } catch {
-    return { ok: false, error: "成本卡保存失败，请稍后重试" };
+    return { ok: false, error: "最终确认卡保存失败，请稍后重试" };
   }
 }
 
@@ -228,7 +228,7 @@ export async function signCostSheet(input: {
       },
     };
   } catch {
-    return { ok: false, error: "签署成本卡失败，请稍后重试" };
+    return { ok: false, error: "签署最终确认卡失败，请稍后重试" };
   }
 }
 

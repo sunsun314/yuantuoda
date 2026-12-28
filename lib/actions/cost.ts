@@ -1,9 +1,9 @@
 "use server";
 
 /**
- * 成本卡：读取 / 保存 / 签署。
+ * 最终确认卡：读取 / 保存 / 签署。
  *
- * - 成本卡存于 opportunity.cost_json，不新增表；
+ * - 最终确认卡存于 opportunity.cost_json，不新增表；
  * - 金额与建议报价全部在服务端算，前端只展示；
  * - 签署成功后自动推进 SUPPLIER_SELECTED → VERIFIED → PRICED（各自写日志）。
  */
@@ -56,7 +56,7 @@ function loadSelectedQuote(
 
 type QuoteRow = NonNullable<Awaited<ReturnType<typeof loadSelectedQuote>>>;
 
-/** 成本卡 DTO：costJson 优先，未填写时用选中报价拆分初始化。 */
+/** 最终确认卡 DTO：costJson 优先，未填写时用选中报价拆分初始化。 */
 function buildCostSheet(
   opportunityId: number,
   quote: QuoteRow | null,
@@ -101,7 +101,7 @@ function parseAmount(value: unknown): number | null {
 }
 
 /**
- * 读取成本卡：getCost({ opportunityId })
+ * 读取最终确认卡：getCost({ opportunityId })
  * 未定商时返回零值 + null supplier；已定商优先读 costJson，
  * 没有 costJson 时用选中报价的四项金额初始化，毛利率默认 12%。
  */
@@ -171,13 +171,13 @@ export async function getCost(
       data: sheet,
     };
   } catch (error) {
-    console.error("[getCost] 读取成本卡失败", error);
-    return { ok: false, error: "成本卡加载失败，请稍后重试" };
+    console.error("[getCost] 读取最终确认卡失败", error);
+    return { ok: false, error: "最终确认卡加载失败，请稍后重试" };
   }
 }
 
 /**
- * 保存成本卡：saveCost({ opportunityId, goodsCost, freightCost, taxCost, otherCost, targetMargin })
+ * 保存最终确认卡：saveCost({ opportunityId, goodsCost, freightCost, taxCost, otherCost, targetMargin })
  * - 校验非负、毛利率 0~0.9；
  * - 服务端重算落地成本与建议报价；
  * - 金额 / 毛利率发生变化时清空签署信息，需要重新签署；
@@ -237,7 +237,7 @@ export async function saveCost(
         return {
           ok: false,
           code: "APPROVAL_PENDING",
-          error: "核价审批中，不能修改成本卡",
+          error: "核价审批中，不能修改最终确认卡",
         };
       }
 
@@ -272,7 +272,7 @@ export async function saveCost(
           action: "cost.save",
           bizType: "OPPORTUNITY",
           bizId: opportunity.id,
-          summary: `保存成本卡：落地成本 ${next.landedCost} 元，建议报价 ${next.suggestedPrice} 元`,
+          summary: `保存最终确认卡：落地成本 ${next.landedCost} 元，建议报价 ${next.suggestedPrice} 元`,
           before: previous,
           after: next,
         },
@@ -282,13 +282,13 @@ export async function saveCost(
       return { ok: true, data: buildCostSheet(opportunityId, quote, next) };
     });
   } catch (error) {
-    console.error("[saveCost] 保存成本卡失败", error);
-    return { ok: false, error: "成本卡保存失败，请稍后重试" };
+    console.error("[saveCost] 保存最终确认卡失败", error);
+    return { ok: false, error: "最终确认卡保存失败，请稍后重试" };
   }
 }
 
 /**
- * 签署成本卡：signCost({ opportunityId })
+ * 签署最终确认卡：signCost({ opportunityId })
  * - 必须已定商且落地成本 > 0；
  * - 写入 signedAt / signedBy；
  * - SUPPLIER_SELECTED 自动连推 VERIFIED → PRICED，已在 PRICED 幂等；
@@ -368,7 +368,7 @@ export async function signCost(
         return {
           ok: false,
           code: "GATE_BLOCKED",
-          error: "成本卡落地成本为 0，请先填写成本",
+          error: "最终确认卡落地成本为 0，请先填写成本",
         };
       }
 
@@ -401,7 +401,7 @@ export async function signCost(
           action: "cost.sign",
           bizType: "OPPORTUNITY",
           bizId: opportunity.id,
-          summary: `签署成本卡：落地成本 ${landedCost} 元，建议报价 ${signedCost.suggestedPrice} 元`,
+          summary: `签署最终确认卡：落地成本 ${landedCost} 元，建议报价 ${signedCost.suggestedPrice} 元`,
           before: stored,
           after: signedCost,
         },
@@ -429,8 +429,8 @@ export async function signCost(
       return { ok: true, data: { stage, signedAt } };
     });
   } catch (error) {
-    console.error("[signCost] 签署成本卡失败", error);
-    return { ok: false, error: "成本卡签署失败，请稍后重试" };
+    console.error("[signCost] 签署最终确认卡失败", error);
+    return { ok: false, error: "最终确认卡签署失败，请稍后重试" };
   }
 }
 
@@ -538,10 +538,10 @@ export async function submitCostForApproval(input: {
         }
       }
       if (!cost || cost.landedCost <= 0) {
-        return { ok: false, code: "NO_COST", error: "请先保存成本卡再提交核价" };
+        return { ok: false, code: "NO_COST", error: "请先保存最终确认卡再提交核价" };
       }
       if (cost.signedAt) {
-        return { ok: false, code: "ALREADY_SIGNED", error: "成本卡已签署，无需重复提交" };
+        return { ok: false, code: "ALREADY_SIGNED", error: "最终确认卡已签署，无需重复提交" };
       }
 
       const pending = await tx.approval.findFirst({

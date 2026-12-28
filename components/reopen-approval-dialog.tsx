@@ -7,7 +7,7 @@ import { Money } from "@/components/money";
 import { useToast } from "@/components/toast";
 import { reopenFinalPriceApproval } from "@/lib/actions/approval";
 
-/** 撤回已通过的最终核价审批：仅投标负责人使用，原因必填，历史写入操作日志。 */
+/** 撤回已通过的最终核价审批：仅投标负责人/部门负责人使用，原因必填，历史写入操作日志。 */
 export function ReopenApprovalDialog({
   opportunityId,
   title,
@@ -94,7 +94,7 @@ export function ReopenApprovalDialog({
 
         <div className="space-y-3 px-5 py-4">
           <p className="text-[12px] leading-5 text-ink-muted">
-            确认后会撤回当前“审批通过”结果：成本卡解除签署、已生成的报价文件会被清空，项目回到核实阶段；重新修改并审批通过后，需重新生成报价文件再完成投递。
+            确认后会撤回当前“审批通过”结果：最终确认卡解除签署、已生成的报价文件会被清空，项目回到核实阶段；重新修改并审批通过后，需重新生成报价文件再完成投递。
           </p>
 
           {cost ? (

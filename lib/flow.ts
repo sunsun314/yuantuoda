@@ -263,7 +263,7 @@ export interface GateContext {
   validQuoteCount?: number;
   /** SUPPLIER_SELECTED → VERIFIED：一致性核对未通过项数 */
   verificationPending?: number;
-  /** VERIFIED → PRICED：成本卡是否已签署 */
+  /** VERIFIED → PRICED：最终确认卡是否已签署 */
   costSigned?: boolean;
   /** VERIFIED → PRICED：投标负责人最终核价是否已通过 */
   priceApproved?: boolean;
@@ -319,7 +319,7 @@ export function assertGate(
     }
     case "PRICED": {
       if (!ctx.costSigned) {
-        return { ok: false, code: "GATE_BLOCKED", error: "成本卡未签署" };
+        return { ok: false, code: "GATE_BLOCKED", error: "最终确认卡未签署" };
       }
       if (!ctx.priceApproved) {
         return {

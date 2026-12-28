@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApprovalRawInfoPanel } from "@/components/approval-raw-info";
 import { Button, buttonClass } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
-import { readDemoUser, type DemoUser } from "@/components/demo-user";
+import { canApproveBid, readDemoUser, type DemoUser } from "@/components/demo-user";
 import { formatDateHour, formatDateTime } from "@/components/format";
 import { Money } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
@@ -32,9 +32,7 @@ export default function ApprovalsPage() {
     setCurrentUser(readDemoUser());
   }, []);
 
-  const allowed = Boolean(
-    currentUser && ["BID_LEAD", "ADMIN"].includes(currentUser.role),
-  );
+  const allowed = Boolean(currentUser && canApproveBid(currentUser.role));
 
   useEffect(() => {
     if (!currentUser || !allowed) return;
@@ -109,11 +107,11 @@ export default function ApprovalsPage() {
   if (!allowed) {
     return (
       <>
-        <PageHeader title="审批中心" subtitle="仅投标负责人可访问" />
+        <PageHeader title="审批中心" subtitle="仅投标负责人或部门负责人可访问" />
         <div className="card">
           <EmptyState
             title="没有访问权限"
-            description="最终核价由投标负责人处理，请使用 bidlead 账号登录。"
+            description="最终核价由投标负责人或部门负责人处理，请使用 bidlead 或 manager 账号登录。"
             action={
               <a href="/login" className={buttonClass()}>
                 去登录
@@ -129,7 +127,7 @@ export default function ApprovalsPage() {
     <>
       <PageHeader
         title="审批中心"
-        subtitle="最终核价审批，仅投标负责人可操作"
+        subtitle="最终核价审批，由投标负责人或部门负责人操作"
       />
 
       {error ? (
@@ -146,7 +144,7 @@ export default function ApprovalsPage() {
         <div className="card">
           <EmptyState
             title="没有待核价的报价"
-            description="业务员保存成本卡并提交核价后，会出现在这里。"
+            description="业务员保存最终确认卡并提交核价后，会出现在这里。"
           />
         </div>
       ) : (

@@ -592,7 +592,7 @@ function buildSpecHtml(params: {
 
 /**
  * 生成报价文件：generateDocument({ opportunityId, companyId })
- * 前置：已定商 + 成本卡已签署 + 选择投标公司；
+ * 前置：已定商 + 最终确认卡已签署 + 选择投标公司；
  * 输出 DOCX，重复生成覆盖同一路径并清理旧的报价文件。需要 PDF 时由人工另行转换。
  */
 export async function generateDocument(
@@ -645,7 +645,7 @@ export async function generateDocument(
       return {
         ok: false,
         code: "GATE_BLOCKED",
-        error: "成本卡未签署，请先完成成本卡签署",
+        error: "最终确认卡未签署，请先完成最终确认卡签署",
       };
     }
 
