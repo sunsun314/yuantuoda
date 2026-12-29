@@ -226,10 +226,35 @@ export async function startCrawlerRun(
   if (inProcessTriggers.has(source)) {
     return { ok: false, code: "RUNNING", error: "该来源正在触发，请稍候" };
   }
+  if (inProcessTriggers.size > 0) {
+    return {
+      ok: false,
+      code: "RUNNING",
+      error: "已有其他来源的爬虫正在运行，请稍候",
+    };
+  }
 
   const trigger = input.trigger;
   const dryRun = Boolean(input.dryRun);
   const now = new Date();
+
+  // 系统内存有限，跨进程也只允许一个来源运行（例如 Web 手动触发与定时调度同时发生）。
+  const otherRunning = await prisma.crawlRun.findFirst({
+    where: {
+      status: "RUNNING",
+      source: { not: source },
+      startedAt: { gte: new Date(now.getTime() - 6 * 60 * 60 * 1000) },
+    },
+    select: { id: true, source: true },
+    orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+  });
+  if (otherRunning) {
+    return {
+      ok: false,
+      code: "RUNNING",
+      error: `已有其他来源的爬虫正在运行（${otherRunning.source} #${otherRunning.id}），请稍候`,
+    };
+  }
 
   const config = await prisma.crawlerConfig.findUnique({
     where: { source },

@@ -30,41 +30,40 @@ async function runDueCrawlers(dryRun: boolean): Promise<void> {
     return;
   }
 
-  // 各来源独立启动、独立运行，互不等待；即使某个来源耗时很长，也不影响其他来源。
-  await Promise.all(
-    configs.map(async (config) => {
-      const result = await startCrawlerRun({
-        source: config.source,
-        trigger: "SCHEDULE",
-        dryRun,
-      });
-      if (result.ok) {
-        console.log(
-          `[crawler:scheduler] ${dryRun ? "[dry-run] 将触发" : "已触发"} ${result.data.label}，下次计划 ${result.data.nextRunAt ?? "无"}${
-            result.data.logFile ? `，日志 ${result.data.logFile}` : ""
-          }`,
-        );
-        return;
-      }
-
-      if (
-        result.code === "OUTSIDE_WINDOW" ||
-        result.code === "RUNNING" ||
-        result.code === "NOT_DUE" ||
-        result.code === "ALREADY_CLAIMED" ||
-        result.code === "SCHEDULE_DISABLED"
-      ) {
-        console.log(
-          `[crawler:scheduler] ${config.source} 跳过：${result.error}`,
-        );
-        return;
-      }
-
-      console.error(
-        `[crawler:scheduler] ${config.source} 失败：${result.error}`,
+  // 串行启动：同一时间只跑一个来源，避免多个 Chromium 同时占满内存导致整机 OOM。
+  for (const config of configs) {
+    const result = await startCrawlerRun({
+      source: config.source,
+      trigger: "SCHEDULE",
+      dryRun,
+    });
+    if (result.ok) {
+      console.log(
+        `[crawler:scheduler] ${dryRun ? "[dry-run] 将触发" : "已触发"} ${result.data.label}，下次计划 ${result.data.nextRunAt ?? "无"}${
+          result.data.logFile ? `，日志 ${result.data.logFile}` : ""
+        }`,
       );
-    }),
-  );
+      // 一个 tick 只启动一个来源；其他到期来源等当前进程退出后再触发。
+      break;
+    }
+
+    if (
+      result.code === "OUTSIDE_WINDOW" ||
+      result.code === "RUNNING" ||
+      result.code === "NOT_DUE" ||
+      result.code === "ALREADY_CLAIMED" ||
+      result.code === "SCHEDULE_DISABLED"
+    ) {
+      console.log(
+        `[crawler:scheduler] ${config.source} 跳过：${result.error}`,
+      );
+      continue;
+    }
+
+    console.error(
+      `[crawler:scheduler] ${config.source} 失败：${result.error}`,
+    );
+  }
 }
 
 let ticking = false;
