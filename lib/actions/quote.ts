@@ -55,7 +55,8 @@ const STAGE_LABEL: Record<string, string> = {
   NEW: "立项",
   SHORTLISTED: "供应商匹配",
   SOURCING: "询价",
-  QUOTED: "待定商",
+  // QUOTED 为历史兼容阶段，展示上并入定商
+  QUOTED: "定商",
   SUPPLIER_SELECTED: "定商",
   VERIFIED: "核实",
   PRICED: "投递",
@@ -556,7 +557,13 @@ export async function upsertQuote(
       }
 
       const stage = opportunity.stage as Stage;
-      const normalEditable = ["SOURCING", "QUOTED"].includes(stage);
+      const hasSelection =
+        Boolean(opportunity.selectedQuoteId) ||
+        readGroupSelections(opportunity.groupSelectionsJson).length > 0;
+      const normalEditable =
+        stage === "SOURCING" ||
+        stage === "QUOTED" ||
+        (stage === "SUPPLIER_SELECTED" && !hasSelection);
       if (!normalEditable) {
         return { ok: false, code: "INVALID_STAGE", error: "当前阶段不能修改报价" };
       }
@@ -713,7 +720,7 @@ export async function upsertQuote(
  * 选报价（事务）：
  * 1) 报价必须属于该商机，且有效报价 ≥ 1；
  * 2) 清旧 isSelected → 设新；
- * 3) SOURCING 先置 QUOTED（待定商，写日志），再置 SUPPLIER_SELECTED（定商）；
+ * 3) SOURCING 直接推进到 SUPPLIER_SELECTED（定商）；
  * 4) 回写 opportunity.selectedQuoteId 与 bidPrice = finalCost；
  * 5) 写 operation_log（before / after）。
  */
@@ -795,50 +802,16 @@ export async function selectQuote(
       }
 
       const now = new Date();
-      const logs: Array<() => Promise<void>> = [];
 
-      // SOURCING → QUOTED：询价完成进入待定商，写阶段日志后再进入定商
-      let stageAfterQuote: Stage = fromStage;
-      if (fromStage === "SOURCING") {
-        if (!canTransition("SOURCING", "QUOTED")) {
-          return {
-            ok: false,
-            code: "INVALID_TRANSITION",
-            error: "当前阶段不能完成询价",
-          };
-        }
-        const quotedDue = nextDueFor("QUOTED", now);
-        await tx.opportunity.update({
-          where: { id: opportunityId },
-          data: { stage: "QUOTED", nextDueAt: quotedDue, updatedAt: now },
-        });
-        stageAfterQuote = "QUOTED";
-        logs.push(() =>
-          writeLog(
-            {
-              userId: actor.id,
-              userName: actor.name,
-              action: "opportunity.stage_change",
-              bizType: "OPPORTUNITY",
-              bizId: opportunity.id,
-              summary: `阶段 ${stageText("SOURCING")} → ${stageText("QUOTED")}`,
-              before: { stage: "SOURCING" },
-              after: { stage: "QUOTED", note: "选定报价前自动推进" },
-            },
-            tx,
-          ),
-        );
-      }
-
-      // 定商阶段：已在 SUPPLIER_SELECTED 及之后允许切换，不再改阶段
-      let finalStage: Stage = stageAfterQuote;
+      // 完成询价后直接进入定商（不再产生独立中间阶段）
+      let finalStage: Stage = fromStage;
       let stageAdvanced = false;
-      if (stageAfterQuote === "SOURCING" || stageAfterQuote === "QUOTED") {
-        if (!canTransition(stageAfterQuote, "SUPPLIER_SELECTED")) {
+      if (fromStage === "SOURCING" || fromStage === "QUOTED") {
+        if (!canTransition(fromStage, "SUPPLIER_SELECTED")) {
           return {
             ok: false,
             code: "INVALID_TRANSITION",
-            error: `不能从 ${stageText(stageAfterQuote)} 直接到 ${stageText("SUPPLIER_SELECTED")}`,
+            error: `不能从 ${stageText(fromStage)} 直接到 ${stageText("SUPPLIER_SELECTED")}`,
           };
         }
         finalStage = "SUPPLIER_SELECTED";
@@ -882,11 +855,9 @@ export async function selectQuote(
         },
       });
 
-      for (const write of logs) {
-        await write();
-      }
-
       if (stageAdvanced) {
+        const fromLabel = stageText(fromStage);
+        const toLabel = stageText("SUPPLIER_SELECTED");
         await writeLog(
           {
             userId: actor.id,
@@ -894,8 +865,11 @@ export async function selectQuote(
             action: "opportunity.stage_change",
             bizType: "OPPORTUNITY",
             bizId: opportunity.id,
-            summary: `阶段 ${stageText(stageAfterQuote)} → ${stageText("SUPPLIER_SELECTED")}`,
-            before: { stage: stageAfterQuote },
+            summary:
+              fromLabel === toLabel
+                ? `定商：选定 ${quote.supplier.name} 的报价`
+                : `阶段 ${fromLabel} → ${toLabel}`,
+            before: { stage: fromStage },
             after: {
               stage: "SUPPLIER_SELECTED",
               selectedQuoteId: quote.id.toString(),
@@ -1513,12 +1487,7 @@ export async function applyGroupQuotePlan(input: {
       await syncGroupPricing(tx, opportunityId);
 
       let nextStage = stage;
-      if (nextStage === "SOURCING") {
-        const quoted = await applyTransition(tx, actor, opportunityId, "QUOTED", null);
-        if (!quoted.ok) return quoted;
-        nextStage = quoted.data.stage;
-      }
-      if (nextStage === "QUOTED") {
+      if (nextStage === "SOURCING" || nextStage === "QUOTED") {
         const selected = await applyTransition(
           tx,
           actor,
@@ -2147,10 +2116,10 @@ export async function applyLeadApprovalQuoteAdjustment(
 }
 
 /**
- * 完成询价，进入待定商：SOURCING → QUOTED。
+ * 完成询价，直接进入定商：SOURCING → SUPPLIER_SELECTED。
  * 分组询价时要求每个物料组至少有一家已录入单价，定商页再生成推荐组合。
- * 只有收到 ≥ 1 家有效报价才允许推进；推进后「定商」模块才开放。
- * 实际从待定商进入定商（SUPPLIER_SELECTED）由定商页采用报价/组合触发。
+ * 只有收到 ≥ 1 家有效报价才允许推进；推进后即处于定商阶段。
+ * 在定商页采用报价/组合并提交审批后进入核实（VERIFIED）。
  */
 export async function startQuoteRecommendation(input: {
   opportunityId: IdInput;
@@ -2238,8 +2207,8 @@ export async function startQuoteRecommendation(input: {
         tx,
         actor,
         opportunityId,
-        "QUOTED",
-        null,
+        "SUPPLIER_SELECTED",
+        "完成询价",
       );
       if (!applied.ok) return applied;
       return { ok: true, data: { stage: applied.data.stage } };

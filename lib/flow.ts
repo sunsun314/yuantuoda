@@ -10,7 +10,6 @@ export const STAGES: Stage[] = [
   "NEW",
   "SHORTLISTED",
   "SOURCING",
-  "QUOTED",
   "SUPPLIER_SELECTED",
   "VERIFIED",
   "PRICED",
@@ -26,7 +25,8 @@ export const STAGES: Stage[] = [
 const TRANSITIONS: Record<Stage, Stage[]> = {
   NEW: ["SHORTLISTED"],
   SHORTLISTED: ["SOURCING"],
-  SOURCING: ["QUOTED"],
+  SOURCING: ["SUPPLIER_SELECTED"],
+  // QUOTED 为历史兼容阶段，已合并到定商（SUPPLIER_SELECTED）
   QUOTED: ["SUPPLIER_SELECTED"],
   SUPPLIER_SELECTED: ["VERIFIED"],
   VERIFIED: ["PRICED"],
@@ -40,7 +40,7 @@ const TRANSITIONS: Record<Stage, Stage[]> = {
 };
 
 /** 主流程阶段（不含终态），阶段条按这个顺序渲染。 */
-export const MAIN_FLOW_STAGES: Stage[] = STAGES.slice(0, 10);
+export const MAIN_FLOW_STAGES: Stage[] = STAGES.slice(0, 8);
 
 export const TERMINAL_STAGES: Stage[] = [
   "WON",
@@ -53,7 +53,8 @@ export const STAGE_LABELS: Record<Stage, string> = {
   NEW: "立项",
   SHORTLISTED: "供应商匹配",
   SOURCING: "询价",
-  QUOTED: "待定商",
+  // QUOTED 为历史兼容阶段，展示上并入定商
+  QUOTED: "定商",
   SUPPLIER_SELECTED: "定商",
   VERIFIED: "核实",
   PRICED: "投递",
@@ -82,6 +83,8 @@ export interface OpportunityWorkflowState {
   stage: Stage | string;
   /** 有效报价数：SOURCING 阶段收到 1 家后即可进入报价推荐 */
   validQuoteCount?: number;
+  /** 是否已采用报价/供应商组合（用于区分定商阶段是否已选商） */
+  hasSelection?: boolean;
 }
 
 export const OPPORTUNITY_MODULES: Array<{
@@ -103,7 +106,8 @@ const STAGE_RANK: Record<string, number> = {
   NEW: 0,
   SHORTLISTED: 1,
   SOURCING: 2,
-  QUOTED: 3,
+  // QUOTED 历史兼容，与 SUPPLIER_SELECTED 合并为定商
+  QUOTED: 4,
   SUPPLIER_SELECTED: 4,
   VERIFIED: 5,
   PRICED: 6,
@@ -132,11 +136,11 @@ export function isModuleUnlocked(
     case "quotes":
       return rank >= 2; // SOURCING
     case "selection":
-      // 询价完成（待定商）后开放定商页，用于查看推荐并采用报价/组合
-      return rank >= 3; // QUOTED
-    case "cost":
-      // 定商完成后开放，用于核价与投标负责人审批
+      // 询价完成进入定商后开放定商页，用于查看推荐并采用报价/组合
       return rank >= 4; // SUPPLIER_SELECTED
+    case "cost":
+      // 定商完成（已采用报价/组合）后开放，用于核价与投标负责人审批
+      return rank >= 4 && state.hasSelection !== false;
     case "documents":
       return rank >= 6; // PRICED
     default:
@@ -159,7 +163,7 @@ export function moduleLockHint(
     case "quotes":
       return "标记已发送询价后开放。";
     case "selection":
-      return "完成询价（进入待定商）后开放，用于采用报价或供应商组合。";
+      return "完成询价进入定商后开放，用于采用报价或供应商组合。";
     case "cost":
       return "定商完成后开放。先在定商页选择供应商组合，再提交审批进入核实。";
     case "documents":
@@ -187,7 +191,10 @@ export function currentWorkflowStep(
   if (stage === "SHORTLISTED") return match;
   if (stage === "SOURCING") return quotes;
   if (stage === "QUOTED") return selection;
-  if (["SUPPLIER_SELECTED", "VERIFIED"].includes(stage)) return cost;
+  if (stage === "SUPPLIER_SELECTED") {
+    return state.hasSelection === false ? selection : cost;
+  }
+  if (stage === "VERIFIED") return cost;
   if (["PRICED", "DOC_READY", "SUBMITTED", "WON", "LOST"].includes(stage)) {
     return documents;
   }
@@ -257,9 +264,9 @@ export function nextStages(from: Stage): Stage[] {
 }
 
 export interface GateContext {
-  /** SOURCING → QUOTED：已发出询价的供应商数 */
+  /** SOURCING → 定商（历史 QUOTED）：已发出询价的供应商数 */
   inquiryCount?: number;
-  /** QUOTED → SUPPLIER_SELECTED：有效报价条数（RECEIVED / NORMALIZED） */
+  /** 进入定商：有效报价条数（RECEIVED / NORMALIZED） */
   validQuoteCount?: number;
   /** SUPPLIER_SELECTED → VERIFIED：一致性核对未通过项数 */
   verificationPending?: number;
@@ -275,7 +282,7 @@ export type GateResult =
   | { ok: true }
   | { ok: false; code: "GATE_BLOCKED"; error: string };
 
-/** 有效报价门槛（QUOTED → SUPPLIER_SELECTED 需 ≥ 1 条） */
+/** 有效报价门槛（完成询价进入定商需 ≥ 1 条） */
 export const MIN_VALID_QUOTES = 1;
 
 /**
@@ -289,6 +296,7 @@ export function assertGate(
 ): GateResult {
   switch (to) {
     case "QUOTED": {
+      // 历史兼容：旧流程进入该中间阶段时校验已发出询价
       const count = ctx.inquiryCount ?? 0;
       if (count < 1) {
         return { ok: false, code: "GATE_BLOCKED", error: "还没有发出询价" };

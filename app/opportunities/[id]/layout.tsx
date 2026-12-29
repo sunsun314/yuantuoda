@@ -29,6 +29,7 @@ export default async function OpportunityLayout({
   const result = await getOpportunity({ id });
   const opportunity = result.ok ? toOpportunityDetail(result.data) : null;
   const validQuoteCount = result.ok ? result.data.validQuoteCount : 0;
+  const hasSelection = result.ok ? Boolean(result.data.selectedQuote) : false;
 
   if (!opportunity) {
     return (
@@ -54,6 +55,7 @@ export default async function OpportunityLayout({
       id={id}
       initialStage={opportunity.stage}
       initialValidQuoteCount={validQuoteCount}
+      initialHasSelection={hasSelection}
     >
       <PageHeader
         title={opportunity.title}
@@ -151,30 +153,32 @@ export default async function OpportunityLayout({
           <span className="text-ink-muted">
             当前是询价。
             {validQuoteCount >= 1
-              ? `已收到 ${validQuoteCount} 家有效报价，录入完成后点击「完成询价」进入待定商：`
-              : "录入至少 1 家有效报价后点击「完成询价」进入待定商："}
+              ? `已收到 ${validQuoteCount} 家有效报价，录入完成后点击「完成询价」进入定商：`
+              : "录入至少 1 家有效报价后点击「完成询价」进入定商："}
           </span>
           <Link href={`/opportunities/${id}/quotes`} className="link">
             去询价
           </Link>
           <span className="text-ink-faint">
             {validQuoteCount >= 1
-              ? "。进入待定商后，在定商页采用报价/组合才会进入定商。"
+              ? "。进入定商后，在定商页采用报价/组合并提交审批。"
               : `。当前 ${validQuoteCount} 家有效报价。`}
           </span>
         </div>
-      ) : opportunity.stage === "QUOTED" ? (
+      ) : (opportunity.stage === "QUOTED" ||
+          opportunity.stage === "SUPPLIER_SELECTED") &&
+        !hasSelection ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-[13px] leading-5 text-ink">
           <span className="text-brand">提示</span>
           <span className="text-ink-muted">
-            询价已完成，当前是待定商。请在定商页查看供应商推荐并采用报价或供应商组合：
+            询价已完成，当前是定商。请在定商页查看供应商推荐并采用报价或供应商组合：
           </span>
           <Link href={`/opportunities/${id}/selection`} className="link">
             去定商
           </Link>
-          <span className="text-ink-faint">。采用后进入定商，再提交审批进入核实。</span>
+          <span className="text-ink-faint">。采用后提交审批进入核实。</span>
         </div>
-      ) : ["SUPPLIER_SELECTED", "VERIFIED"].includes(opportunity.stage) ? (
+      ) : ["QUOTED", "SUPPLIER_SELECTED", "VERIFIED"].includes(opportunity.stage) ? (
         <OpportunityCostHint id={id} stage={opportunity.stage} />
       ) : opportunity.stage === "PRICED" ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-card border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-[13px] leading-5 text-ink">

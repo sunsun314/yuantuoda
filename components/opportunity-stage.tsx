@@ -14,6 +14,8 @@ import { getOpportunity } from "@/lib/actions/opportunity";
 export interface OpportunityWorkflowValue {
   stage: string;
   validQuoteCount: number;
+  /** 是否已采用报价/供应商组合 */
+  hasSelection: boolean;
   /** 路径刚切换、还没拿到最新阶段时为 true，避免先闪一下锁定态 */
   checking: boolean;
 }
@@ -21,6 +23,7 @@ export interface OpportunityWorkflowValue {
 const OpportunityStageContext = createContext<OpportunityWorkflowValue>({
   stage: "NEW",
   validQuoteCount: 0,
+  hasSelection: false,
   checking: false,
 });
 
@@ -33,17 +36,20 @@ export function OpportunityStageProvider({
   id,
   initialStage,
   initialValidQuoteCount,
+  initialHasSelection,
   children,
 }: {
   id: string;
   initialStage: string;
   initialValidQuoteCount: number;
+  initialHasSelection: boolean;
   children: ReactNode;
 }) {
   const pathname = usePathname();
   const [state, setState] = useState({
     stage: initialStage,
     validQuoteCount: initialValidQuoteCount,
+    hasSelection: initialHasSelection,
   });
   const [checkedPath, setCheckedPath] = useState(pathname);
 
@@ -52,8 +58,9 @@ export function OpportunityStageProvider({
     setState({
       stage: initialStage,
       validQuoteCount: initialValidQuoteCount,
+      hasSelection: initialHasSelection,
     });
-  }, [initialStage, initialValidQuoteCount]);
+  }, [initialStage, initialValidQuoteCount, initialHasSelection]);
 
   useEffect(() => {
     let alive = true;
@@ -64,6 +71,7 @@ export function OpportunityStageProvider({
           setState({
             stage: result.data.stage,
             validQuoteCount: result.data.validQuoteCount,
+            hasSelection: Boolean(result.data.selectedQuote),
           });
         }
       })
@@ -81,9 +89,16 @@ export function OpportunityStageProvider({
     () => ({
       stage: state.stage,
       validQuoteCount: state.validQuoteCount,
+      hasSelection: state.hasSelection,
       checking: pathname !== checkedPath,
     }),
-    [checkedPath, pathname, state.stage, state.validQuoteCount],
+    [
+      checkedPath,
+      pathname,
+      state.hasSelection,
+      state.stage,
+      state.validQuoteCount,
+    ],
   );
 
   return (

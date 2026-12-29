@@ -274,6 +274,39 @@ export function parsePaymentDurationDays(
       matched = match[0];
     }
   }
+  // 识别分期付款：例如“剩余20%分三期支付，每期时间间隔12个月”应累计为 36 个月。
+  const installmentPatterns = [
+    /分\s*(\d+(?:\.\d+)?|[零一二两三四五六七八九十]+)\s*期[^。；;\n]{0,60}?每期[^。；;\n]{0,30}?(\d+(?:\.\d+)?|[零一二两三四五六七八九十半]+)\s*(个月|年|月|周|天|日)/g,
+    /每期[^。；;\n]{0,30}?(\d+(?:\.\d+)?|[零一二两三四五六七八九十半]+)\s*(个月|年|月|周|天|日)[^。；;\n]{0,30}?共\s*(\d+(?:\.\d+)?|[零一二两三四五六七八九十]+)\s*期/g,
+  ];
+  for (const installmentPattern of installmentPatterns) {
+    let installmentMatch: RegExpExecArray | null;
+    while ((installmentMatch = installmentPattern.exec(text))) {
+      const isIntervalFirst = installmentPattern === installmentPatterns[0];
+      const count = parseChineseNumber(
+        isIntervalFirst ? installmentMatch[1] : installmentMatch[3],
+      );
+      const each = parseChineseNumber(
+        isIntervalFirst ? installmentMatch[2] : installmentMatch[1],
+      );
+      const unit = isIntervalFirst ? installmentMatch[3] : installmentMatch[2];
+      if (
+        count === null ||
+        each === null ||
+        !Number.isFinite(count) ||
+        !Number.isFinite(each) ||
+        count <= 0 ||
+        each <= 0
+      ) {
+        continue;
+      }
+      const days = durationToDays(count * each, unit);
+      if (days > (maxDays ?? 0)) {
+        maxDays = Math.round(days * 100) / 100;
+        matched = installmentMatch[0];
+      }
+    }
+  }
   return { maxDays, matched };
 }
 

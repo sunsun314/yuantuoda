@@ -16,7 +16,7 @@ const STAGE: Record<string, { label: string; tone: Tone }> = {
   NEW: { label: "立项", tone: "gray" },
   SHORTLISTED: { label: "供应商匹配", tone: "blue" },
   SOURCING: { label: "询价", tone: "blue" },
-  QUOTED: { label: "待定商", tone: "blue" },
+  QUOTED: { label: "定商", tone: "blue" },
   SUPPLIER_SELECTED: { label: "定商", tone: "blue" },
   VERIFIED: { label: "核实", tone: "orange" },
   PRICED: { label: "投递", tone: "blue" },

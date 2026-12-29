@@ -68,6 +68,18 @@ function coreColumnIndexes(columns: string[]): number[] {
  * 比较两张表的核心物料行（序号/名称/规格/单位/数量），忽略“验收方式/备注”等
  * 由不同解析链路补充的列，避免附件解析表与网页兜底表重复。
  */
+/** 比较单元格时去掉空白、标点，并把数字格式（如 6.00 与 6）归一化。 */
+function normalizeComparableCell(value: unknown): string {
+  const compact = String(value ?? "")
+    .replace(/\s+/g, "")
+    .trim();
+  const numeric = compact.replace(/,/g, "");
+  if (/^-?\d+(?:\.\d+)?$/.test(numeric)) {
+    return String(Number(numeric));
+  }
+  return compact.replace(/[，,。.;；、]/g, "").toLowerCase();
+}
+
 function sameTableRows(a: MaterialTable, b: MaterialTable): boolean {
   if (a.rows.length !== b.rows.length || a.rows.length === 0) return false;
   const aIndexes = coreColumnIndexes(a.columns);
@@ -79,8 +91,8 @@ function sameTableRows(a: MaterialTable, b: MaterialTable): boolean {
     return a.rows.every((row, rowIndex) => {
       const other = b.rows[rowIndex] ?? [];
       return pairs.every(({ aIndex, bIndex }) => {
-        const left = String(row[aIndex] ?? "").replace(/\s+/g, "").trim();
-        const right = String(other[bIndex] ?? "").replace(/\s+/g, "").trim();
+        const left = normalizeComparableCell(row[aIndex]);
+        const right = normalizeComparableCell(other[bIndex]);
         return left === right;
       });
     });
@@ -90,8 +102,8 @@ function sameTableRows(a: MaterialTable, b: MaterialTable): boolean {
     const other = b.rows[rowIndex] ?? [];
     if (row.length !== other.length) return false;
     return row.every((cell, cellIndex) => {
-      const left = String(cell ?? "").replace(/\s+/g, "").trim();
-      const right = String(other[cellIndex] ?? "").replace(/\s+/g, "").trim();
+      const left = normalizeComparableCell(cell);
+      const right = normalizeComparableCell(other[cellIndex]);
       return left === right;
     });
   });

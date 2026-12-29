@@ -157,10 +157,13 @@ export default function QuotesPage() {
     (supplier) => !quotedSupplierIds.has(supplier.id),
   );
   const enoughQuotes = validCount >= MIN_EFFECTIVE_QUOTES;
+  const needsSelection =
+    stage === "SUPPLIER_SELECTED" || stage === "QUOTED";
   const quoteEditable =
     stage === null ||
     stage === "SOURCING" ||
-    stage === "QUOTED";
+    stage === "QUOTED" ||
+    (stage === "SUPPLIER_SELECTED" && !selectedQuote);
   const groupsPriced =
     inquiryGroups.length === 0 ||
     inquiryGroups.every((group) =>
@@ -221,7 +224,7 @@ export default function QuotesPage() {
         actorId: actor?.id,
       });
       if (result.ok) {
-        show("询价已完成，当前阶段：待定商");
+        show("询价已完成，当前阶段：定商");
         router.push(`/opportunities/${id}/selection`);
         router.refresh();
       } else {
@@ -414,10 +417,11 @@ export default function QuotesPage() {
             )}
           </div>
           <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-ink-muted">
-            {stage === "SUPPLIER_SELECTED" || stage === "VERIFIED"
+            {stage === "VERIFIED" ||
+            (needsSelection && selectedQuote)
               ? "报价已锁定，当前阶段仅可查看报价。"
-              : stage === "QUOTED"
-                ? "报价已汇总，当前是待定商；可继续修改报价，或前往定商页查看供应商推荐并采用报价/组合。"
+              : needsSelection
+                ? "报价已汇总，当前是定商；可继续修改报价，或前往定商页查看供应商推荐并采用报价/组合。"
                 : stage === "PRICED" ||
                     stage === "DOC_READY" ||
                     stage === "SUBMITTED" ||
@@ -442,11 +446,11 @@ export default function QuotesPage() {
             <Link
               href={`/opportunities/${id}/selection`}
               className={buttonClass({
-                variant: stage === "QUOTED" ? "primary" : "secondary",
+                variant: needsSelection && !selectedQuote ? "primary" : "secondary",
                 size: "sm",
               })}
             >
-              {stage === "QUOTED" ? "去定商" : "查看定商"}
+              {needsSelection && !selectedQuote ? "去定商" : "查看定商"}
             </Link>
           ) : null}
           {quoteEditable ? (
@@ -499,7 +503,7 @@ export default function QuotesPage() {
         <div className="card">
           <EmptyState
             title="还没有报价，先标记已发送询价"
-            description="在供应商匹配页选中候选供应商并点击「去填写报价」。录入各家报价后，点击「完成询价」进入待定商，再到定商页采用报价或供应商组合。"
+            description="在供应商匹配页选中候选供应商并点击「去填写报价」。录入各家报价后，点击「完成询价」进入定商，再到定商页采用报价或供应商组合并提交审批。"
             action={
               <>
                 <Link href={`/opportunities/${id}/match`} className={buttonClass()}>
@@ -536,7 +540,7 @@ export default function QuotesPage() {
 
       {!loading && !error && rows.length > 0 && (stage === "SOURCING" || stage === null) ? (
         <p className="mt-3 text-[12px] leading-5 text-ink-muted">
-          询价页只负责录入报价。录完报价后点击「完成询价」，阶段进入「待定商」；随后在定商页采用报价或供应商组合，才会进入「定商」并提交审批进入核实。
+          询价页只负责录入报价。录完报价后点击「完成询价」，阶段进入「定商」；随后在定商页采用报价或供应商组合，并提交审批进入核实。
         </p>
       ) : null}
 

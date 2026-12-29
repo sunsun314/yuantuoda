@@ -74,6 +74,43 @@ function parseDeadline(value: string | null | undefined): Date | null {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
+function toShanghaiIso(date: Date): string {
+  return new Date(date.getTime() + 8 * 60 * 60 * 1000)
+    .toISOString()
+    .replace(/\.\d{3}Z$/, "+08:00");
+}
+
+/** 平台/附件截止时间冲突时，优先采用合理的时间；不合理的旧模板日期不覆盖合理日期。 */
+function resolveBidDeadline(input: {
+  existing: Date | null;
+  extracted: Date | null;
+  reference: Date | null;
+}): {
+  deadline: Date | null;
+  ignoredExtracted: boolean;
+  usedExtracted: boolean;
+} {
+  const isReasonable = (date: Date | null): date is Date => {
+    if (!date || !Number.isFinite(date.getTime())) return false;
+    if (input.reference && date.getTime() < input.reference.getTime()) return false;
+    return true;
+  };
+  const existing = isReasonable(input.existing) ? input.existing : null;
+  const extracted = isReasonable(input.extracted) ? input.extracted : null;
+  if (existing) {
+    return {
+      deadline: existing,
+      ignoredExtracted:
+        extracted !== null && extracted.getTime() !== existing.getTime(),
+      usedExtracted: false,
+    };
+  }
+  if (extracted) {
+    return { deadline: extracted, ignoredExtracted: false, usedExtracted: true };
+  }
+  return { deadline: null, ignoredExtracted: Boolean(input.extracted), usedExtracted: false };
+}
+
 function reconcileMissing(
   labels: string[],
   fields: ParsedFields,
@@ -293,6 +330,20 @@ async function processJob(
     baseFields,
     extractScreeningSignals(documentText, baseFields),
   );
+  const extractedDeadline = parseDeadline(mergedFields.bidDeadline);
+  const resolvedDeadline = resolveBidDeadline({
+    existing: opportunity.bidDeadline,
+    extracted: extractedDeadline,
+    reference: opportunity.publishAt ?? opportunity.createdAt,
+  });
+  if (resolvedDeadline.ignoredExtracted && resolvedDeadline.deadline) {
+    console.warn(
+      `[ai:worker] #${job.id} 忽略与合理截止时间不一致的附件日期：${toShanghaiIso(resolvedDeadline.deadline)}`,
+    );
+  }
+  mergedFields.bidDeadline = resolvedDeadline.deadline
+    ? toShanghaiIso(resolvedDeadline.deadline)
+    : null;
   const missingSource = job.manualReparse
     ? extracted.missing ?? []
     : extracted.missing && extracted.missing.length > 0
@@ -315,13 +366,13 @@ async function processJob(
 
   const now = new Date();
   const inputHash = createHash("sha256").update(documentText).digest("hex");
-  const bidDeadline = parseDeadline(mergedFields.bidDeadline);
+  const bidDeadline = resolvedDeadline.deadline;
 
   await prisma.$transaction(async (tx) => {
     await tx.opportunity.update({
       where: { id: opportunity.id },
       data: {
-        ...(bidDeadline ? { bidDeadline } : {}),
+        bidDeadline,
         depositRequired:
           mergedFields.depositAmount !== null && mergedFields.depositAmount !== undefined
             ? mergedFields.depositAmount > 0

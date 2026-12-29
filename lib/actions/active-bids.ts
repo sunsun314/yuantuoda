@@ -28,7 +28,7 @@ import type {
 function stagesForFilter(stage: Stage | "ALL" | null | undefined): Stage[] {
   if (!stage || stage === "ALL") return ACTIVE_BID_STAGES;
   if (stage === "SOURCING") return ["SOURCING"];
-  // 待定商（QUOTED）与定商（SUPPLIER_SELECTED）都属于执行流程的「定商」阶段
+  // QUOTED 为历史兼容阶段，与 SUPPLIER_SELECTED 统一归入「定商」筛选
   if (stage === "SUPPLIER_SELECTED" || stage === "QUOTED") {
     return ["QUOTED", "SUPPLIER_SELECTED"];
   }

@@ -24,7 +24,7 @@ function planKey(picks: Array<{ groupId: string; quoteId: string }>): string {
 
 /**
  * 定商页的供应商组合区域。
- * - QUOTED / SUPPLIER_SELECTED：展示推荐组合，任何用户都可采用或按组调整；
+ * - 定商（含历史 QUOTED）：展示推荐组合，任何用户都可采用或按组调整；
  * - VERIFIED 及后续阶段：只读查看已采用组合，不再提供组合修改入口。
  */
 export function GroupQuotePlans({
@@ -39,11 +39,12 @@ export function GroupQuotePlans({
   onApplied?: () => void;
 }) {
   const { show } = useToast();
+  const hasAppliedSelection = Object.values(initialPicks ?? {}).some(Boolean);
   const preApprovalEditable = stage === "QUOTED" || stage === "SUPPLIER_SELECTED";
   const readOnly = !preApprovalEditable;
   const optionsOnly = readOnly;
   const canAdopt = preApprovalEditable;
-  const canEditQuotes = stage === "QUOTED";
+  const canEditQuotes = preApprovalEditable && !hasAppliedSelection;
 
   const initialPicksRef = useRef(initialPicks);
   initialPicksRef.current = initialPicks;
@@ -143,8 +144,8 @@ export function GroupQuotePlans({
         show(result.error, "error");
         return;
       }
-      if (stage === "QUOTED") {
-        show("已进入定商。请再提交审批，进入核实。");
+      if (!hasAppliedSelection) {
+        show("供应商组合已采用，请提交审批进入核实");
       } else {
         show("供应商组合已保存");
       }
@@ -209,16 +210,16 @@ export function GroupQuotePlans({
 
   const title = readOnly
     ? "已采用供应商组合"
-    : stage === "SUPPLIER_SELECTED"
+    : hasAppliedSelection
       ? "供应商组合确认"
       : "供应商组合推荐";
   const description = readOnly
     ? stage === "VERIFIED"
       ? "已提交审批，等待投标负责人核实；组合仅供查看。"
       : "组合已确认，仅供查看。"
-    : stage === "SUPPLIER_SELECTED"
+    : hasAppliedSelection
       ? "可继续按每个物料组调整供应商；保存后仍处于定商，请提交审批进入核实。"
-      : "采用后进入定商，不会立刻送审。确认组合后，请提交审批进入核实。";
+      : "采用后保持定商，不会立刻送审。确认组合后，请提交审批进入核实。";
   return (
     <section className="space-y-4">
       <div className="card px-5 py-4">
@@ -333,7 +334,7 @@ export function GroupQuotePlans({
                   >
                     {applying
                       ? "保存中…"
-                      : stage === "SUPPLIER_SELECTED"
+                      : hasAppliedSelection
                         ? "保存组合"
                         : "采用组合"}
                   </Button>
@@ -392,9 +393,9 @@ export function GroupQuotePlans({
             <Button disabled={!ready || applying} onClick={() => void savePicks(picks)}>
               {applying
                 ? "保存中…"
-                : stage === "SUPPLIER_SELECTED"
+                : hasAppliedSelection
                   ? "保存组合"
-                  : "确认组合"}
+                  : "采用组合"}
             </Button>
           ) : (
             <p className="text-[12px] text-ink-muted">

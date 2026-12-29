@@ -471,14 +471,19 @@ export async function getCaseStageStats(
           : (projectReview ?? 0) + (priceReview ?? 0);
 
       const submittedAt = at("SUBMITTED") ?? row.bidAt ?? null;
+      const quotedAt = at("QUOTED");
+      const selectedAt = at("SUPPLIER_SELECTED");
       const durations: CaseStageDuration = {
         projectReview,
         priceReview,
         review,
         waiting: diffHours(at("SHORTLISTED"), at("SOURCING")),
-        inquiry: diffHours(at("SOURCING"), at("QUOTED")),
-        quote: diffHours(at("QUOTED"), at("SUPPLIER_SELECTED")),
-        verifyPrice: diffHours(at("SUPPLIER_SELECTED"), at("PRICED")),
+        // 新流程完成询价直接进入定商；历史 QUOTED 数据仍按旧节点拆分
+        inquiry: quotedAt
+          ? diffHours(at("SOURCING"), quotedAt)
+          : diffHours(at("SOURCING"), selectedAt),
+        quote: quotedAt ? diffHours(quotedAt, selectedAt) : null,
+        verifyPrice: diffHours(selectedAt, at("PRICED")),
         docPrep: diffHours(at("PRICED"), at("DOC_READY")),
         bid: diffHours(at("DOC_READY"), submittedAt),
         total: diffHours(project?.createdAt ?? shortlistedAt, submittedAt),
@@ -579,13 +584,15 @@ export async function getCaseStageStats(
 const PIPELINE_STAGES: Stage[] = [
   "SHORTLISTED",
   "SOURCING",
-  "QUOTED",
   "SUPPLIER_SELECTED",
   "VERIFIED",
   "PRICED",
   "DOC_READY",
   "SUBMITTED",
 ];
+
+/** 查询时兼容历史 QUOTED 数据，统计展示统一并入定商 */
+const PIPELINE_QUERY_STAGES: Stage[] = [...PIPELINE_STAGES, "QUOTED"];
 
 /**
  * 大屏展示：
@@ -603,7 +610,7 @@ export async function getBigScreenStats(
   try {
     const now = new Date();
     const rows = await prisma.opportunity.findMany({
-      where: { stage: { in: PIPELINE_STAGES } },
+      where: { stage: { in: PIPELINE_QUERY_STAGES } },
       select: {
         id: true,
         title: true,
@@ -618,9 +625,11 @@ export async function getBigScreenStats(
       orderBy: [{ bidDeadline: "asc" }, { id: "asc" }],
     });
 
+    const normalizeStage = (stage: string): Stage =>
+      stage === "QUOTED" ? "SUPPLIER_SELECTED" : (stage as Stage);
     const total = rows.length;
     const stages = PIPELINE_STAGES.map((stage) => {
-      const count = rows.filter((row) => row.stage === stage).length;
+      const count = rows.filter((row) => normalizeStage(row.stage) === stage).length;
       return {
         stage,
         label: stageLabel(stage),
@@ -641,8 +650,8 @@ export async function getBigScreenStats(
         projectCode: row.projectCode,
         purchaser: row.purchaser,
         regionName: regionName(row.regionCode),
-        stage: row.stage as Stage,
-        stageLabel: stageLabel(row.stage),
+        stage: normalizeStage(row.stage),
+        stageLabel: stageLabel(normalizeStage(row.stage)),
         bidDeadline: row.bidDeadline ? row.bidDeadline.toISOString() : "",
         daysLeft: left,
         overdue:

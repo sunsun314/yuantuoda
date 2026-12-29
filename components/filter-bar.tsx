@@ -6,6 +6,7 @@ export function FilterBar({
   secondRow,
   actions,
   className,
+  gapClassName,
   nowrap = false,
 }: {
   children: ReactNode;
@@ -13,14 +14,17 @@ export function FilterBar({
   secondRow?: ReactNode;
   actions?: ReactNode;
   className?: string;
+  /** 筛选字段之间的间距，按页面需要调整 */
+  gapClassName?: string;
   nowrap?: boolean;
 }) {
   return (
     <div className={cn("card mb-4 px-4 py-3", className)}>
       <div
         className={cn(
-          "flex items-end gap-3",
+          "flex items-end",
           nowrap ? "flex-nowrap" : "flex-wrap",
+          gapClassName ?? "gap-3",
         )}
       >
         {children}

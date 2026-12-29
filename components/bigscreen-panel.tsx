@@ -13,7 +13,6 @@ import type {
 const PIPELINE_STAGES: Stage[] = [
   "SHORTLISTED",
   "SOURCING",
-  "QUOTED",
   "SUPPLIER_SELECTED",
   "VERIFIED",
   "PRICED",
@@ -28,8 +27,7 @@ const STAGE_ORDER: Record<string, number> = Object.fromEntries(
 const STAGE_COLORS: Record<string, string> = {
   SHORTLISTED: "#38bdf8",
   SOURCING: "#22d3ee",
-  QUOTED: "#34d399",
-  SUPPLIER_SELECTED: "#a3e635",
+  SUPPLIER_SELECTED: "#34d399",
   VERIFIED: "#facc15",
   PRICED: "#fb923c",
   DOC_READY: "#f472b6",

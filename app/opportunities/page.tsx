@@ -36,7 +36,7 @@ export default async function ActiveBidsPage({
   const params = await searchParams;
   const keyword = firstParam(params.keyword);
   const rawStage = firstParam(params.stage) || "ALL";
-  // 兼容旧链接：QUOTED（待定商）在执行流程中属于定商页，筛选合并到「定商」
+  // 兼容旧链接：QUOTED 为历史兼容阶段，筛选统一合并到「定商」
   const stage = rawStage === "QUOTED" ? "SUPPLIER_SELECTED" : rawStage;
   const owner = firstParam(params.owner);
   const deadlineRange = firstParam(params.deadlineRange);
@@ -127,12 +127,12 @@ export default async function ActiveBidsPage({
     {
       key: "code",
       header: "编号",
-      width: "min-w-[140px]",
+      width: "w-[11%]",
       render: (item) => {
         const code = item.tenderCode ?? item.projectCode ?? "—";
         return (
           <span
-            className="block max-w-[180px] truncate font-mono text-[12px] tabular-nums text-ink-muted"
+            className="block truncate font-mono text-[12px] tabular-nums text-ink-muted"
             title={code}
           >
             {code}
@@ -143,11 +143,11 @@ export default async function ActiveBidsPage({
     {
       key: "title",
       header: "项目名称",
-      width: "min-w-[240px]",
+      width: "w-[20%]",
       render: (item) => (
         <Link
           href={`/opportunities/${item.id}`}
-          className="block max-w-[300px] truncate text-[14px] font-medium text-ink hover:text-brand"
+          className="block truncate text-[14px] font-medium text-ink hover:text-brand"
           title={item.title}
         >
           {item.title}
@@ -155,70 +155,90 @@ export default async function ActiveBidsPage({
       ),
     },
     {
-      key: "publishAt",
-      header: "发布时间",
-      width: "min-w-[130px]",
-      render: (item) => (
-        <span className="text-[13px] tabular-nums text-ink-muted">
-          {formatDateTime(item.publishAt)}
-        </span>
-      ),
-    },
-    {
       key: "purchaser",
       header: "采购人",
-      width: "min-w-[150px]",
+      width: "w-[11%]",
       render: (item) => (
-        <div className="max-w-[170px] truncate text-[13px] text-ink-muted" title={item.purchaser ?? "—"}>
+        <div
+          className="truncate text-[13px] text-ink-muted"
+          title={item.purchaser ?? "—"}
+        >
           {item.purchaser ?? "—"}
         </div>
       ),
     },
     {
-      key: "stage",
-      header: "当前阶段",
-      width: "min-w-[90px]",
-      render: (item) => <StatusTag kind="stage" value={item.stage} />,
+      key: "publishAt",
+      header: "发布时间",
+      width: "w-[10%]",
+      render: (item) => {
+        const publishText = formatDateTime(item.publishAt);
+        return (
+          <span
+            className="block truncate text-[12px] tabular-nums text-ink-muted"
+            title={publishText}
+          >
+            {publishText}
+          </span>
+        );
+      },
     },
     {
       key: "deadline",
-      header: "投标截止",
-      width: "min-w-[120px]",
-      render: (item) => (
-        <div>
-          <div className="text-[13px] tabular-nums text-ink">
-            {formatDateHour(item.bidDeadline)}
+      header: "截止时间",
+      width: "w-[10%]",
+      render: (item) => {
+        const deadlineText = formatDateTime(item.bidDeadline);
+        return (
+          <div className="min-w-0">
+            <div
+              className="truncate text-[12px] tabular-nums text-ink"
+              title={deadlineText}
+            >
+              {deadlineText}
+            </div>
+            <div className="truncate text-[11px] text-status-warn">
+              {item.daysLeft !== null && item.daysLeft !== undefined
+                ? item.daysLeft < 0
+                  ? `已截止 ${Math.abs(item.daysLeft)} 天`
+                  : item.daysLeft === 0
+                    ? "今天截止"
+                    : `剩 ${item.daysLeft} 天`
+                : "—"}
+            </div>
           </div>
-          <div className="text-[12px] text-status-warn">
-            {item.daysLeft !== null && item.daysLeft !== undefined
-              ? item.daysLeft < 0
-                ? `已截止 ${Math.abs(item.daysLeft)} 天`
-                : item.daysLeft === 0
-                  ? "今天截止"
-                  : `剩 ${item.daysLeft} 天`
-              : "—"}
-          </div>
-        </div>
-      ),
+        );
+      },
+    },
+    {
+      key: "stage",
+      header: "当前阶段",
+      width: "w-[8%]",
+      render: (item) => <StatusTag kind="stage" value={item.stage} />,
     },
     {
       key: "owner",
       header: "当前跟进人",
-      width: "min-w-[90px]",
+      width: "w-[8%]",
       render: (item) => (
-        <span className="text-[13px] text-ink-muted">{item.ownerName ?? "未分配"}</span>
+        <span className="block truncate text-[13px] text-ink-muted">
+          {item.ownerName ?? "未分配"}
+        </span>
       ),
     },
     {
       key: "quotes",
-      header: "报价 / 定商",
-      width: "min-w-[140px]",
+      header: "报价/定商",
+      width: "w-[8%]",
       render: (item) => (
         <div className="min-w-0">
-          <div className="text-[13px] tabular-nums text-ink">
+          <div className="truncate text-[13px] tabular-nums text-ink">
             {item.validQuoteCount}/{item.quoteCount} 家
           </div>
-          <div className="max-w-[150px] truncate text-[12px] text-ink-faint">
+          <div
+            className="truncate text-[12px] text-ink-faint"
+            title={item.selectedSupplierName ?? "未定商"}
+          >
             {item.selectedSupplierName ?? "未定商"}
           </div>
         </div>
@@ -227,17 +247,19 @@ export default async function ActiveBidsPage({
     {
       key: "bidPrice",
       header: "投标价",
-      width: "min-w-[100px]",
+      width: "w-[7%]",
       align: "right",
-      render: (item) => <Money value={item.bidPrice} className="text-[13px] text-ink" />,
+      render: (item) => (
+        <Money value={item.bidPrice} className="block truncate text-[13px] text-ink" />
+      ),
     },
     {
       key: "actions",
       header: "操作",
-      width: "min-w-[90px]",
+      width: "w-[7%]",
       align: "right",
       render: (item) => (
-        <div className="flex items-center justify-end gap-3">
+        <div className="flex items-center justify-end gap-3 whitespace-nowrap">
           <Link
             href={`/opportunities/${item.id}`}
             className="text-[13px] text-brand hover:text-brand-dark"
@@ -253,7 +275,7 @@ export default async function ActiveBidsPage({
         </div>
       ),
     },
-  ];;
+  ];
 
   return (
     <>
@@ -329,6 +351,7 @@ export default async function ActiveBidsPage({
       </form>
 
       <DataTable
+        tableClassName="table-fixed min-w-[1360px]"
         columns={columns}
         rows={items}
         rowKey={(item) => item.id}

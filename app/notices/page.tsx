@@ -694,6 +694,7 @@ function NoticesContent() {
       <form onSubmit={applyFilters}>
         {unassigned ? <input type="hidden" name="unassigned" value="1" /> : null}
         <FilterBar
+          gapClassName="gap-x-5 gap-y-3"
           actions={
             <>
               <Button variant="secondary" onClick={resetFilters} disabled={isPending}>
@@ -759,7 +760,7 @@ function NoticesContent() {
             </>
           }
         >
-          <FilterField label="关键词" className="w-[170px]">
+          <FilterField label="关键词" className="w-[220px]">
             <input
               key={`keyword-${keyword}`}
               name="keyword"
@@ -770,7 +771,7 @@ function NoticesContent() {
             />
           </FilterField>
 
-          <FilterField label="AI 筛选" className="w-[130px]">
+          <FilterField label="AI 筛选" className="w-[150px]">
             <select
               key={`screening-${screening}`}
               name="screening"
@@ -785,7 +786,7 @@ function NoticesContent() {
             </select>
           </FilterField>
 
-          <FilterField label="AI 分类" className="w-[120px]">
+          <FilterField label="AI 分类" className="w-[140px]">
             <select
               key={`classification-${classification}`}
               name="classification"
@@ -800,7 +801,7 @@ function NoticesContent() {
             </select>
           </FilterField>
 
-          <FilterField label="数据来源" className="w-[130px]">
+          <FilterField label="数据来源" className="w-[150px]">
             <select
               key={`source-${source}`}
               name="source"
@@ -816,7 +817,7 @@ function NoticesContent() {
             </select>
           </FilterField>
 
-          <FilterField label="标讯状态" className="w-[110px]">
+          <FilterField label="标讯状态" className="w-[130px]">
             <select
               key={`scope-${scope}`}
               name="scope"
