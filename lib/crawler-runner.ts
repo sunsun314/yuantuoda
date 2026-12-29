@@ -52,6 +52,13 @@ export const CRAWLER_RUNNER_SOURCES: Record<string, CrawlerSourceRunnerMeta> = {
 
 const RETRY_DELAY_MINUTES = 5;
 
+/** 同时运行的爬虫来源上限，默认 2；可用 CRAWLER_MAX_CONCURRENCY 调整。 */
+export function getCrawlerMaxConcurrency(): number {
+  const raw = Number(process.env.CRAWLER_MAX_CONCURRENCY ?? "2");
+  if (!Number.isFinite(raw) || raw < 1) return 2;
+  return Math.min(4, Math.max(1, Math.trunc(raw)));
+}
+
 /**
  * 调度器启动时清理上次异常退出/重启遗留的 RUNNING 记录，
  * 避免某个来源（尤其大企汇）长时间被旧的 RUNNING 锁挡住。
@@ -223,14 +230,15 @@ export async function startCrawlerRun(
       error: "该来源尚未接入爬虫，暂不能触发采集",
     };
   }
+  const maxConcurrency = getCrawlerMaxConcurrency();
   if (inProcessTriggers.has(source)) {
     return { ok: false, code: "RUNNING", error: "该来源正在触发，请稍候" };
   }
-  if (inProcessTriggers.size > 0) {
+  if (inProcessTriggers.size >= maxConcurrency) {
     return {
       ok: false,
       code: "RUNNING",
-      error: "已有其他来源的爬虫正在运行，请稍候",
+      error: `已有 ${inProcessTriggers.size} 个爬虫正在运行（并发上限 ${maxConcurrency}），请稍候`,
     };
   }
 
@@ -238,21 +246,32 @@ export async function startCrawlerRun(
   const dryRun = Boolean(input.dryRun);
   const now = new Date();
 
-  // 系统内存有限，跨进程也只允许一个来源运行（例如 Web 手动触发与定时调度同时发生）。
-  const otherRunning = await prisma.crawlRun.findFirst({
-    where: {
-      status: "RUNNING",
-      source: { not: source },
-      startedAt: { gte: new Date(now.getTime() - 6 * 60 * 60 * 1000) },
-    },
-    select: { id: true, source: true },
-    orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-  });
-  if (otherRunning) {
+  // 控制全局并发来源数，避免多个 Chromium 同时启动导致内存压力；按各来源的 staleMs 判断有效 RUNNING。
+  const otherSourceConditions = Object.entries(CRAWLER_RUNNER_SOURCES)
+    .filter(([otherSource]) => otherSource !== source)
+    .map(([otherSource, meta]) => ({
+      source: otherSource,
+      startedAt: { gte: new Date(now.getTime() - meta.staleMs) },
+    }));
+  const activeOtherRuns =
+    otherSourceConditions.length > 0
+      ? await prisma.crawlRun.findMany({
+          where: {
+            status: "RUNNING",
+            OR: otherSourceConditions,
+          },
+          select: { source: true },
+          orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+        })
+      : [];
+  const activeOtherSources = [
+    ...new Set(activeOtherRuns.map((run) => run.source)),
+  ];
+  if (activeOtherSources.length >= maxConcurrency) {
     return {
       ok: false,
       code: "RUNNING",
-      error: `已有其他来源的爬虫正在运行（${otherRunning.source} #${otherRunning.id}），请稍候`,
+      error: `已有 ${activeOtherSources.length} 个其他来源爬虫正在运行（并发上限 ${maxConcurrency}：${activeOtherSources.join("、")}），请稍候`,
     };
   }
 

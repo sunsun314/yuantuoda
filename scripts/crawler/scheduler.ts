@@ -10,6 +10,7 @@
  */
 import { prisma } from "../../lib/db";
 import {
+  getCrawlerMaxConcurrency,
   resetInterruptedCrawlerRuns,
   startCrawlerRun,
 } from "../../lib/crawler-runner";
@@ -30,7 +31,7 @@ async function runDueCrawlers(dryRun: boolean): Promise<void> {
     return;
   }
 
-  // 串行启动：同一时间只跑一个来源，避免多个 Chromium 同时占满内存导致整机 OOM。
+  // 同一 tick 内依次尝试触发到期来源，实际并发由 crawler-runner 的全局并发上限控制。
   for (const config of configs) {
     const result = await startCrawlerRun({
       source: config.source,
@@ -43,8 +44,7 @@ async function runDueCrawlers(dryRun: boolean): Promise<void> {
           result.data.logFile ? `，日志 ${result.data.logFile}` : ""
         }`,
       );
-      // 一个 tick 只启动一个来源；其他到期来源等当前进程退出后再触发。
-      break;
+      continue;
     }
 
     if (
@@ -105,7 +105,7 @@ async function main(): Promise<void> {
     Number(process.env.CRAWLER_SCHEDULER_INTERVAL_MS ?? "10000") || 10_000,
   );
   console.log(
-    `[crawler:scheduler] 常驻调度已启动，每 ${Math.round(intervalMs / 1000)} 秒检查一次到期任务`,
+    `[crawler:scheduler] 常驻调度已启动，每 ${Math.round(intervalMs / 1000)} 秒检查一次到期任务，最大并发来源 ${getCrawlerMaxConcurrency()} 个`,
   );
   await tick(dryRun);
 
