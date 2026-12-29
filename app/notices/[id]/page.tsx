@@ -17,6 +17,7 @@ import { NoticeDebugAction } from "@/components/notice-debug-dialog";
 import { NoticeRestoreAction } from "@/components/notice-restore-action";
 import { NoticeVoidAction } from "@/components/notice-void-action";
 import { NoticeEditAction } from "@/components/notice-edit-dialog";
+import { NoticeFileViewer } from "@/components/notice-file-viewer";
 import { NoticeLogButton } from "@/components/notice-log-timeline";
 import { NoticeParsedFieldsEditor } from "@/components/notice-parsed-fields";
 import { NoticeReclassifyAction } from "@/components/notice-reclassify-action";
@@ -38,11 +39,6 @@ const CLASSIFICATION_CLASS: Record<Classification, string> = {
   COMPLEX: "bg-status-warn/10 text-status-warn",
   UNKNOWN: "bg-ink-faint/10 text-ink-muted",
 };
-
-function fileSizeLabel(size: number): string {
-  if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(size / 1024))} KB`;
-}
 
 function resolveReturnHref(value: string | string[] | undefined): string {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -105,14 +101,6 @@ export default async function NoticeDetailPage({
   const filesCleaned =
     Boolean(notice.filesCleanedAt) ||
     (notice.files.length > 0 && existingFiles.length === 0);
-  const tenderFile =
-    existingFiles.find((file) => file.type === "TENDER") ?? existingFiles[0];
-  const previewSrc = tenderFile
-    ? tenderFile.path.startsWith("/files/")
-      ? `/preview/${tenderFile.path.slice("/files/".length)}`
-      : tenderFile.path
-    : null;
-
   return (
     <>
       <PageHeader
@@ -241,63 +229,41 @@ export default async function NoticeDetailPage({
 
       <div className="mt-4 grid grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] gap-4">
         <section className="card self-start overflow-hidden">
-          <div className="flex h-12 items-center justify-between gap-3 border-b border-line px-4">
-            <div className="flex min-w-0 items-center gap-2">
-              <h2 className="text-[14px] font-semibold text-ink">招标文件</h2>
-              {tenderFile ? (
-                <span className="truncate text-[12px] text-ink-muted">
-                  {tenderFile.name} · {fileSizeLabel(tenderFile.size)}
-                </span>
-              ) : (
-                <span className="text-[12px] text-ink-faint">
-                  {filesCleaned ? "已清理" : "未附带"}
-                </span>
-              )}
-            </div>
-            {tenderFile ? (
-              <div className="flex shrink-0 items-center gap-3 text-[12px]">
-                <a
-                  href={previewSrc ?? tenderFile.path}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-brand hover:text-brand-dark"
-                >
-                  新窗口预览
-                </a>
-                <a
-                  href={tenderFile.path}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-ink-muted hover:text-brand"
-                >
-                  下载
-                </a>
-              </div>
-            ) : null}
-          </div>
-
-          {tenderFile && previewSrc ? (
-            <iframe
-              src={previewSrc}
-              title={`${notice.title} 招标文件`}
-              className="h-[720px] w-full bg-surface"
+          {existingFiles.length > 0 ? (
+            <NoticeFileViewer
+              title={notice.title}
+              files={existingFiles.map((file) => ({
+                name: file.name,
+                path: file.path,
+                size: file.size,
+              }))}
             />
           ) : (
-            <div className="h-[720px]">
-              <EmptyState
-                title={filesCleaned ? "原始文件已清理" : "暂无招标文件预览"}
-                description={
-                  filesCleaned
-                    ? "该标讯已过截止时间且未完成投标，系统已自动清理原始招标文件以释放磁盘空间；解析结果和正文数据仍可查看。"
-                    : "该条未附带 PDF / Word / Excel 文件；解析结果仍可查看。"
-                }
-                action={
-                  <Link href={returnHref} className={buttonClass({ variant: "secondary" })}>
-                    返回 AI 投标标讯列表
-                  </Link>
-                }
-              />
-            </div>
+            <>
+              <div className="flex h-12 items-center justify-between gap-3 border-b border-line px-4">
+                <div className="flex min-w-0 items-center gap-2">
+                  <h2 className="text-[14px] font-semibold text-ink">招标文件</h2>
+                  <span className="text-[12px] text-ink-faint">
+                    {filesCleaned ? "已清理" : "未附带"}
+                  </span>
+                </div>
+              </div>
+              <div className="h-[720px]">
+                <EmptyState
+                  title={filesCleaned ? "原始文件已清理" : "暂无招标文件预览"}
+                  description={
+                    filesCleaned
+                      ? "该标讯已过截止时间且未完成投标，系统已自动清理原始招标文件以释放磁盘空间；解析结果和正文数据仍可查看。"
+                      : "该条未附带 PDF / Word / Excel 文件；解析结果仍可查看。"
+                  }
+                  action={
+                    <Link href={returnHref} className={buttonClass({ variant: "secondary" })}>
+                      返回 AI 投标标讯列表
+                    </Link>
+                  }
+                />
+              </div>
+            </>
           )}
         </section>
 
