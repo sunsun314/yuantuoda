@@ -22,6 +22,7 @@
  *   CRCCEP_MANUAL_LOGIN=1    无头模式下也等待人工验证
  *   CRCCEP_REGISTER_DRY_RUN=1 只检查零费用标书，不提交报名
  *   CRCCEP_REGISTER_DELAY_MS 每条报名处理间隔（默认 3000ms，0 关闭）
+ *   CRCCEP_REGISTER_BATCH_SIZE 每批报名后立即采集的条数（默认 5）
  *   CRCCEP_COLLECT_DELAY_MS 每条公告采集间隔（默认 3000ms，0 关闭）
  *   CRCCEP_DOWNLOAD_DELAY_MS 每个附件下载间隔（默认 500ms，0 关闭）
  *   CRAWLER_BROWSER=chromium 强制使用 Playwright Chromium
@@ -272,6 +273,14 @@ async function main(): Promise<void> {
       `[crawler:${SOURCE}] 间隔设置：报名 ${REGISTER_DELAY_MS}ms，每条公告 ${COLLECT_DELAY_MS}ms，每个附件 ${DOWNLOAD_DELAY_MS}ms`,
     );
 
+    const listPage = page;
+    const browserContext = context;
+    const envBatchRaw = Number(process.env.CRCCEP_REGISTER_BATCH_SIZE ?? "5");
+    const registerBatchSize =
+      Number.isFinite(envBatchRaw) && envBatchRaw > 0
+        ? Math.min(50, Math.floor(envBatchRaw))
+        : 5;
+
     for (const [index, method] of CRCCEP_FILTERS.methods.entries()) {
       if (collectionTotal.collected >= maxItems) {
         console.log(
@@ -280,73 +289,38 @@ async function main(): Promise<void> {
         break;
       }
       if (index > 0) {
-        await page.goto(CRCCEP_MANAGE_URL, {
+        await listPage.goto(CRCCEP_MANAGE_URL, {
           waitUntil: "domcontentloaded",
           timeout: 60_000,
         });
-        await page.waitForTimeout(5_000);
+        await listPage.waitForTimeout(5_000);
       }
 
-      const filters = await applyCrccepFilters(page, { method });
-      appliedFilters.push(
-        `${filters.status}/${method}` +
-          (filters.onlyRegisterable ? "/仅显示可报名" : ""),
-      );
-      await saveDebugPage(
-        page,
-        run.id,
-        `method-${index + 1}-${method}-filters`,
-      );
+      const registrationSkipTitles = new Set<string>();
+      const collectionSkipTitles = new Set<string>();
 
-      const remainingRegistrations = Math.max(
-        0,
-        maxItems - registrationTotal.registered,
-      );
-      const registration =
-        remainingRegistrations > 0
-          ? await registerZeroFeeTenders(page, {
-              maxRegistrations: remainingRegistrations,
-            })
-          : emptyRegistration();
-      mergeRegistration(registrationTotal, registration);
-      await saveDebugPage(
-        page,
-        run.id,
-        `method-${index + 1}-${method}-register`,
-      );
-
-      // 无论本轮是否新报名，都要补录平台侧已报名的标书：
-      // 1.「进行中」列表里可能仍有刚报名的标书；
-      // 2.「已参与」列表才是历史已报名标书的主入口，本地库清理后靠它回补。
-      if (registration.registered > 0) {
-        console.log(
-          `[crawler:${SOURCE}] ${method} 报名成功 ${registration.registered} 条，刷新列表等待「查看」`,
-        );
-      } else {
-        console.log(
-          `[crawler:${SOURCE}] ${method} 本轮无新报名，刷新列表补录已报名标书`,
-        );
-      }
-      for (const collectStatus of [
-        CRCCEP_FILTERS.status,
-        CRCCEP_FILTERS.participatedStatus,
-      ]) {
-        if (collectionTotal.collected >= maxItems) break;
+      const collectStatus = async (
+        collectStatusName: string,
+        registration: CrccepRegisterResult,
+        saveDebug: boolean,
+      ) => {
+        if (collectionTotal.collected >= maxItems) return;
         const remaining = Math.max(0, maxItems - collectionTotal.collected);
-        if (remaining === 0) break;
-        await page.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });
-        await page.waitForTimeout(5_000);
-        await applyCrccepFilters(page, {
+        if (remaining === 0) return;
+        await listPage.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });
+        await listPage.waitForTimeout(5_000);
+        await applyCrccepFilters(listPage, {
           method,
           onlyRegisterable: false,
-          status: collectStatus,
+          status: collectStatusName,
         });
         const collection = await collectRegisteredTenders(
-          context,
-          page,
+          browserContext,
+          listPage,
           registration,
           {
             limit: remaining,
+            skipTitles: collectionSkipTitles,
             onProgress: async (current) => {
               const mergedCollection = {
                 ...collectionTotal,
@@ -372,10 +346,84 @@ async function main(): Promise<void> {
           },
         );
         mergeCollection(collectionTotal, collection);
-        await saveDebugPage(
-          page,
-          run.id,
-          `method-${index + 1}-${method}-${collectStatus}-collect`,
+        if (saveDebug) {
+          await saveDebugPage(
+            listPage,
+            run.id,
+            `method-${index + 1}-${method}-${collectStatusName}-collect`,
+          );
+        }
+      };
+
+      let batchIndex = 0;
+      while (collectionTotal.collected < maxItems) {
+        const remainingRegistrations = Math.max(
+          0,
+          maxItems - registrationTotal.registered,
+        );
+        if (remainingRegistrations === 0) break;
+        if (batchIndex > 0) {
+          await listPage.goto(CRCCEP_MANAGE_URL, {
+            waitUntil: "domcontentloaded",
+            timeout: 60_000,
+          });
+          await listPage.waitForTimeout(5_000);
+        }
+
+        const filters = await applyCrccepFilters(listPage, { method });
+        if (batchIndex === 0) {
+          appliedFilters.push(
+            `${filters.status}/${method}` +
+              (filters.onlyRegisterable ? "/仅显示可报名" : ""),
+          );
+          await saveDebugPage(
+            listPage,
+            run.id,
+            `method-${index + 1}-${method}-filters`,
+          );
+        }
+
+        const batchMax = Math.min(registerBatchSize, remainingRegistrations);
+        const registration = await registerZeroFeeTenders(listPage, {
+          maxRegistrations: batchMax,
+          skipTitles: registrationSkipTitles,
+        });
+        mergeRegistration(registrationTotal, registration);
+        if (batchIndex === 0) {
+          await saveDebugPage(
+            listPage,
+            run.id,
+            `method-${index + 1}-${method}-register`,
+          );
+        }
+        if (registration.registered > 0) {
+          console.log(
+            `[crawler:${SOURCE}] ${method} 第 ${batchIndex + 1} 批报名成功 ${registration.registered} 条，立即进入详情采集`,
+          );
+        } else {
+          console.log(
+            `[crawler:${SOURCE}] ${method} 第 ${batchIndex + 1} 批无新报名，刷新列表补录已报名标书`,
+          );
+        }
+
+        // 每报名一小批就立即刷新列表、采集详情并投递 AI 任务，避免等全部报名结束。
+        await collectStatus(
+          CRCCEP_FILTERS.status,
+          registration,
+          batchIndex === 0,
+        );
+
+        batchIndex += 1;
+        if (registration.registered === 0) break;
+        if (registration.registered < batchMax) break;
+      }
+
+      // 已参与列表作为历史已报名标书的补充入口，每个采购方式一轮结束后补录一次。
+      if (collectionTotal.collected < maxItems) {
+        await collectStatus(
+          CRCCEP_FILTERS.participatedStatus,
+          emptyRegistration(),
+          true,
         );
       }
     }

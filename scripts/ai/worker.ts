@@ -139,6 +139,45 @@ async function markJob(
   });
 }
 
+/** 异步执行分类与筛选；无附件时使用标讯正文。 */
+async function classifyAndScreenNotice(
+  jobId: number,
+  noticeId: number,
+  documentText?: string,
+): Promise<void> {
+  try {
+    const classified = await classifyNotice({
+      noticeId,
+      ...(documentText ? { documentText } : {}),
+    });
+    if (classified.ok) {
+      console.log(
+        `[ai:worker] #${jobId} AI 分类：${classified.data.classification}（${classified.data.source}）`,
+      );
+    } else {
+      console.warn(`[ai:worker] #${jobId} AI 分类失败：${classified.error}`);
+    }
+  } catch (error) {
+    console.warn("[ai:worker] AI 分类异常：", error);
+  }
+
+  try {
+    const screened = await screenNotice({
+      noticeId,
+      ...(documentText ? { documentText } : {}),
+    });
+    if (screened.ok) {
+      console.log(
+        `[ai:worker] #${jobId} AI 筛选：${screened.data.status}（${screened.data.source}）`,
+      );
+    } else {
+      console.warn(`[ai:worker] #${jobId} AI 筛选失败：${screened.error}`);
+    }
+  } catch (error) {
+    console.warn("[ai:worker] AI 筛选异常：", error);
+  }
+}
+
 async function processJob(
   job: {
     id: number;
@@ -166,11 +205,19 @@ async function processJob(
   const documents = tenderFiles.length > 0 ? tenderFiles : supported;
 
   if (documents.length === 0) {
+    // 无附件也进入异步处理：按正文完成分类和筛选后再结束任务。
+    await classifyAndScreenNotice(job.id, opportunity.id);
+    const now = new Date();
     await markJob(job.id, {
-      status: "SKIPPED",
-      error: "没有可解析的 PDF / Word / Excel 文件",
-      finishedAt: new Date(),
+      status: "SUCCESS",
+      error: null,
+      model: config.model,
+      promptVersion: PROMPT_VERSION,
+      finishedAt: now,
     });
+    console.log(
+      `[ai:worker] #${job.id} 成功：${opportunity.title}（无附件，已按正文完成分类/筛选）`,
+    );
     return;
   }
 
@@ -207,6 +254,8 @@ async function processJob(
   }
 
   if (extractedDocuments.length === 0) {
+    // 附件无法提取文本时仍不能卡住分类/筛选，使用正文异步完成。
+    await classifyAndScreenNotice(job.id, opportunity.id);
     await markJob(job.id, {
       status: "SKIPPED",
       error: "附件无法提取文本（可能是扫描件、旧版 .doc 或不支持的格式）",
@@ -339,37 +388,7 @@ async function processJob(
 
   // 解析后先做独立的 AI 分类（复杂/简单），再执行 AI 筛选，
   // 避免只依赖文档抽取提示词里的 classification 字段。
-  try {
-    const classified = await classifyNotice({
-      noticeId: opportunity.id,
-      documentText,
-    });
-    if (classified.ok) {
-      console.log(
-        `[ai:worker] #${job.id} AI 分类：${classified.data.classification}（${classified.data.source}）`,
-      );
-    } else {
-      console.warn(`[ai:worker] #${job.id} AI 分类失败：${classified.error}`);
-    }
-  } catch (error) {
-    console.warn("[ai:worker] AI 分类异常：", error);
-  }
-
-  try {
-    const screened = await screenNotice({
-      noticeId: opportunity.id,
-      documentText,
-    });
-    if (screened.ok) {
-      console.log(
-        `[ai:worker] #${job.id} AI 筛选：${screened.data.status}（${screened.data.source}）`,
-      );
-    } else {
-      console.warn(`[ai:worker] #${job.id} AI 筛选失败：${screened.error}`);
-    }
-  } catch (error) {
-    console.warn("[ai:worker] AI 筛选异常：", error);
-  }
+  await classifyAndScreenNotice(job.id, opportunity.id, documentText);
 
   console.log(
     `[ai:worker] #${job.id} 成功：${opportunity.title}（${pages} 页，置信度 ${merged.confidence ?? "-"}）`,

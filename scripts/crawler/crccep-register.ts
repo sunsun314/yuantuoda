@@ -558,7 +558,13 @@ async function waitForRegistrationResult(
  */
 export async function registerZeroFeeTenders(
   page: Page,
-  options: { dryRun?: boolean; limit?: number; maxRegistrations?: number } = {},
+  options: {
+    dryRun?: boolean;
+    limit?: number;
+    maxRegistrations?: number;
+    /** 跨批次共享：已处理过的标题本轮不再重复点击/等待 */
+    skipTitles?: Set<string>;
+  } = {},
 ): Promise<CrccepRegisterResult> {
   const dryRun =
     options.dryRun ?? process.env.CRCCEP_REGISTER_DRY_RUN === "1";
@@ -584,6 +590,7 @@ export async function registerZeroFeeTenders(
     details: [],
   };
   const processed = new Set<string>();
+  const skipTitles = options.skipTitles;
   const maxRounds = 5_000;
   const cutoff = crccepRecentCutoff();
   console.log(
@@ -622,13 +629,19 @@ export async function registerZeroFeeTenders(
       const row = await findRowRoot(button);
       const title = await rowTitle(row);
       if (processed.has(title)) continue;
+      if (skipTitles?.has(title)) {
+        processed.add(title);
+        continue;
+      }
       if (targetKeyword && !title.replace(/\s+/g, "").includes(targetKeyword)) {
         processed.add(title);
+        skipTitles?.add(title);
         continue;
       }
       const rowTextForTime = await row.innerText().catch(() => "");
       if (isOlderThanCutoff(rowTextForTime, cutoff)) {
         processed.add(title);
+        skipTitles?.add(title);
         continue;
       }
       target = { button, row, title };
@@ -641,6 +654,7 @@ export async function registerZeroFeeTenders(
       break;
     }
     processed.add(target.title);
+    skipTitles?.add(target.title);
     await target.button
       .evaluate((element) => element.setAttribute("data-crccep-reg-processed", "1"))
       .catch(() => undefined);

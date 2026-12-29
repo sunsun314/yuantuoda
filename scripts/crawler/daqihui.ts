@@ -32,8 +32,6 @@ import { prisma } from "../../lib/db";
 import { shanghaiDateTimeString } from "../../lib/convert";
 import { withCrawlerProxyArgs } from "./browser";
 import { enqueueAiParseJobOnce, findCrawlDuplicate } from "../../lib/crawler-dedup";
-import { classifyNotice } from "../../lib/actions/notice-classify";
-import { screenNotice } from "../../lib/actions/notice-screening";
 import { stringifyJson } from "../../lib/json";
 import { splitTenderTitle } from "../../lib/tender-title";
 import { isSupportedDocument } from "../ai/document-text";
@@ -932,22 +930,10 @@ async function persistNotice(
       },
     });
 
-    const hasParsable = detail.files.some((file) =>
-      isSupportedDocument(file.path),
-    );
-    if (hasParsable) {
-      await enqueueAiParseJobOnce(created.id).catch((error) => {
-        console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
-      });
-    } else {
-      // 没有可解析附件时，先按分类规则重新分类，再做 AI 筛选
-      try {
-        await classifyNotice({ noticeId: created.id });
-        await screenNotice({ noticeId: created.id });
-      } catch (error) {
-        console.warn(`[crawler:${SOURCE}] AI 分类/筛选失败：`, error);
-      }
-    }
+    // 无论是否有可解析附件，都只投递异步 AI 任务，不在爬虫进程内同步做分类/筛选。
+    await enqueueAiParseJobOnce(created.id).catch((error) => {
+      console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
+    });
 
     return { id: created.id };
   } catch (error) {

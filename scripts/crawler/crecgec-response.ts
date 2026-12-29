@@ -91,6 +91,31 @@ async function attachmentListContentReady(page: Page): Promise<boolean> {
  * 鲁班供应商首页是 Angular SPA：从 redirect.html 跳转后可能需要 15~30 秒才渲染步骤条，
  * 旧实现固定等待 3 秒后只给 20 秒查找页签，服务器并发时会误判为「未找到询价信息」。
  */
+/** 等附件表格行稳定渲染完成，避免切页签后只读到第一行。 */
+async function waitForAttachmentRowsReady(page: Page, timeoutMs = 15_000): Promise<number> {
+  const fileRows = page
+    .locator("tr, li, .ant-list-item, .attachment-item, .file-item, .ant-card, .upload-list-item")
+    .filter({ hasText: /\.(pdf|docx?|xlsx?|zip|rar|7z)\b/i });
+  const deadline = Date.now() + timeoutMs;
+  let last = -1;
+  let stable = 0;
+  while (Date.now() < deadline) {
+    const count = await fileRows.count().catch(() => 0);
+    if (count > 0 && count === last) {
+      stable += 1;
+      if (stable >= 2) return count;
+    } else {
+      stable = 0;
+      last = count;
+    }
+    await page.waitForTimeout(400);
+  }
+  if (last < 0) {
+    console.warn("[crawler:crecgec] 等待附件列表行超时，继续尝试读取当前页面");
+  }
+  return Math.max(0, last);
+}
+
 async function waitForSupplierPageReady(
   page: Page,
   timeoutMs = 45_000,
@@ -330,15 +355,22 @@ async function downloadByClick(
   name: string,
 ): Promise<{ buffer: Buffer; name: string } | null> {
   const downloadPromise: Promise<Download | null> = page
-    .waitForEvent("download", { timeout: 8_000 })
+    .waitForEvent("download", { timeout: 20_000 })
     .catch(() => null);
   try {
-    await target.click({ timeout: 8_000 });
-  } catch {
+    await target.click({ timeout: 10_000 });
+  } catch (error) {
+    console.warn(
+      `[crawler:crecgec] 点击附件下载失败：${name}`,
+      error instanceof Error ? error.message.split("\n")[0] : error,
+    );
     return null;
   }
   const download: Download | null = await downloadPromise;
-  if (!download) return null;
+  if (!download) {
+    console.warn(`[crawler:crecgec] 等待附件下载超时：${name}`);
+    return null;
+  }
   const tempPath = path.join(
     tmpdir(),
     `crecgec-supplier-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -347,9 +379,16 @@ async function downloadByClick(
     const suggested = download.suggestedFilename() || name;
     await download.saveAs(tempPath);
     const buffer = await readFile(tempPath);
-    if (buffer.length === 0) return null;
+    if (buffer.length === 0) {
+      console.warn(`[crawler:crecgec] 下载附件为空：${suggested}`);
+      return null;
+    }
     return { buffer, name: suggested || name };
-  } catch {
+  } catch (error) {
+    console.warn(
+      `[crawler:crecgec] 保存临时下载文件失败：${name}`,
+      error instanceof Error ? error.message : error,
+    );
     return null;
   } finally {
     await unlink(tempPath).catch(() => undefined);
@@ -372,9 +411,11 @@ export async function downloadSupplierResponseAttachments(
     const inquiryReady = await clickInquiryInfoTab(page);
     if (inquiryReady) await clickAttachmentListTab(page);
   }
+  await waitForAttachmentRowsReady(page);
   const files: DemoFile[] = [];
   const seenUrls = new Set<string>();
   const seenNames = new Set<string>();
+  const expectedNames = new Set<string>();
   let index = startIndex;
   let attempts = 0;
   const nextIndex = () => {
@@ -474,7 +515,16 @@ export async function downloadSupplierResponseAttachments(
     if (!fileNameMatch && !hasDownloadText) continue;
     if (!fileNameMatch && !/询价|采购|需求|标的/.test(rowText)) continue;
     sawAttachmentRow = true;
-    const fileName = fileNameMatch ? fileNameMatch[0].trim() : "";
+    const downloadAttr = await row
+      .locator("a[download]")
+      .first()
+      .getAttribute("download")
+      .catch(() => null);
+    const fileName = (downloadAttr?.trim() || fileNameMatch?.[0]?.trim() || "").replace(
+      /^\d+\s+(?=\d+\.)/,
+      "",
+    );
+    if (fileName) expectedNames.add(compact(fileName).toLowerCase());
     const nameKey = `${compact(fileName || rowText).toLowerCase()}`;
     if (fileName && seenNames.has(fileName.toLowerCase())) continue;
 
@@ -508,7 +558,11 @@ export async function downloadSupplierResponseAttachments(
       const suggested = fileName || `标的文件-${attempts + 1}`;
       await sleep(DOWNLOAD_DELAY_MS);
       attempts += 1;
-      const raw = await downloadByClick(page, control, suggested);
+      let raw = await downloadByClick(page, control, suggested);
+      if (!raw) {
+        await page.waitForTimeout(800);
+        raw = await downloadByClick(page, control, suggested);
+      }
       if (!raw) continue;
       const key = compact(raw.name).toLowerCase();
       // 实际文件名去重后再写入存储，避免重复产生未被引用的附件副本
@@ -537,6 +591,14 @@ export async function downloadSupplierResponseAttachments(
   }
   if (!sawAttachmentRow) break;
   if (!(await clickNextAttachmentPage(page))) break;
+  }
+
+  for (const expected of expectedNames) {
+    if (!seenNames.has(expected)) {
+      console.warn(
+        `[crawler:crecgec] 附件列表文件未下载成功：${expected}`,
+      );
+    }
   }
 
   return files;

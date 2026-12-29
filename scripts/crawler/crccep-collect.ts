@@ -48,8 +48,6 @@ import {
   requirementsFromDomTables,
   requirementsFromText,
 } from "../../lib/crawler-material";
-import { classifyNotice } from "../../lib/actions/notice-classify";
-import { screenNotice } from "../../lib/actions/notice-screening";
 
 const SOURCE = "crccep";
 const VIEW_PATTERN = /^(查看|查看详情)$/;
@@ -930,19 +928,10 @@ async function createOpportunity(params: {
     },
   });
 
-  if (params.files.some((file) => isSupportedDocument(file.path))) {
-    await enqueueAiParseJobOnce(created.id).catch((error) => {
-      console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
-    });
-  } else {
-    // 没有可解析附件时也要自动分类和筛选，不能只停留在爬虫兜底结果。
-    try {
-      await classifyNotice({ noticeId: created.id });
-      await screenNotice({ noticeId: created.id });
-    } catch (error) {
-      console.warn(`[crawler:${SOURCE}] AI 分类/筛选失败：`, error);
-    }
-  }
+  // 无论是否有可解析附件，都只投递异步 AI 任务，不在爬虫进程内同步做分类/筛选。
+  await enqueueAiParseJobOnce(created.id).catch((error) => {
+    console.warn(`[crawler:${SOURCE}] AI 任务投递失败：`, error);
+  });
 
   return created.id;
 }
@@ -958,6 +947,8 @@ export async function collectRegisteredTenders(
     limit?: number;
     /** 每处理一条后回调，供上层实时更新爬虫运行进度 */
     onProgress?: (result: CrccepCollectResult) => void | Promise<void>;
+    /** 跨批次共享：已采集/处理过的标题不再重复打开详情 */
+    skipTitles?: Set<string>;
   } = {},
 ): Promise<CrccepCollectResult> {
   const notifyProgress = async (): Promise<void> => {
@@ -995,6 +986,7 @@ export async function collectRegisteredTenders(
     options.limit ??
     (Number.isFinite(envLimit) && envLimit > 0 ? envLimit : Infinity);
   const processed = new Set<string>();
+  const skipTitles = options.skipTitles;
   const maxRounds = 5_000;
   const cutoff = crccepRecentCutoff();
   console.log(
@@ -1022,9 +1014,14 @@ export async function collectRegisteredTenders(
       const title = await rowTitle(row);
       const key = normalizeCrawlTitle(title);
       if (processed.has(key)) continue;
+      if (skipTitles?.has(key)) {
+        processed.add(key);
+        continue;
+      }
       const rowTextForTime = await row.innerText().catch(() => "");
       if (isOlderThanCutoff(rowTextForTime, cutoff)) {
         processed.add(key);
+        skipTitles?.add(key);
         continue;
       }
       target = { view, row, title };
@@ -1038,6 +1035,7 @@ export async function collectRegisteredTenders(
     }
     const key = normalizeCrawlTitle(target.title);
     processed.add(key);
+    skipTitles?.add(key);
     result.scanned += 1;
     await notifyProgress();
     console.log(`[crawler:${SOURCE}] 处理查看：${target.title}`);

@@ -40,8 +40,6 @@ import {
   findCrawlDuplicate,
   normalizeCrawlTitle,
 } from "../../lib/crawler-dedup";
-import { classifyNotice } from "../../lib/actions/notice-classify";
-import { screenNotice } from "../../lib/actions/notice-screening";
 import { stringifyJson } from "../../lib/json";
 import { contentTypeFor, writeStorageFile } from "../../lib/storage";
 import {
@@ -790,21 +788,10 @@ async function processCandidate(
     throw error;
   }
 
-  const hasParsable = files.some((file) => isSupportedDocument(file.path));
-  if (files.length > 0 && hasParsable) {
-    try {
-      await enqueueAiParseJobOnce(created.id);
-    } catch (error) {
-      console.warn("[crawler:crecgec] AI 任务投递失败：", error);
-    }
-  } else {
-    try {
-      await classifyNotice({ noticeId: created.id });
-      await screenNotice({ noticeId: created.id });
-    } catch (error) {
-      console.warn("[crawler:crecgec] AI 分类/筛选失败：", error);
-    }
-  }
+  // 无论是否有可解析附件，都只投递异步 AI 任务，不在爬虫进程内同步做分类/筛选。
+  await enqueueAiParseJobOnce(created.id).catch((error) => {
+    console.warn("[crawler:crecgec] AI 任务投递失败：", error);
+  });
 
   await prisma.operationLog.create({
     data: {
