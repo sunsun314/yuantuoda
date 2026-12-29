@@ -15,7 +15,7 @@
  * 运行：npm run crawler:daqihui
  *
  * 可选环境变量：
- *   DQH_MAX_PAGES    最多翻多少页（默认 50，每页 100 条）
+ *   DQH_MAX_PAGES    最多翻多少页（默认 200，每页 100 条）
  *   DQH_PAGE_DELAY_MS 列表翻页间隔（默认 1000ms，0 关闭）
  *   DQH_LIMIT        调试用每轮最多入库条数；不填时默认不限制
  *   DQH_HEADLESS     0 表示有头运行，默认无头
@@ -271,7 +271,7 @@ async function fetchCandidates(
   const window = releaseWindow();
   const envPages = Number(process.env.DQH_MAX_PAGES ?? "");
   const maxPages =
-    Number.isFinite(envPages) && envPages > 0 ? Math.min(200, Math.floor(envPages)) : 50;
+    Number.isFinite(envPages) && envPages > 0 ? Math.min(500, Math.floor(envPages)) : 200;
   console.log(
     `[crawler:${SOURCE}] 筛选窗口：${window.start} ~ ${window.end}，暂不限制采购方；最多翻 ${maxPages} 页`,
   );
