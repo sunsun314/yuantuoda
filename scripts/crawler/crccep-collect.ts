@@ -36,6 +36,13 @@ import type {
   CrccepRegisterResult,
 } from "./crccep-register";
 import { containsExcludedKeyword } from "./crccep-register";
+import {
+  CRCCEP_RECENT_HOURS,
+  crccepRecentCutoff,
+  hasLoadedOlderThanCutoff,
+  isOlderThanCutoff,
+  loadMoreCrccepCards,
+} from "./crccep-list";
 import { normalizeRequirements, readFiles, readParsed } from "../../lib/mappers";
 import {
   requirementsFromDomTables,
@@ -988,7 +995,11 @@ export async function collectRegisteredTenders(
     options.limit ??
     (Number.isFinite(envLimit) && envLimit > 0 ? envLimit : Infinity);
   const processed = new Set<string>();
-  const maxRounds = 100;
+  const maxRounds = 5_000;
+  const cutoff = crccepRecentCutoff();
+  console.log(
+    `[crawler:${SOURCE}] 详情仅扫描最近 ${CRCCEP_RECENT_HOURS} 小时（发布时间 >= ${cutoff.toISOString()}）`,
+  );
 
   for (let round = 0; round < maxRounds; round += 1) {
     if (result.collected >= limit) {
@@ -1009,12 +1020,22 @@ export async function collectRegisteredTenders(
       if (!(await isVisible(view))) continue;
       const row = await findRowRoot(view);
       const title = await rowTitle(row);
-      if (processed.has(normalizeCrawlTitle(title))) continue;
+      const key = normalizeCrawlTitle(title);
+      if (processed.has(key)) continue;
+      const rowTextForTime = await row.innerText().catch(() => "");
+      if (isOlderThanCutoff(rowTextForTime, cutoff)) {
+        processed.add(key);
+        continue;
+      }
       target = { view, row, title };
       break;
     }
 
-    if (!target) break;
+    if (!target) {
+      if (await hasLoadedOlderThanCutoff(listPage, cutoff)) break;
+      if (await loadMoreCrccepCards(listPage)) continue;
+      break;
+    }
     const key = normalizeCrawlTitle(target.title);
     processed.add(key);
     result.scanned += 1;

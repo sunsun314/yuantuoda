@@ -13,6 +13,13 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { envDelayMs, sleep } from "./pacing";
+import {
+  CRCCEP_RECENT_HOURS,
+  crccepRecentCutoff,
+  hasLoadedOlderThanCutoff,
+  isOlderThanCutoff,
+  loadMoreCrccepCards,
+} from "./crccep-list";
 
 const FEE_LABELS = ["标书费用", "标书费"];
 const DEPOSIT_LABELS = ["保证金", "投标保证金"];
@@ -168,7 +175,7 @@ async function waitForRegistrationDialog(page: Page): Promise<Locator | null> {
     .first();
 
   try {
-    await dialog.waitFor({ state: "visible", timeout: 4_000 });
+    await dialog.waitFor({ state: "visible", timeout: 8_000 });
     return dialog;
   } catch {
     return null;
@@ -577,7 +584,11 @@ export async function registerZeroFeeTenders(
     details: [],
   };
   const processed = new Set<string>();
-  const maxRounds = 100;
+  const maxRounds = 5_000;
+  const cutoff = crccepRecentCutoff();
+  console.log(
+    `[crawler:crccep] 报名仅扫描最近 ${CRCCEP_RECENT_HOURS} 小时（发布时间 >= ${cutoff.toISOString()}）`,
+  );
 
   for (let round = 0; round < maxRounds; round += 1) {
     if (result.scanned >= limit) break;
@@ -615,11 +626,20 @@ export async function registerZeroFeeTenders(
         processed.add(title);
         continue;
       }
+      const rowTextForTime = await row.innerText().catch(() => "");
+      if (isOlderThanCutoff(rowTextForTime, cutoff)) {
+        processed.add(title);
+        continue;
+      }
       target = { button, row, title };
       break;
     }
 
-    if (!target) break;
+    if (!target) {
+      if (await hasLoadedOlderThanCutoff(page, cutoff)) break;
+      if (await loadMoreCrccepCards(page)) continue;
+      break;
+    }
     processed.add(target.title);
     await target.button
       .evaluate((element) => element.setAttribute("data-crccep-reg-processed", "1"))
@@ -655,6 +675,8 @@ export async function registerZeroFeeTenders(
     }
 
     try {
+      await target.row.hover().catch(() => undefined);
+      await page.waitForTimeout(120);
       await clickRegistrationButton(page, target.button);
     } catch (error) {
       result.failed += 1;

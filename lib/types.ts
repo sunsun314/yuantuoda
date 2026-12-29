@@ -844,6 +844,10 @@ export interface CrawlRunItem {
   externalId: string | null;
   title: string;
   sourceUrl?: string | null;
+  /** false 表示扫描到但未入库（如报名弹窗超时跳过）；旧数据缺省视为已入库 */
+  stored?: boolean;
+  /** 未入库原因 */
+  reason?: string | null;
 }
 
 export interface CrawlRunListItem {

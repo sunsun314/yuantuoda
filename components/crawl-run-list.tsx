@@ -303,10 +303,13 @@ export function CrawlRunList({
           <div className="flex max-h-full w-full max-w-[720px] flex-col overflow-hidden rounded-lg bg-white shadow-card">
             <div className="flex h-14 items-center justify-between border-b border-line px-5">
               <div>
-                <h2 className="text-[15px] font-semibold text-ink">本轮新增标讯</h2>
+                <h2 className="text-[15px] font-semibold text-ink">本轮采集明细</h2>
                 <p className="text-[12px] text-ink-faint">
                   {detail.sourceLabel} · {formatDateTime(detail.startedAt)} · 新增{" "}
                   {detail.newCount} 条
+                  {detail.items.filter((item) => item.stored === false).length > 0
+                    ? ` · 扫描未入库 ${detail.items.filter((item) => item.stored === false).length} 条`
+                    : ""}
                 </p>
               </div>
               <button
@@ -320,50 +323,90 @@ export function CrawlRunList({
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-              {detail.items.length === 0 ? (
-                <p className="py-8 text-center text-[14px] text-ink-muted">
-                  本轮没有新增标讯
-                  {detail.errorMessage ? `：${detail.errorMessage}` : "。"}
-                </p>
-              ) : (
-                <ul className="divide-y divide-line">
-                  {detail.items.map((item, index) => (
-                    <li
-                      key={`${item.externalId ?? index}`}
-                      className="flex items-center justify-between gap-3 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-[14px] font-medium text-ink">
-                          {item.title}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-3">
-                        {item.sourceUrl ? (
-                          <a
-                            href={item.sourceUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-[13px] text-ink-muted hover:underline"
-                          >
-                            原文 ↗
-                          </a>
-                        ) : null}
-                        {item.noticeId ? (
-                          <Link
-                            href={`/notices/${item.noticeId}`}
-                            className="text-[13px] text-brand hover:underline"
-                            onClick={() => setDetail(null)}
-                          >
-                            查看标讯
-                          </Link>
-                        ) : (
-                          <span className="text-[13px] text-ink-faint">—</span>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {(() => {
+                const storedItems = detail.items.filter((item) => item.stored !== false);
+                const missedItems = detail.items.filter((item) => item.stored === false);
+                if (storedItems.length === 0 && missedItems.length === 0) {
+                  return (
+                    <p className="py-8 text-center text-[14px] text-ink-muted">
+                      本轮没有新增标讯
+                      {detail.errorMessage ? `：${detail.errorMessage}` : "。"}
+                    </p>
+                  );
+                }
+                return (
+                  <div className="space-y-5">
+                    {storedItems.length > 0 ? (
+                      <section>
+                        <h3 className="mb-1 text-[13px] font-semibold text-ink">
+                          已入库标讯（{storedItems.length}）
+                        </h3>
+                        <ul className="divide-y divide-line">
+                          {storedItems.map((item, index) => (
+                            <li
+                              key={`${item.externalId ?? index}`}
+                              className="flex items-center justify-between gap-3 py-2.5"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate text-[14px] font-medium text-ink">
+                                  {item.title}
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-3">
+                                {item.sourceUrl ? (
+                                  <a
+                                    href={item.sourceUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[13px] text-ink-muted hover:underline"
+                                  >
+                                    原文 ↗
+                                  </a>
+                                ) : null}
+                                {item.noticeId ? (
+                                  <Link
+                                    href={`/notices/${item.noticeId}`}
+                                    className="text-[13px] text-brand hover:underline"
+                                    onClick={() => setDetail(null)}
+                                  >
+                                    查看标讯
+                                  </Link>
+                                ) : (
+                                  <span className="text-[13px] text-ink-faint">—</span>
+                                )}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ) : null}
+                    {missedItems.length > 0 ? (
+                      <section>
+                        <h3 className="mb-1 text-[13px] font-semibold text-status-warn">
+                          扫描但未入库（{missedItems.length}）
+                        </h3>
+                        <ul className="divide-y divide-line rounded-md border border-status-warn/30 bg-status-warn/5">
+                          {missedItems.map((item, index) => (
+                            <li
+                              key={`missed-${item.externalId ?? index}`}
+                              className="px-3 py-2.5"
+                            >
+                              <div className="text-[13px] font-medium leading-5 text-ink">
+                                {item.title}
+                              </div>
+                              {item.reason ? (
+                                <div className="mt-0.5 text-[12px] leading-5 text-status-warn">
+                                  {item.reason}
+                                </div>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ) : null}
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="flex h-14 items-center justify-end border-t border-line px-5">

@@ -48,6 +48,8 @@ function parseItems(raw: string): CrawlRunItem[] {
         title: typeof item.title === "string" ? item.title : "（无标题）",
         sourceUrl:
           typeof item.sourceUrl === "string" ? item.sourceUrl : null,
+        stored: item.stored === false ? false : true,
+        reason: typeof item.reason === "string" ? item.reason : null,
       }));
   } catch {
     return [];

@@ -101,6 +101,57 @@ function emptyCollection(): CrccepCollectResult {
   };
 }
 
+interface CrccepMissedItem {
+  noticeId: null;
+  externalId: null;
+  title: string;
+  sourceUrl: null;
+  stored: false;
+  reason: string;
+}
+
+/** 扫描到但最终未入库的异常项（报名弹窗超时、失败等）。 */
+function collectMissedItems(
+  registration: CrccepRegisterResult,
+  collection: CrccepCollectResult,
+): CrccepMissedItem[] {
+  const missed: CrccepMissedItem[] = [];
+  for (const item of registration.details) {
+    if (item.status === "SKIPPED_NO_MODAL") {
+      missed.push({
+        noticeId: null,
+        externalId: null,
+        title: item.title,
+        sourceUrl: null,
+        stored: false,
+        reason: "报名弹窗等待超时，已跳过未入库",
+      });
+    } else if (item.status === "FAILED") {
+      missed.push({
+        noticeId: null,
+        externalId: null,
+        title: item.title,
+        sourceUrl: null,
+        stored: false,
+        reason: item.message || "报名失败，未入库",
+      });
+    }
+  }
+  for (const item of collection.details) {
+    if (item.status === "FAILED") {
+      missed.push({
+        noticeId: null,
+        externalId: null,
+        title: item.title,
+        sourceUrl: null,
+        stored: false,
+        reason: item.message || "详情采集失败，未入库",
+      });
+    }
+  }
+  return missed;
+}
+
 function mergeRegistration(
   target: CrccepRegisterResult,
   source: CrccepRegisterResult,
@@ -297,6 +348,12 @@ async function main(): Promise<void> {
           {
             limit: remaining,
             onProgress: async (current) => {
+              const mergedCollection = {
+                ...collectionTotal,
+                ...current,
+                items: [...collectionTotal.items, ...current.items],
+                details: [...collectionTotal.details, ...current.details],
+              };
               await prisma.crawlRun
                 .update({
                   where: { id: run.id },
@@ -306,6 +363,7 @@ async function main(): Promise<void> {
                     itemsJson: stringifyJson([
                       ...collectionTotal.items,
                       ...current.items,
+                      ...collectMissedItems(registrationTotal, mergedCollection),
                     ]),
                   },
                 })
@@ -326,15 +384,17 @@ async function main(): Promise<void> {
       collectionTotal.failed > 0 || collectionTotal.skippedNoFiles > 0
         ? "PARTIAL"
         : "SUCCESS";
+    const missedItems = collectMissedItems(registrationTotal, collectionTotal);
     await markRun(run.id, {
       status,
       scannedCount: collectionTotal.scanned,
       newCount: collectionTotal.collected,
-      itemsJson: stringifyJson(collectionTotal.items),
+      itemsJson: stringifyJson([...collectionTotal.items, ...missedItems]),
       errorMessage:
         `筛选：${appliedFilters.join("；")}；` +
         `上限 ${maxItems} 条；` +
         `报名成功 ${registrationTotal.registered}；` +
+        `无弹窗跳过 ${registrationTotal.skippedNoModal}；` +
         `采集 ${collectionTotal.collected} 条，重复 ${collectionTotal.skippedDuplicate}，` +
         `补充附件 ${collectionTotal.supplemented} 条，` +
         `无采购文件 ${collectionTotal.skippedNoFiles}，` +
