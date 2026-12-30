@@ -310,9 +310,6 @@ export default async function ActiveBidsPage({
       />
 
       <form method="get">
-        {deadlineSort === "deadline_desc" ? (
-          <input type="hidden" name="sort" value="deadline_desc" />
-        ) : null}
         <FilterBar
           actions={
             <>
@@ -355,8 +352,15 @@ export default async function ActiveBidsPage({
               ))}
             </select>
           </FilterField>
+          <FilterField label="排序" className="w-[150px]">
+            <select name="sort" defaultValue={deadlineSort} className="select w-full">
+              <option value="deadline_asc">截止时间升序</option>
+              <option value="deadline_desc">截止时间降序</option>
+            </select>
+          </FilterField>
           <DeadlineRangeField
             key={`deadline-${deadlineFrom}-${deadlineTo}`}
+            label="截止时间区间"
             initialFrom={deadlineFrom}
             initialTo={deadlineTo}
           />
