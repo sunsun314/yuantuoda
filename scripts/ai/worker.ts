@@ -302,10 +302,10 @@ async function processJob(
     return;
   }
 
-  const documentText = extractedDocuments
+  const fullDocumentText = extractedDocuments
     .map((document) => `## 文件：${document.name}\n${document.text}`)
-    .join("\n\n")
-    .slice(0, MAX_DOCUMENT_CHARS);
+    .join("\n\n");
+  const documentText = fullDocumentText.slice(0, MAX_DOCUMENT_CHARS);
   const systemPrompt = await systemPromptWithSkillRules(
     SYSTEM_PROMPT,
     "NOTICE_CLASSIFY",
@@ -444,7 +444,11 @@ async function processJob(
 
   // 解析后先做独立的 AI 分类（复杂/简单），再执行 AI 筛选，
   // 避免只依赖文档抽取提示词里的 classification 字段。
-  await classifyAndScreenNotice(job.id, opportunity.id, documentText);
+  await classifyAndScreenNotice(
+    job.id,
+    opportunity.id,
+    fullDocumentText.slice(0, 200_000),
+  );
 
   console.log(
     `[ai:worker] #${job.id} 成功：${opportunity.title}（${pages} 页，置信度 ${merged.confidence ?? "-"}）`,

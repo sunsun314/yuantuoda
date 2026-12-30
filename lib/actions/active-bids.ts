@@ -144,11 +144,15 @@ export async function listActiveBids(
 
     where.AND = and;
 
+    const deadlineSort = filters.sort === "deadline_desc" ? "desc" : "asc";
     const [total, rows] = await prisma.$transaction([
       prisma.opportunity.count({ where }),
       prisma.opportunity.findMany({
         where,
-        orderBy: [{ bidDeadline: "asc" }, { id: "asc" }],
+        orderBy: [
+          { bidDeadline: { sort: deadlineSort, nulls: "last" } },
+          { id: deadlineSort },
+        ],
         skip: (page - 1) * pageSize,
         take: pageSize,
         include: {

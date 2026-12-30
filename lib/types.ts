@@ -156,6 +156,18 @@ export interface ParsedNoticeMeta {
   filesCleanedAt?: string | null;
 }
 
+export interface ScreeningContextCache {
+  version: string;
+  textHash: string;
+  sourceLength: number;
+  mode: "DIRECT" | "COMPRESSED";
+  keyClauses: string | null;
+  summary: string | null;
+  paymentClause: string | null;
+  model: string | null;
+  generatedAt: string;
+}
+
 export interface ParsedNotice {
   classification: Classification;
   classificationReason?: string;
@@ -182,6 +194,8 @@ export interface ParsedNotice {
   missing: string[];
   requirements?: RequirementLine[];
   notice?: ParsedNoticeMeta;
+  /** 长文档筛选上下文缓存（关键条款摘录 + 分块摘要） */
+  screeningContext?: ScreeningContextCache;
 }
 
 /** opportunity.files / bid_files 元素 */
@@ -696,6 +710,8 @@ export type IdInput = string | number | bigint;
 
 export type NoticeListScope = "ACTIVE" | "VOIDED" | "ALL";
 
+export type DeadlineSort = "deadline_asc" | "deadline_desc";
+
 export interface ListNoticesParams {
   keyword?: string | null;
   /** 标讯状态范围：ACTIVE 正常标讯（默认）/ VOIDED 已作废 / ALL 全部 */
@@ -723,6 +739,8 @@ export interface ListNoticesParams {
   publishFrom?: string | null;
   /** 发布日期结束（YYYY-MM-DD，按 Asia/Shanghai 自然日，含当天） */
   publishTo?: string | null;
+  /** 截止时间排序：未传时沿用默认探测时间倒序 */
+  sort?: DeadlineSort | null;
   page?: number | null;
   pageSize?: number | null;
 }
@@ -1138,6 +1156,8 @@ export interface ListActiveBidsParams {
   publishFrom?: string | null;
   /** 发布日期结束（YYYY-MM-DD，按 Asia/Shanghai 自然日，含当天） */
   publishTo?: string | null;
+  /** 截止时间排序：默认升序 */
+  sort?: DeadlineSort | null;
   page?: number | null;
   pageSize?: number | null;
 }

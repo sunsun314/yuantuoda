@@ -263,11 +263,24 @@ export async function listNotices(
 
     if (and.length > 0) where.AND = and;
 
+    const orderBy: Prisma.OpportunityOrderByWithRelationInput[] =
+      filters.sort === "deadline_asc" || filters.sort === "deadline_desc"
+        ? [
+            {
+              bidDeadline: {
+                sort: filters.sort === "deadline_asc" ? "asc" : "desc",
+                nulls: "last",
+              },
+            },
+            { createdAt: "desc" },
+            { id: "desc" },
+          ]
+        : [{ createdAt: "desc" }, { id: "desc" }];
     const [total, rows] = await prisma.$transaction([
       prisma.opportunity.count({ where }),
       prisma.opportunity.findMany({
         where,
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        orderBy,
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),

@@ -95,8 +95,8 @@ ${JSON.stringify(
 系统辅助计算（按规则折算，不可改写；竣工验收/完工付款由你综合判断，不作为硬性拒绝条件）：
 ${JSON.stringify(derived, null, 2)}
 
-原文摘录：
+原文摘录/上下文：
 ---
-${ctx.rawText.slice(0, 8000)}
+${ctx.rawText.slice(0, 16000)}
 ---`;
 }

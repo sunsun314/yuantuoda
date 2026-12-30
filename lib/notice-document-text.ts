@@ -9,7 +9,7 @@ import { extractDocumentText, isSupportedDocument } from "../scripts/ai/document
 import { readFiles } from "./mappers";
 import type { DemoFile } from "./types";
 
-const MAX_CHARS = 50_000;
+const MAX_CHARS = 200_000;
 
 export async function loadNoticeDocumentText(
   files: DemoFile[],

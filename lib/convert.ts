@@ -114,14 +114,14 @@ export function shanghaiDateTimeString(
   return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")}`;
 }
 
-/** 默认截止日期筛选：今天起 3 个自然日（含今天）。 */
+/** 默认截止日期筛选：今天起 10 个自然日（含今天，即今天至今天后第 9 天）。 */
 export function defaultDeadlineDayRange(now: Date = new Date()): {
   from: string;
   to: string;
 } {
   const from = shanghaiDateString(now);
   const start = new Date(`${from}T00:00:00+08:00`);
-  const to = shanghaiDateString(new Date(start.getTime() + 2 * 86_400_000));
+  const to = shanghaiDateString(new Date(start.getTime() + 9 * 86_400_000));
   return { from, to };
 }
 

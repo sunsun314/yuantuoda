@@ -1038,27 +1038,163 @@ export async function collectRegisteredTenders(
       await sleep(COLLECT_DELAY_MS);
     }
     const views = listPage.getByText(VIEW_PATTERN);
-    const count = await views.count().catch(() => 0);
     let target: { view: Locator; row: Locator; title: string } | null = null;
 
-    for (let index = 0; index < count; index += 1) {
-      const view = views.nth(index);
-      if (!(await isVisible(view))) continue;
+    // 已处理行在 DOM 上打标，并一次性在浏览器内扫描出下一个未处理行，
+    // 避免每处理一条都通过 Playwright 逐行执行 findRowRoot / innerText（O(n²)）。
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const skippedKeys = Array.from(
+        new Set([
+          ...processed,
+          ...(skipTitles ? Array.from(skipTitles) : []),
+        ]),
+      );
+      const picked = await views
+        .evaluateAll((elements, normalizedKeys) => {
+          const processedKeys = new Set(normalizedKeys as string[]);
+          const buttonTextPattern =
+            /^(报名|立即报名|已报名|查看|查看详情|进行中|快速询价|询比采购)$/u;
+          for (let index = 0; index < elements.length; index += 1) {
+            const element = elements[index] as HTMLElement;
+            const visible =
+              Boolean(element.offsetParent !== null) ||
+              element.getClientRects().length > 0;
+            if (!visible) continue;
+            if (element.dataset.crccepCollected === "1") continue;
+
+            let row: Element | null = element.closest("tr") || element.closest("li");
+            if (!row) {
+              const classNames = [
+                "el-table__row",
+                "ant-table-row",
+                "el-card",
+                "ant-card",
+                "list-item",
+                "card",
+                "item",
+              ];
+              for (let ci = 0; ci < classNames.length && !row; ci += 1) {
+                let parent = element.parentElement;
+                while (parent) {
+                  if (
+                    typeof parent.className === "string" &&
+                    parent.className.includes(classNames[ci])
+                  ) {
+                    row = parent;
+                    break;
+                  }
+                  parent = parent.parentElement;
+                }
+              }
+            }
+            if (!row) {
+              let parent = element.parentElement;
+              for (let level = 1; level <= 8 && parent; level += 1) {
+                const text = (parent as HTMLElement).innerText || "";
+                let hasTitle = false;
+                for (const rawLine of text.split("\n")) {
+                  const line = rawLine.trim();
+                  if (
+                    line &&
+                    line.length >= 2 &&
+                    !buttonTextPattern.test(line)
+                  ) {
+                    hasTitle = true;
+                    break;
+                  }
+                }
+                if (hasTitle) {
+                  row = parent;
+                  break;
+                }
+                parent = parent.parentElement;
+              }
+            }
+            if (!row) row = element.parentElement?.parentElement ?? element;
+            const rowText = (row as HTMLElement).innerText || "";
+            let title = "";
+            let firstLine = "";
+            for (const rawLine of rowText.split("\n")) {
+              const line = rawLine.trim();
+              if (!line) continue;
+              if (!firstLine) firstLine = line;
+              if (
+                line.length >= 8 &&
+                !buttonTextPattern.test(line)
+              ) {
+                title = line;
+                break;
+              }
+            }
+            if (!title) title = firstLine || "(未识别标题)";
+            title = title.slice(0, 160);
+            const key = title
+              .normalize("NFKC")
+              .replace(/[\s\u3000]+/g, "")
+              .replace(
+                /[（）()【】\[\]「」『』《》〈〉<>:：,，.。;；、\-—_/\\|·•]/g,
+                "",
+              )
+              .replace(
+                /(询价公告|询价单|采购公告|招标公告|竞价公告|招募公告|询价|采购)$/g,
+                "",
+              )
+              .toLowerCase();
+            if (processedKeys.has(key)) {
+              element.dataset.crccepCollected = "1";
+              continue;
+            }
+            return { index, title };
+          }
+          return null;
+        }, skippedKeys)
+        .catch((error) => {
+          console.warn(
+            `[crawler:${SOURCE}] 选择下一条待查看标讯失败：`,
+            error instanceof Error ? error.message : error,
+          );
+          return null;
+        });
+      if (!picked) break;
+
+      const view = views.nth(picked.index);
       const row = await findRowRoot(view);
-      const title = await rowTitle(row);
+      const title = picked.title || (await rowTitle(row));
       const key = normalizeCrawlTitle(title);
-      if (processed.has(key)) continue;
+      if (processed.has(key)) {
+        await view
+          .evaluate((el) => {
+            (el as HTMLElement).dataset.crccepCollected = "1";
+          })
+          .catch(() => undefined);
+        continue;
+      }
       if (skipTitles?.has(key)) {
         processed.add(key);
+        await view
+          .evaluate((el) => {
+            (el as HTMLElement).dataset.crccepCollected = "1";
+          })
+          .catch(() => undefined);
         continue;
       }
       const rowTextForTime = await row.innerText().catch(() => "");
       if (isOlderThanCutoff(rowTextForTime, cutoff)) {
         processed.add(key);
         skipTitles?.add(key);
+        await view
+          .evaluate((el) => {
+            (el as HTMLElement).dataset.crccepCollected = "1";
+          })
+          .catch(() => undefined);
         continue;
       }
       target = { view, row, title };
+      await view
+        .evaluate((el) => {
+          (el as HTMLElement).dataset.crccepCollected = "1";
+        })
+        .catch(() => undefined);
       break;
     }
 

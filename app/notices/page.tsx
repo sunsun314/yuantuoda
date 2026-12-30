@@ -29,6 +29,7 @@ import { NoticeRestoreAction } from "@/components/notice-restore-action";
 import { NoticeVoidAction } from "@/components/notice-void-action";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
+import { SortableHeader } from "@/components/sortable-header";
 import { useToast } from "@/components/toast";
 import { Tooltip } from "@/components/tooltip";
 import { toNoticeListItem } from "@/components/view-adapters";
@@ -121,6 +122,9 @@ function NoticesContent() {
   const deadlineToParam = searchParams.get("deadlineTo") ?? "";
   const publishFrom = searchParams.get("publishFrom") ?? "";
   const publishTo = searchParams.get("publishTo") ?? "";
+  const rawSort = searchParams.get("sort");
+  const deadlineSort =
+    rawSort === "deadline_asc" || rawSort === "deadline_desc" ? rawSort : null;
   const expired = searchParams.get("expired") === "1";
   const defaultRange = defaultDeadlineDayRange();
   const hasExplicitDeadlineDates = Boolean(deadlineFromParam || deadlineToParam);
@@ -184,6 +188,7 @@ function NoticesContent() {
       deadlineTo: isActiveScope ? deadlineTo || undefined : undefined,
       publishFrom: publishFrom || undefined,
       publishTo: publishTo || undefined,
+      sort: deadlineSort,
       page,
       pageSize: PAGE_SIZE,
     })
@@ -222,6 +227,7 @@ function NoticesContent() {
     expired,
     publishFrom,
     publishTo,
+    deadlineSort,
     page,
     reloadToken,
   ]);
@@ -256,7 +262,7 @@ function NoticesContent() {
           : hasOtherFilter
             ? "筛选结果"
             : useDefaultDeadlineRange
-              ? "近 3 天截止标讯"
+              ? "近 10 天截止标讯"
               : deadlineRange === "all"
                 ? "全部进行中标讯"
                 : "筛选结果";
@@ -301,7 +307,19 @@ function NoticesContent() {
         if (deadlineToParam) params.set("deadlineTo", deadlineToParam);
       }
     }
+    if (deadlineSort) params.set("sort", deadlineSort);
     if (nextPage > 1) params.set("page", String(nextPage));
+    const query = params.toString();
+    return query ? `/notices?${query}` : "/notices";
+  };
+
+  const deadlineSortHref = () => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set(
+      "sort",
+      deadlineSort === "deadline_asc" ? "deadline_desc" : "deadline_asc",
+    );
+    params.delete("page");
     const query = params.toString();
     return query ? `/notices?${query}` : "/notices";
   };
@@ -356,6 +374,7 @@ function NoticesContent() {
     if (nextExpired) params.set("expired", "1");
     if (nextPublishFrom) params.set("publishFrom", nextPublishFrom);
     if (nextPublishTo) params.set("publishTo", nextPublishTo);
+    if (deadlineSort) params.set("sort", deadlineSort);
     if (nextIsActiveScope) {
       if (nextUnassigned) params.set("unassigned", "1");
       if (nextDeadlineFrom) params.set("deadlineFrom", nextDeadlineFrom);
@@ -471,7 +490,7 @@ function NoticesContent() {
     {
       key: "title",
       header: "标讯名称",
-      width: "w-[22%]",
+      width: "w-[21%]",
       render: (notice) => {
         const isVoided = notice.stage === "ABANDONED";
         const isFailed = notice.stage === "FAILED";
@@ -594,8 +613,20 @@ function NoticesContent() {
     },
     {
       key: "deadline",
-      header: "截止",
-      width: "w-[9%]",
+      header: (
+        <SortableHeader
+          label="截止时间"
+          href={deadlineSortHref()}
+          direction={
+            deadlineSort === "deadline_asc"
+              ? "asc"
+              : deadlineSort === "deadline_desc"
+                ? "desc"
+                : null
+          }
+        />
+      ),
+      width: "w-[10%]",
       render: (notice) => {
         const deadlineText = formatDateHour(notice.bidDeadline);
         return (
@@ -683,7 +714,13 @@ function NoticesContent() {
     <>
       <PageHeader
         title="AI 投标标讯"
-        subtitle={`${scopeLabel}共 ${total} 条 · 每页 ${PAGE_SIZE} 条 · 按探测时间倒序`}
+        subtitle={`${scopeLabel}共 ${total} 条 · 每页 ${PAGE_SIZE} 条 · ${
+          deadlineSort === "deadline_asc"
+            ? "按截止时间升序"
+            : deadlineSort === "deadline_desc"
+              ? "按截止时间降序"
+              : "按探测时间倒序"
+        }`}
         actions={
           <Link href="/notices/new" className={buttonClass()}>
             手工录入标讯

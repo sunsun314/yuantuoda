@@ -8,6 +8,7 @@ import { formatDateHour, formatDateTime } from "@/components/format";
 import { Money } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
 import { Pagination } from "@/components/pagination";
+import { SortableHeader } from "@/components/sortable-header";
 import { StatusTag } from "@/components/status-tag";
 import { listActiveBidOwners, listActiveBids } from "@/lib/actions/active-bids";
 import { defaultDeadlineDayRange } from "@/lib/convert";
@@ -44,6 +45,9 @@ export default async function ActiveBidsPage({
   const deadlineToParam = firstParam(params.deadlineTo);
   const publishFrom = firstParam(params.publishFrom);
   const publishTo = firstParam(params.publishTo);
+  const rawSort = firstParam(params.sort);
+  const deadlineSort =
+    rawSort === "deadline_desc" ? "deadline_desc" : "deadline_asc";
   const defaultRange = defaultDeadlineDayRange();
   const hasExplicitDeadlineDates = Boolean(deadlineFromParam || deadlineToParam);
   const useDefaultDeadlineRange =
@@ -70,6 +74,7 @@ export default async function ActiveBidsPage({
       deadlineTo: deadlineTo || undefined,
       publishFrom: publishFrom || undefined,
       publishTo: publishTo || undefined,
+      sort: deadlineSort,
       page,
       pageSize: PAGE_SIZE,
     }),
@@ -105,7 +110,7 @@ export default async function ActiveBidsPage({
     Boolean(deadlineFromParam || deadlineToParam) ||
     Boolean(publishFrom || publishTo);
 
-  const hrefForPage = (nextPage: number) => {
+  const buildHref = (options: { nextPage?: number; sort?: string } = {}) => {
     const query = new URLSearchParams();
     if (keyword) query.set("keyword", keyword);
     if (stage !== "ALL") query.set("stage", stage);
@@ -118,10 +123,19 @@ export default async function ActiveBidsPage({
     }
     if (publishFrom) query.set("publishFrom", publishFrom);
     if (publishTo) query.set("publishTo", publishTo);
+    const nextSort = options.sort ?? deadlineSort;
+    if (nextSort === "deadline_desc") query.set("sort", "deadline_desc");
+    const nextPage = options.nextPage ?? page;
     if (nextPage > 1) query.set("page", String(nextPage));
     const value = query.toString();
     return value ? `/opportunities?${value}` : "/opportunities";
   };
+  const hrefForPage = (nextPage: number) => buildHref({ nextPage });
+  const deadlineSortHref = () =>
+    buildHref({
+      nextPage: 1,
+      sort: deadlineSort === "deadline_desc" ? "deadline_asc" : "deadline_desc",
+    });
 
   const columns: DataTableColumn<ActiveBidListItem>[] = [
     {
@@ -185,7 +199,13 @@ export default async function ActiveBidsPage({
     },
     {
       key: "deadline",
-      header: "截止时间",
+      header: (
+        <SortableHeader
+          label="截止时间"
+          href={deadlineSortHref()}
+          direction={deadlineSort === "deadline_desc" ? "desc" : "asc"}
+        />
+      ),
       width: "w-[10%]",
       render: (item) => {
         const deadlineText = formatDateTime(item.bidDeadline);
@@ -290,6 +310,9 @@ export default async function ActiveBidsPage({
       />
 
       <form method="get">
+        {deadlineSort === "deadline_desc" ? (
+          <input type="hidden" name="sort" value="deadline_desc" />
+        ) : null}
         <FilterBar
           actions={
             <>

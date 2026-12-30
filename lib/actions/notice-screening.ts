@@ -15,6 +15,7 @@ import { resolveCategoryName } from "../category-dict";
 import { stringifyJson } from "../json";
 import { readFiles, readParsed } from "../mappers";
 import { loadNoticeDocumentText } from "../notice-document-text";
+import { prepareScreeningContext } from "../notice-screening-context";
 import {
   correctAiScreeningResult,
   extractScreeningSignals,
@@ -122,8 +123,21 @@ export async function screenNotice(input: {
       (await loadNoticeDocumentText(readFiles(row.files))) ||
       row.rawText ||
       "";
+    const preparedContext = await prepareScreeningContext({
+      documentText,
+      config,
+      existingCache: parsed?.screeningContext ?? null,
+    });
     const signals = extractScreeningSignals(documentText, parsed?.fields ?? {});
-    const fields = mergeScreeningSignals(parsed?.fields ?? {}, signals);
+    let fields = mergeScreeningSignals(parsed?.fields ?? {}, signals);
+    if (
+      (fields.payment === null ||
+        fields.payment === undefined ||
+        String(fields.payment).trim() === "") &&
+      preparedContext.paymentClause
+    ) {
+      fields = { ...fields, payment: preparedContext.paymentClause.slice(0, 600) };
+    }
     const ruleDecision = screeningRuleDecision(row.source, {
       ...signals,
       depositAmount: fields.depositAmount ?? signals.depositAmount,
@@ -180,7 +194,7 @@ export async function screenNotice(input: {
           unit: item.unit,
           qty: item.qty,
         })),
-        rawText: documentText,
+        rawText: preparedContext.promptText,
       };
 
       try {
@@ -243,6 +257,9 @@ export async function screenNotice(input: {
       screenedAt: screenedAt.toISOString(),
       screeningSource: source,
       fields,
+      ...(preparedContext.cache
+        ? { screeningContext: preparedContext.cache }
+        : {}),
     };
 
     await prisma.opportunity.update({

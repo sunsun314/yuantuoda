@@ -43,6 +43,8 @@ export async function chatJson(params: {
   system: string;
   user: string;
   timeoutMs?: number;
+  /** 单次回复最大输出 token，默认 4096 */
+  maxTokens?: number;
 }): Promise<DeepSeekJsonResult> {
   const startedAt = Date.now();
   const response = await fetch(`${params.config.baseUrl}/chat/completions`, {
@@ -54,7 +56,7 @@ export async function chatJson(params: {
     body: JSON.stringify({
       model: params.config.model,
       temperature: 0.1,
-      max_tokens: 4096,
+      max_tokens: params.maxTokens ?? 4096,
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: params.system },
