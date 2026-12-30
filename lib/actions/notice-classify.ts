@@ -83,14 +83,17 @@ export async function classifyNotice(input: {
     const rules = await loadActiveSkillRules("NOTICE_CLASSIFY");
     const config = getDeepSeekConfig();
 
-    const documentText =
+    const pageText = row.rawText ?? "";
+    const attachmentText =
       input.documentText?.trim() ||
       (await loadNoticeDocumentText(readFiles(row.files))) ||
-      row.rawText ||
       "";
+    const documentText = attachmentText || pageText;
+    // 页面独立字段（如鲁班「保证金:2500元」）不在附件里，信号识别需要合并两者。
+    const signalText = [pageText, attachmentText].filter(Boolean).join("\n");
     const fields = mergeScreeningSignals(
       parsed?.fields ?? {},
-      extractScreeningSignals(documentText, parsed?.fields ?? {}),
+      extractScreeningSignals(signalText, parsed?.fields ?? {}),
     );
 
     let classification: Classification;

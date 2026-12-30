@@ -118,17 +118,21 @@ export async function screenNotice(input: {
     const rules = await loadActiveSkillRules("NOTICE_SCREENING");
     const config = getDeepSeekConfig();
 
-    const documentText =
+    const pageText = row.rawText ?? "";
+    const attachmentText =
       input.documentText?.trim() ||
       (await loadNoticeDocumentText(readFiles(row.files))) ||
-      row.rawText ||
       "";
+    const documentText = attachmentText || pageText;
+    // 保证金 / CA 等平台字段在公告页正文里（页面 rawText），不一定出现在附件中；
+    // 结构化信号需要同时看页面原文和附件文本。
+    const signalText = [pageText, attachmentText].filter(Boolean).join("\n");
     const preparedContext = await prepareScreeningContext({
       documentText,
       config,
       existingCache: parsed?.screeningContext ?? null,
     });
-    const signals = extractScreeningSignals(documentText, parsed?.fields ?? {});
+    const signals = extractScreeningSignals(signalText, parsed?.fields ?? {});
     let fields = mergeScreeningSignals(parsed?.fields ?? {}, signals);
     if (
       (fields.payment === null ||

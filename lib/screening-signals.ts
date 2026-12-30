@@ -78,22 +78,41 @@ function detectDeposit(text: string): {
   const evidence = evidenceAround(source, firstIndex, 3);
   const compactText = compact(source);
 
+  // 鲁班网平台详情页的「保证金:0元」经常是未填写时的默认值，
+  // 而询价书附件中会明确写「保证金金额：2000元」；附件里的明确正金额优先。
+  const fieldAmounts: Array<{ value: number; text: string }> = [];
+  const fieldRe =
+    /(?<!质量|履约|平台|农民工工资|诚信|工资)保证金(?:金额)?\s*[:：]\s*(?:人民币)?\s*([0-9][0-9,，]*(?:\.[0-9]+)?)\s*(万元|万|元)?/g;
+  let fieldMatch: RegExpExecArray | null;
+  while ((fieldMatch = fieldRe.exec(source))) {
+    fieldAmounts.push({
+      value: amountToYuan(fieldMatch[1], fieldMatch[2] ?? "元"),
+      text: compact(fieldMatch[0]),
+    });
+  }
+  const positiveField = fieldAmounts.find((item) => item.value > 0);
+  if (positiveField) {
+    return {
+      mentioned: true,
+      amount: positiveField.value,
+      required: true,
+      zeroConfirmed: false,
+      evidence: positiveField.text.slice(0, 140),
+    };
+  }
+  const zeroField = fieldAmounts.find((item) => item.value === 0);
+
   // 只有明确提及「投标保证金」时才可能视为需要缴纳；
   // 仅泛泛提及保证金但未明确为投标保证金的，按投标保证金 0 处理。
   const bidMatches = [...compactText.matchAll(/投标保证金/g)];
   if (bidMatches.length === 0) {
-    // 兼容鲁班网等平台详情页独立字段行：「保证金:2300元 / 保证金:0元」
-    const fieldMatch = source.match(
-      /(?:^|\r?\n)\s*保证金(?:金额)?\s*[:：]\s*(?:人民币)?\s*([0-9][0-9,，]*(?:\.[0-9]+)?)\s*(万元|万|元)?/,
-    );
-    if (fieldMatch) {
-      const value = amountToYuan(fieldMatch[1], fieldMatch[2] ?? "元");
+    if (zeroField) {
       return {
         mentioned: true,
-        amount: value,
-        required: value > 0,
-        zeroConfirmed: value === 0,
-        evidence: compact(fieldMatch[0]).slice(0, 140),
+        amount: 0,
+        required: false,
+        zeroConfirmed: true,
+        evidence: zeroField.text.slice(0, 140),
       };
     }
     return { mentioned: true, amount: 0, required: false, zeroConfirmed: false, evidence };
@@ -152,12 +171,13 @@ function detectDeposit(text: string): {
 
   if (unique.length === 0) {
     // 明确金额为 0 视为无需缴纳；只有 depositRequired=true 但无金额时不视为需要保证金。
+    const explicitZero = sawZero || Boolean(zeroField);
     return {
       mentioned: true,
-      amount: sawZero ? 0 : null,
-      required: sawZero ? false : null,
-      zeroConfirmed: sawZero,
-      evidence,
+      amount: explicitZero ? 0 : null,
+      required: explicitZero ? false : null,
+      zeroConfirmed: explicitZero,
+      evidence: zeroField?.text.slice(0, 140) ?? evidence,
     };
   }
 
