@@ -128,7 +128,8 @@ export async function GET(
       const workbook = XLSX.read(data, { type: "buffer" });
       const sections = workbook.SheetNames.map((sheetName) => {
         const sheet = workbook.Sheets[sheetName];
-        if (!sheet) return "";
+        // 空工作表没有 !ref，sheet_to_html 会抛异常，导致整个预览被误判为文件已清理。
+        if (!sheet || !sheet["!ref"]) return "";
         const html = XLSX.utils.sheet_to_html(sheet, {
           id: `sheet-${sheetName}`,
         });
@@ -168,10 +169,10 @@ export async function GET(
     );
   } catch {
     return new Response(
-      `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8" /><title>文件已清理或不存在</title></head>` +
+      `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8" /><title>文件预览失败或不存在</title></head>` +
         `<body style="margin:0;padding:48px 24px;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;color:#374151;text-align:center;background:#f5f6f8;">` +
-        `<h1 style="font-size:18px;color:#111827;">文件已清理或不存在</h1>` +
-        `<p style="font-size:13px;">该文件可能因标讯已截止且未完成投标而被系统自动清理。</p>` +
+        `<h1 style="font-size:18px;color:#111827;">文件预览失败或不存在</h1>` +
+        `<p style="font-size:13px;">文件可能已清理，或该文件格式异常、暂不支持在线预览；请尝试下载原文件。</p>` +
         `</body></html>`,
       {
         status: 404,

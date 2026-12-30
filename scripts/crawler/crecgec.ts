@@ -348,14 +348,23 @@ async function findNextCandidates(
       for (const row of rows) {
         if (candidates.length >= limit) break;
         scanned += 1;
-        const pendingTitleKey = `${row.purchaser.trim()}\u0000${normalizeCrawlTitle(row.title)}`;
+        // 鲁班列表偶尔会重复展示同一标题（不同 externalId / 不同列表采购方文案），
+        // 本轮内先按标准化标题去重，避免同一公告被处理两次。
+        const pendingTitleKey = normalizeCrawlTitle(row.title);
         if (pendingTitleKeys.has(pendingTitleKey)) continue;
 
-        const byTitle = await findCrawlDuplicate({
+        let byTitle = await findCrawlDuplicate({
           source: SOURCE,
           title: row.title,
           purchaser: row.purchaser,
         });
+        if (!byTitle.duplicate) {
+          // 列表采购方文案可能与详情页不一致，再按同来源标准化标题兜底判重。
+          byTitle = await findCrawlDuplicate({
+            source: SOURCE,
+            title: row.title,
+          });
+        }
         if (byTitle.duplicate) {
           console.log(
             `[crawler:crecgec] 跳过已存在公告 ${row.title.slice(0, 40)}（${byTitle.matchBy}）`,
@@ -538,6 +547,10 @@ async function processCandidate(
   next: Candidate,
   runId: number,
 ): Promise<CollectedNotice | null> {
+  // 鲁班详情页是 hash 路由 SPA：直接 page.goto 到另一个 #/notice/... 只会改 hash，
+  // 不会销毁上一个详情页的 DOM，容易读到上一条公告的标题/正文，却配上当前商机的附件。
+  // 先离开当前文档，强制完整加载目标详情页。
+  await page.goto("about:blank", { waitUntil: "domcontentloaded" }).catch(() => undefined);
   await page.goto(next.href, { waitUntil: "domcontentloaded", timeout: 60_000 });
   await Promise.race([
     page.locator("h1").first().waitFor({ state: "visible", timeout: 15_000 }),
@@ -592,7 +605,22 @@ async function processCandidate(
     next.externalId,
   );
 
-  const supplierPage = await openSupplierResponseInquiry(page, context);
+  const supplierExpectedTokens = [
+    projectCode,
+    tenderCode,
+    purchaser,
+    title,
+    rawTitle,
+    ...bodyLineItems.slice(0, 5).map((item) => item.name),
+  ].filter(
+    (value): value is string =>
+      typeof value === "string" && value.trim().length >= 4,
+  );
+  const supplierPage = await openSupplierResponseInquiry(
+    page,
+    context,
+    supplierExpectedTokens,
+  );
   let supplierFiles: DemoFile[] = [];
   let supplierPageTables: PageTableSnapshot[] = [];
   let supplierLineItems: ExtractedItem[] = [];

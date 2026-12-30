@@ -78,7 +78,8 @@ export function safeFileName(value: string, fallback = "file"): string {
   const safeBase =
     base
       .replace(/[^A-Za-z0-9._-]+/g, "-")
-      .replace(/^-+|-+$/g, "")
+      .replace(/\.{2,}/g, ".")
+      .replace(/^[-.]+|[-.]+$/g, "")
       .slice(0, 80) || fallback;
   const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : "";
   return safeExt ? `${safeBase}.${safeExt}` : safeBase;

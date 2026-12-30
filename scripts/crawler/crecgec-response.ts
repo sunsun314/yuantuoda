@@ -70,6 +70,38 @@ async function isVisible(locator: Locator): Promise<boolean> {
   return locator.isVisible().catch(() => false);
 }
 
+function normalizeMatchText(value: string): string {
+  return value
+    .normalize("NFKC")
+    .replace(/[\s\-—_（）()【】\[\]{}：:、，,。.；;/\\]+/g, "")
+    .toLowerCase();
+}
+
+function expectedTokenMatched(body: string, tokens: string[]): boolean {
+  if (tokens.length === 0) return true;
+  const haystack = normalizeMatchText(body);
+  return tokens.some((token) => {
+    const needle = normalizeMatchText(token);
+    return needle.length >= 4 && haystack.includes(needle);
+  });
+}
+
+async function waitForSupplierPageMatch(
+  page: Page,
+  expectedTokens: string[],
+  timeoutMs = 20_000,
+): Promise<boolean> {
+  if (expectedTokens.length === 0) return true;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (page.isClosed()) return false;
+    const body = await page.locator("body").innerText().catch(() => "");
+    if (expectedTokenMatched(body, expectedTokens)) return true;
+    await page.waitForTimeout(500);
+  }
+  return false;
+}
+
 async function inquiryInfoContentReady(page: Page): Promise<boolean> {
   const body = await page.locator("body").innerText().catch(() => "");
   return /标的明细|附件列表/.test(body);
@@ -250,6 +282,7 @@ async function clickAttachmentListTab(page: Page): Promise<boolean> {
 export async function openSupplierResponseInquiry(
   detailPage: Page,
   context: BrowserContext,
+  expectedTokens: string[] = [],
 ): Promise<Page | null> {
   const button = detailPage.getByRole("button", { name: /我要响应/ }).first();
   const fallback = detailPage.getByText("我要响应", { exact: true }).first();
@@ -308,6 +341,16 @@ export async function openSupplierResponseInquiry(
   }
   console.log(`[crawler:crecgec] 已进入供应商页面：${targetPage.url()}`);
   await clickInquiryInfoTab(targetPage);
+  if (expectedTokens.length > 0) {
+    const matched = await waitForSupplierPageMatch(targetPage, expectedTokens);
+    if (!matched) {
+      console.warn(
+        `[crawler:crecgec] 供应商页面内容与当前公告不匹配，跳过供应商页附件：${targetPage.url()}`,
+      );
+      if (newPage) await newPage.close().catch(() => undefined);
+      return null;
+    }
+  }
   return targetPage;
 }
 

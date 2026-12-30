@@ -183,21 +183,72 @@ function detectCa(text: string): {
   required: boolean | null;
   evidence: string | null;
 } {
-  const caRe =
-    /CA证书|CA锁|CA数字证书|\bCA\b|数字证书|电子签章|电子印章|UKey|USBKey/i;
-  const match = caRe.exec(text);
-  const mentioned = Boolean(match);
-  if (!mentioned || !match) {
+  const source = text || "";
+  const strongRe = /CA证书|CA锁|CA数字证书|\bCA\b|数字证书|UKey|USBKey/gi;
+  const weakRe = /电子签章|电子印章/gi;
+  const contractContextRe = /合同|智慧印章|签约平台|签约|履约|实体印章/;
+  const bidContextRe = /投标|报价|响应|开标|投标文件|报价文件/;
+
+  const sentenceAround = (index: number, length: number): string => {
+    const leftBoundary = Math.max(
+      source.lastIndexOf("。", index - 1),
+      source.lastIndexOf("；", index - 1),
+      source.lastIndexOf(";", index - 1),
+      source.lastIndexOf("\n", index - 1),
+    );
+    const rightCandidates = [
+      source.indexOf("。", index + length),
+      source.indexOf("；", index + length),
+      source.indexOf(";", index + length),
+      source.indexOf("\n", index + length),
+    ].filter((value) => value >= 0);
+    const rightBoundary =
+      rightCandidates.length > 0
+        ? Math.min(...rightCandidates)
+        : source.length;
+    return source.slice(leftBoundary + 1, rightBoundary + 1);
+  };
+
+  const validMatches: Array<{ index: number; length: number; context: string }> = [];
+  const scan = (pattern: RegExp, weak: boolean) => {
+    pattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(source))) {
+      const context = sentenceAround(match.index, match[0].length);
+      const contractContext = contractContextRe.test(context);
+      const bidContext = bidContextRe.test(context);
+      if (weak) {
+        // 电子签章/电子印章仅用于投标/报价/响应等阶段才视为 CA 要求；
+        // 合同签订、智慧印章平台等履约阶段描述直接排除。
+        if (!bidContext || contractContext) continue;
+      } else if (contractContext && !bidContext) {
+        continue;
+      }
+      validMatches.push({
+        index: match.index,
+        length: match[0].length,
+        context,
+      });
+    }
+  };
+  scan(strongRe, false);
+  scan(weakRe, true);
+  validMatches.sort((a, b) => a.index - b.index);
+
+  if (validMatches.length === 0) {
     return { mentioned: false, required: null, evidence: null };
   }
 
-  const evidence = evidenceAround(text, match.index, match[0].length);
+  const first = validMatches[0];
+  const evidence = evidenceAround(source, first.index, first.length);
+  const contexts = validMatches.map((item) => item.context).join("\n");
+
   const noCa =
     /(?:无需|不需|不需要|不要求|不办理|无需办理|无需使用|免办|不采用|不用)[^。；\n，,]{0,20}(?:CA|数字证书|电子签章|电子印章|UKey|USBKey)/i.test(
-      text,
+      contexts,
     ) ||
     /(?:CA|数字证书|电子签章|电子印章|UKey|USBKey)[^。；\n，,]{0,12}(?:无需|不需要|不要求|不办理|免办)/i.test(
-      text,
+      contexts,
     );
   if (noCa) {
     return { mentioned: true, required: false, evidence };
@@ -205,10 +256,10 @@ function detectCa(text: string): {
 
   const required =
     /(?:需要|需|须|必须|应|要求|办理|申请|购买|使用|采用)[^。；\n]{0,20}(?:CA证书|CA锁|CA数字证书|\bCA\b|数字证书|电子签章|电子印章|UKey|USBKey)/i.test(
-      text,
+      contexts,
     ) ||
     /(?:CA证书|CA锁|CA数字证书|\bCA\b|数字证书|电子签章|电子印章|UKey|USBKey)[^。；\n]{0,12}(?:办理|购买|使用|申请|签章|加密|锁)/i.test(
-      text,
+      contexts,
     );
 
   return { mentioned: true, required: required ? true : null, evidence };
@@ -449,8 +500,9 @@ export function mergeScreeningSignals(
       signals.depositMentioned || fields.depositMentioned === true,
     depositAmount,
     depositRequired,
-    caMentioned: signals.caMentioned || fields.caMentioned === true,
-    caRequired: signals.caRequired ?? fields.caRequired ?? null,
+    // CA 只认当前原文的确定性识别结果，清除历史解析残留的误判字段
+    caMentioned: signals.caMentioned,
+    caRequired: signals.caMentioned ? signals.caRequired : null,
     paymentCycleMaxDays:
       signals.paymentCycleMaxDays ?? fields.paymentCycleMaxDays ?? null,
     paymentCycleExceedsLimit:
