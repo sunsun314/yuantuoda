@@ -178,7 +178,7 @@ export async function getCost(
 
 /**
  * 保存最终确认卡：saveCost({ opportunityId, goodsCost, freightCost, taxCost, otherCost, targetMargin })
- * - 校验非负、毛利率 0~0.9；
+ * - 校验非负、毛利率不设上限（按成本追加利润点）；
  * - 服务端重算落地成本与建议报价；
  * - 金额 / 毛利率发生变化时清空签署信息，需要重新签署；
  * - 写 operation_log（cost.save）。
@@ -209,11 +209,11 @@ export async function saveCost(
   }
 
   const marginRaw = Number(input.targetMargin);
-  if (!Number.isFinite(marginRaw) || marginRaw < 0 || marginRaw > 0.9) {
+  if (!Number.isFinite(marginRaw) || marginRaw < 0) {
     return {
       ok: false,
       code: "INVALID_INPUT",
-      error: "目标毛利率必须在 0% 到 90% 之间",
+      error: "目标毛利率不能为负数",
     };
   }
   const targetMargin = round2(marginRaw);

@@ -54,6 +54,24 @@ const VIEW_PATTERN = /^(查看|查看详情)$/;
 /** 每条公告采集后的间隔 / 每个附件下载间隔，可通过环境变量调整，设为 0 关闭。 */
 export const COLLECT_DELAY_MS = envDelayMs("CRCCEP_COLLECT_DELAY_MS", 3000);
 export const DOWNLOAD_DELAY_MS = envDelayMs("CRCCEP_DOWNLOAD_DELAY_MS", 500);
+/** 重复标讯附件核对冷却时间，默认 4 小时；设为 0 关闭冷却。 */
+const FILE_CHECK_COOLDOWN_HOURS = (() => {
+  const raw = Number(process.env.CRCCEP_FILE_CHECK_INTERVAL_HOURS ?? "4");
+  return Number.isFinite(raw) && raw >= 0 ? raw : 4;
+})();
+const FILE_CHECK_COOLDOWN_MS = FILE_CHECK_COOLDOWN_HOURS * 60 * 60 * 1000;
+
+function shouldSkipDuplicateFileCheck(
+  parsedJson: string | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (FILE_CHECK_COOLDOWN_MS <= 0) return false;
+  const checkedAtRaw = readParsed(parsedJson)?.notice?.lastFileCheckedAt;
+  if (!checkedAtRaw) return false;
+  const checkedAt = Date.parse(checkedAtRaw);
+  if (!Number.isFinite(checkedAt)) return false;
+  return now.getTime() - checkedAt < FILE_CHECK_COOLDOWN_MS;
+}
 
 const FILE_EXTENSION_PATTERN =
   /\.(pdf|docx?|xlsx?|zip|rar|7z)(?:$|[?#])/i;
@@ -680,10 +698,46 @@ async function supplementExistingFiles(
     parsedJson: string | null;
   },
 ): Promise<DemoFile[]> {
-  const entries = await collectAttachmentEntries(context, detailPage);
-  if (entries.length === 0) return [];
-
+  const now = new Date();
+  const parsed = readParsed(existing.parsedJson) ?? {
+    classification: "UNKNOWN" as const,
+    fields: {},
+    missing: [],
+  };
   const existingFiles = readFiles(existing.files);
+  const persistCheckResult = async (downloaded: DemoFile[]): Promise<DemoFile[]> => {
+    const previousNames = parsed.notice?.fileSupplementNames ?? [];
+    const nextParsed = {
+      ...parsed,
+      notice: {
+        ...(parsed.notice ?? { status: "NEW" as const }),
+        lastFileCheckedAt: now.toISOString(),
+        ...(downloaded.length > 0
+          ? {
+              fileSupplementedAt: now.toISOString(),
+              fileSupplementNames: [
+                ...new Set([...previousNames, ...downloaded.map((file) => file.name)]),
+              ].slice(-30),
+            }
+          : {}),
+      },
+    };
+    await prisma.opportunity.update({
+      where: { id: existing.id },
+      data: {
+        ...(downloaded.length > 0
+          ? { files: stringifyJson([...existingFiles, ...downloaded]) }
+          : {}),
+        parsedJson: stringifyJson(nextParsed),
+        updatedAt: now,
+      },
+    });
+    return downloaded;
+  };
+
+  const entries = await collectAttachmentEntries(context, detailPage);
+  if (entries.length === 0) return persistCheckResult([]);
+
   const existingNames = new Set(
     existingFiles.map((file) => normalizeAttachmentName(file.name)),
   );
@@ -696,7 +750,7 @@ async function supplementExistingFiles(
   const newEntries = [...sourceEntries.entries()]
     .filter(([key]) => !existingNames.has(key))
     .map(([, entry]) => entry);
-  if (newEntries.length === 0) return [];
+  if (newEntries.length === 0) return persistCheckResult([]);
 
   const externalId =
     existing.externalId?.trim() ||
@@ -707,34 +761,7 @@ async function supplementExistingFiles(
     const file = await entry.download(externalId, existingFiles.length + offset);
     if (file) downloaded.push(file);
   }
-  if (downloaded.length === 0) return [];
-
-  const now = new Date();
-  const parsed = readParsed(existing.parsedJson) ?? {
-    classification: "UNKNOWN" as const,
-    fields: {},
-    missing: [],
-  };
-  const previousNames = parsed.notice?.fileSupplementNames ?? [];
-  const nextParsed = {
-    ...parsed,
-    notice: {
-      ...(parsed.notice ?? { status: "NEW" as const }),
-      fileSupplementedAt: now.toISOString(),
-      fileSupplementNames: [
-        ...new Set([...previousNames, ...downloaded.map((file) => file.name)]),
-      ].slice(-30),
-    },
-  };
-  await prisma.opportunity.update({
-    where: { id: existing.id },
-    data: {
-      files: stringifyJson([...existingFiles, ...downloaded]),
-      parsedJson: stringifyJson(nextParsed),
-      updatedAt: now,
-    },
-  });
-  return downloaded;
+  return persistCheckResult(downloaded);
 }
 
 async function collectDetail(
@@ -1072,6 +1099,7 @@ export async function collectRegisteredTenders(
     });
     if (preDuplicate.duplicate) {
       let supplementedFiles: DemoFile[] = [];
+      let skippedFileCheck = false;
       if (preDuplicate.existingId !== null) {
         const existing = await prisma.opportunity.findUnique({
           where: { id: preDuplicate.existingId },
@@ -1099,27 +1127,30 @@ export async function collectRegisteredTenders(
                 );
               });
           }
-          let duplicateDetail: Awaited<ReturnType<typeof openDetail>> | null = null;
-          try {
-            duplicateDetail = await openDetail(context, listPage, target.view);
-            supplementedFiles = await supplementExistingFiles(
-              context,
-              duplicateDetail.page,
-              existing,
-            );
-            if (supplementedFiles.length > 0) {
-              result.supplemented += 1;
-              console.log(
-                `[crawler:${SOURCE}] 已有标讯补充附件：${target.title}（新增 ${supplementedFiles.length} 个）`,
+          skippedFileCheck = shouldSkipDuplicateFileCheck(existing.parsedJson);
+          if (!skippedFileCheck) {
+            let duplicateDetail: Awaited<ReturnType<typeof openDetail>> | null = null;
+            try {
+              duplicateDetail = await openDetail(context, listPage, target.view);
+              supplementedFiles = await supplementExistingFiles(
+                context,
+                duplicateDetail.page,
+                existing,
               );
+              if (supplementedFiles.length > 0) {
+                result.supplemented += 1;
+                console.log(
+                  `[crawler:${SOURCE}] 已有标讯补充附件：${target.title}（新增 ${supplementedFiles.length} 个）`,
+                );
+              }
+            } catch (error) {
+              console.warn(
+                `[crawler:${SOURCE}] 重复标讯附件核对失败：${target.title}`,
+                error instanceof Error ? error.message : error,
+              );
+            } finally {
+              if (duplicateDetail) await duplicateDetail.close();
             }
-          } catch (error) {
-            console.warn(
-              `[crawler:${SOURCE}] 重复标讯附件核对失败：${target.title}`,
-              error instanceof Error ? error.message : error,
-            );
-          } finally {
-            if (duplicateDetail) await duplicateDetail.close();
           }
         }
       }
@@ -1131,7 +1162,9 @@ export async function collectRegisteredTenders(
         message:
           supplementedFiles.length > 0
             ? `已存在（${preDuplicate.matchBy}），补充附件 ${supplementedFiles.length} 个`
-            : `已存在（${preDuplicate.matchBy}）`,
+            : skippedFileCheck
+              ? `已存在（${preDuplicate.matchBy}），${FILE_CHECK_COOLDOWN_HOURS}小时内已核对附件`
+              : `已存在（${preDuplicate.matchBy}）`,
       });
       continue;
     }

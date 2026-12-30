@@ -12,7 +12,7 @@
  *
  * 职责：
  * 1) 转调真实 Server Action（lib/actions/cost.ts、document.ts）；
- * 2) 把返回值归一化成页面稳定形状：Decimal 字符串 → number、毛利率 12 → 0.12、
+ * 2) 把返回值归一化成页面稳定形状：Decimal 字符串 → number、毛利率按小数存储、
  *    文件字段兜底。
  *
  * 页面不直接 import lib/actions/*，后端拆文件时只改这里。
@@ -75,11 +75,10 @@ function money(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-/** 毛利率契约是 0-1；后端若按百分数返回（12），这里统一折回 0.12。 */
+/** 毛利率契约是小数（例如 0.12 表示 12%，1.5 表示 150%）；按成本追加利润点口径，不设上限。 */
 function toMargin(value: unknown): number {
   const parsed = num(value, 0);
-  const ratio = parsed > 1 ? parsed / 100 : parsed;
-  return Math.min(Math.max(ratio, 0), 0.99);
+  return Math.max(parsed, 0);
 }
 
 function toFileType(value: unknown): DemoFileType {
@@ -115,8 +114,7 @@ export function toCostSheet(raw: unknown, opportunityId: string): CostSheet {
   const landedCost = num(row.landedCost ?? row.landed_cost, money(goodsCost + freightCost + taxCost + otherCost));
   const targetMargin = toMargin(row.targetMargin ?? row.target_margin);
   const suggested = numOrNull(row.suggestedPrice ?? row.suggested_price);
-  const computed =
-    targetMargin >= 0.99 ? landedCost : money(landedCost / (1 - targetMargin));
+  const computed = money(landedCost * (1 + targetMargin));
 
   return {
     opportunityId: text(row.opportunityId ?? row.opportunity_id, opportunityId),
@@ -201,7 +199,7 @@ export async function persistCost(
           otherCost: money(input.otherCost),
           landedCost,
           targetMargin: input.targetMargin,
-          suggestedPrice: money(landedCost / (1 - input.targetMargin)),
+          suggestedPrice: money(landedCost * (1 + input.targetMargin)),
           signedAt: null,
           signedBy: null,
         },

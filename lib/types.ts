@@ -146,6 +146,8 @@ export interface ParsedNoticeMeta {
   convertedAt?: string | null;
   convertedBy?: string | null;
   rejectedReason?: string | null;
+  /** 最近一次重复标讯附件核对时间（用于核对冷却） */
+  lastFileCheckedAt?: string | null;
   /** 爬虫检测到重复标讯但源站补充了附件时记录时间 */
   fileSupplementedAt?: string | null;
   /** 后续补充的文件名列表 */
@@ -313,9 +315,9 @@ export interface CostSheet {
   otherCost: number;
   /** 货值 + 运费 + 税费 + 其他 */
   landedCost: number;
-  /** 目标毛利率 0 ~ 0.9 */
+  /** 目标毛利率（利润点追加），非负且不设上限 */
   targetMargin: number;
-  /** landedCost / (1 - targetMargin)，保留 2 位 */
+  /** landedCost * (1 + targetMargin)，保留 2 位 */
   suggestedPrice: number;
   signedAt: string | null;
   signedBy: string | null;
@@ -1567,7 +1569,7 @@ export interface SaveCostInput {
   freightCost: number;
   taxCost: number;
   otherCost: number;
-  /** 0 ~ 0.9 */
+  /** 非负，不设上限（按成本追加利润点） */
   targetMargin: number;
   actorId?: IdInput;
 }

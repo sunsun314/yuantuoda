@@ -17,6 +17,7 @@
  * 可选环境变量：
  *   DQH_MAX_PAGES    最多翻多少页（默认 200，每页 100 条）
  *   DQH_PAGE_DELAY_MS 列表翻页间隔（默认 1000ms，0 关闭）
+ *   DQH_DELAY_CANNOT_SIGNUP_MS 无法在大企汇平台完成报名的标讯间隔（默认 1000ms）
  *   DQH_LIMIT        调试用每轮最多入库条数；不填时默认不限制
  *   DQH_HEADLESS     0 表示有头运行，默认无头
  */
@@ -36,7 +37,10 @@ import { stringifyJson } from "../../lib/json";
 import { splitTenderTitle } from "../../lib/tender-title";
 import { isSupportedDocument } from "../ai/document-text";
 import { generateDaqihuiDetailDocx } from "./daqihui-detail-docx";
-import { detectDaqihuiSignupRestriction } from "./daqihui-signup";
+import {
+  DAQIHUI_CANNOT_SIGNUP_NOTE,
+  detectDaqihuiSignupRestriction,
+} from "./daqihui-signup";
 import type {
   Classification,
   DemoFile,
@@ -94,6 +98,11 @@ const PAGE_DELAY_MS = Math.max(
   0,
   Number(process.env.DQH_PAGE_DELAY_MS ?? "1000") || 0,
 );
+/** 无法在大企汇平台完成报名的标讯，入库间隔默认 1 秒。 */
+const DELAY_CANNOT_SIGNUP_MS = (() => {
+  const raw = Number(process.env.DQH_DELAY_CANNOT_SIGNUP_MS ?? "1000");
+  return Number.isFinite(raw) ? Math.max(0, raw) : 1000;
+})();
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -1025,7 +1034,9 @@ async function main(): Promise<void> {
         DELAY_NO_ATTACHMENT_MS / 1000,
       )} 秒；有附件 ${Math.round(
         DELAY_ATTACHMENT_MIN_MS / 1000,
-      )}~${Math.round(DELAY_ATTACHMENT_MAX_MS / 1000)} 秒随机`,
+      )}~${Math.round(DELAY_ATTACHMENT_MAX_MS / 1000)} 秒随机；无法在大企汇平台完成报名 ${(
+        DELAY_CANNOT_SIGNUP_MS / 1000
+      ).toFixed(1)} 秒`,
     );
 
     const createdItems: Array<{
@@ -1104,12 +1115,17 @@ async function main(): Promise<void> {
             },
           })
           .catch(() => undefined);
-        waitMs = delayFor(detail.hasOriginalAttachments);
-        waitLabel = detail.hasOriginalAttachments
-          ? `含 ${detail.files.length} 个附件`
-          : detail.files.length > 0
-            ? "仅系统生成详情 DOCX"
-            : "无附件";
+        if (detail.parsed.fields.specialNotes === DAQIHUI_CANNOT_SIGNUP_NOTE) {
+          waitMs = DELAY_CANNOT_SIGNUP_MS;
+          waitLabel = DAQIHUI_CANNOT_SIGNUP_NOTE;
+        } else {
+          waitMs = delayFor(detail.hasOriginalAttachments);
+          waitLabel = detail.hasOriginalAttachments
+            ? `含 ${detail.files.length} 个附件`
+            : detail.files.length > 0
+              ? "仅系统生成详情 DOCX"
+              : "无附件";
+        }
         console.log(
           `[crawler:${SOURCE}] 新增：${detail.title}（附件 ${detail.files.length} 个）`,
         );

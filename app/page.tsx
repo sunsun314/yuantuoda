@@ -96,9 +96,11 @@ export default async function WorkbenchPage() {
                 查看标讯 →
               </span>
             </div>
-            <div className="mt-3 text-[12px] text-ink-muted">新增标讯</div>
+            <div className="mt-3 text-[12px] text-ink-muted">
+              新增标讯 · 当天入库
+            </div>
             <div className="mt-1 text-[28px] font-semibold leading-9 tabular-nums text-brand">
-              {platform.total.toLocaleString("zh-CN")}
+              {platform.todayNew.toLocaleString("zh-CN")}
             </div>
           </Link>
         ))}

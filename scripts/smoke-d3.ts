@@ -71,8 +71,8 @@ async function main(): Promise<void> {
   assertOrThrow(near(sheet0.landedCost, 118000), `落地成本应为 118000，实际 ${sheet0.landedCost}`);
   assertOrThrow(near(sheet0.targetMargin, 0.12), `默认毛利率应为 0.12，实际 ${sheet0.targetMargin}`);
   assertOrThrow(
-    near(sheet0.suggestedPrice, 134090.91),
-    `建议报价应为 134090.91，实际 ${sheet0.suggestedPrice}`,
+    near(sheet0.suggestedPrice, 132160),
+    `建议报价应为 132160，实际 ${sheet0.suggestedPrice}`,
   );
   assertOrThrow(sheet0.quoteId === quote1!.id.toString(), "quoteId 应回填 QUOTE-001");
   assertOrThrow(sheet0.supplierName === "华东劳保用品有限公司", "供应商应为华东劳保");
@@ -95,8 +95,8 @@ async function main(): Promise<void> {
   const sheet1 = saved.data;
   assertOrThrow(near(sheet1.landedCost, 118500), `落地成本应为 118500，实际 ${sheet1.landedCost}`);
   assertOrThrow(
-    near(sheet1.suggestedPrice, 134659.09),
-    `建议报价应为 134659.09，实际 ${sheet1.suggestedPrice}`,
+    near(sheet1.suggestedPrice, 132720),
+    `建议报价应为 132720，实际 ${sheet1.suggestedPrice}`,
   );
   assertOrThrow(sheet1.signedAt === null, "改金额后不应带签署信息");
   const stored1 = readCostJson(

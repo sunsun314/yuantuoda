@@ -43,9 +43,9 @@ export interface CostSheet {
   otherCost: number;
   /** 货值 + 运费 + 税费 + 其他 */
   landedCost: number;
-  /** 0-1 */
+  /** 非负，不设上限（按成本追加利润点） */
   targetMargin: number;
-  /** landed / (1 - margin)，保留 2 位 */
+  /** landed * (1 + margin)，保留 2 位 */
   suggestedPrice: number;
   signedAt: string | null;
   signedBy: string | null;
@@ -62,7 +62,7 @@ export interface SaveCostInput {
   freightCost: number;
   taxCost: number;
   otherCost: number;
-  /** 0-1 */
+  /** 非负，不设上限（按成本追加利润点） */
   targetMargin: number;
 }
 

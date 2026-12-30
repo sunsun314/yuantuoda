@@ -125,10 +125,12 @@ export function ApprovalCorrectionButton({
     toNumber(freightCost) +
     toNumber(taxCost) +
     toNumber(otherCost);
-  const marginPct = Math.min(Math.max(Number(marginPercent) || 0, 0), 90);
+  const marginPct = Math.max(Number(marginPercent) || 0, 0);
   const margin = marginPct / 100;
   const suggested =
-    landed > 0 ? landed / (1 - margin) : 0;
+    landed > 0 && Number.isFinite(landed * (1 + margin))
+      ? landed * (1 + margin)
+      : 0;
 
   const submit = async () => {
     const user = readDemoUser();
@@ -137,8 +139,8 @@ export function ApprovalCorrectionButton({
       return;
     }
     const rawMargin = Number(marginPercent);
-    if (!Number.isFinite(rawMargin) || rawMargin < 0 || rawMargin > 90) {
-      setError("目标毛利率需在 0–90% 之间");
+    if (!Number.isFinite(rawMargin) || rawMargin < 0) {
+      setError("目标毛利率不能为负数");
       return;
     }
     if (!checksReady) {
@@ -273,7 +275,6 @@ export function ApprovalCorrectionButton({
                   <input
                     type="number"
                     min={0}
-                    max={90}
                     step="0.1"
                     className="input tabular-nums"
                     value={marginPercent}

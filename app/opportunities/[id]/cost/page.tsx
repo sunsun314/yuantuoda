@@ -72,7 +72,7 @@ const FIELDS: Array<{
   { key: "freightCost", label: "运费", hint: "含送货运费", suffix: "元", step: "0.01" },
   { key: "taxCost", label: "税费", hint: "增值税及附加", suffix: "元", step: "0.01" },
   { key: "otherCost", label: "其他费用", hint: "包装、装卸、检测等", suffix: "元", step: "0.01" },
-  { key: "marginPercent", label: "目标毛利率", hint: "0–90，建议 8–15", suffix: "%", step: "0.1" },
+  { key: "marginPercent", label: "目标毛利率", hint: "不设上限，按成本追加利润点：成本 100 +100% = 200", suffix: "%", step: "0.1" },
 ];
 
 const EMPTY_FORM: FormState = {
@@ -113,9 +113,6 @@ function validate(form: FormState): Partial<Record<FieldKey, string>> {
     if (parsed < 0) {
       errors[field.key] = "不能为负数";
       continue;
-    }
-    if (field.key === "marginPercent" && parsed > 90) {
-      errors[field.key] = "毛利率需在 0–90% 之间";
     }
   }
   return errors;
@@ -510,9 +507,11 @@ export default function CostPage() {
     const tax = toNumber(form.taxCost);
     const other = toNumber(form.otherCost);
     const landed = goods + freight + tax + other;
-    const marginPct = Math.min(Math.max(toNumber(form.marginPercent), 0), 90);
+    const marginPct = Math.max(toNumber(form.marginPercent), 0);
     const margin = marginPct / 100;
-    const suggested = margin >= 0.9 ? landed / 0.1 : landed / (1 - margin);
+    const suggested = Number.isFinite(landed * (1 + margin))
+      ? landed * (1 + margin)
+      : 0;
     return {
       goods,
       freight,
@@ -867,7 +866,7 @@ export default function CostPage() {
                   ? "已签署，金额只读；如需调整需重新签署。"
                   : approvalSubmitted && isApprover
                     ? "审批期间金额只读。通过后进入投递，也可以按更正后的成本直接通过。"
-                    : "填写落地成本与目标毛利率，保存后可签署。"}
+                    : "填写落地成本与目标毛利率（按成本追加利润点计算），保存后可签署。"}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -989,7 +988,6 @@ export default function CostPage() {
                       type="number"
                       inputMode="decimal"
                       min={0}
-                      max={field.key === "marginPercent" ? 90 : undefined}
                       step={field.step}
                       value={form[field.key]}
                       readOnly={locked}

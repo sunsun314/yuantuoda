@@ -28,6 +28,7 @@ import {
 } from "../group-quote";
 import {
   buildCostJson,
+  computeSuggestedPrice,
   isValidMargin,
   readCostJson,
   toMoney,
@@ -205,15 +206,20 @@ export async function listApprovals(
                 ? (payloadRecord.cost as Record<string, unknown>)
                 : null;
             const storedCost = readCostJson(opportunity.costJson);
+            const payloadLandedCost = Number(payloadCost?.landedCost) || 0;
+            const payloadTargetMargin = Number(payloadCost?.targetMargin) || 0;
             const priceInfo = payloadCost
               ? {
                   goodsCost: Number(payloadCost.goodsCost) || 0,
                   freightCost: Number(payloadCost.freightCost) || 0,
                   taxCost: Number(payloadCost.taxCost) || 0,
                   otherCost: Number(payloadCost.otherCost) || 0,
-                  landedCost: Number(payloadCost.landedCost) || 0,
-                  targetMargin: Number(payloadCost.targetMargin) || 0,
-                  suggestedPrice: Number(payloadCost.suggestedPrice) || 0,
+                  landedCost: payloadLandedCost,
+                  targetMargin: payloadTargetMargin,
+                  suggestedPrice: computeSuggestedPrice(
+                    payloadLandedCost,
+                    payloadTargetMargin,
+                  ),
                 }
               : storedCost
                 ? {
@@ -454,7 +460,7 @@ export async function approveApproval(input: {
             return {
               ok: false,
               code: "INVALID_INPUT",
-              error: "目标毛利率需在 0–90% 之间",
+              error: "目标毛利率不能为负数",
             };
           }
           signed = buildCostJson(

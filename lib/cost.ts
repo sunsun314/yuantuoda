@@ -6,10 +6,8 @@
  */
 import { parseJson } from "./json";
 
-/** 默认目标毛利率 12% */
+/** 默认目标毛利率（利润点追加）12% */
 export const DEFAULT_TARGET_MARGIN = 0.12;
-/** 目标毛利率上限（保证 1 - margin > 0） */
-export const MAX_TARGET_MARGIN = 0.9;
 
 /** cost_json 的存储形状（金额均为元，保留 2 位）。 */
 export interface CostJson {
@@ -19,9 +17,9 @@ export interface CostJson {
   otherCost: number;
   /** 落地成本 = 货值 + 运费 + 税费 + 其他 */
   landedCost: number;
-  /** 目标毛利率 0 ~ 0.9 */
+  /** 目标毛利率（利润点追加），非负且不设上限 */
   targetMargin: number;
-  /** 建议报价 = landedCost / (1 - targetMargin) */
+  /** 建议报价 = landedCost * (1 + targetMargin) */
   suggestedPrice: number;
   /** 签署时间 ISO 字符串；改金额后会清空 */
   signedAt: string | null;
@@ -42,7 +40,7 @@ export function toMoney(value: unknown, fallback = 0): number {
 
 export function isValidMargin(value: unknown): value is number {
   const num = Number(value);
-  return Number.isFinite(num) && num >= 0 && num <= MAX_TARGET_MARGIN;
+  return Number.isFinite(num) && num >= 0;
 }
 
 export interface CostParts {
@@ -56,11 +54,12 @@ export function computeLandedCost(parts: CostParts): number {
   return round2(parts.goodsCost + parts.freightCost + parts.taxCost + parts.otherCost);
 }
 
-/** 建议报价 = 落地成本 / (1 - 毛利率)；margin 不在 0~0.9 时返回 0。 */
+/** 建议报价 = 落地成本 * (1 + 毛利率)；毛利率按成本追加利润点口径。 */
 export function computeSuggestedPrice(landedCost: number, margin: number): number {
   if (!isValidMargin(margin)) return 0;
   if (landedCost <= 0) return 0;
-  return round2(landedCost / (1 - margin));
+  const price = landedCost * (1 + margin);
+  return Number.isFinite(price) ? round2(price) : 0;
 }
 
 /** 读取 cost_json；空值 / 结构不合法返回 null，避免脏数据直接进 DTO。 */
@@ -79,10 +78,8 @@ export function readCostJson(raw: string | null | undefined): CostJson | null {
   const targetMargin = isValidMargin(parsed.targetMargin)
     ? round2(Number(parsed.targetMargin))
     : DEFAULT_TARGET_MARGIN;
-  const suggestedPrice =
-    typeof parsed.suggestedPrice === "number" && Number.isFinite(parsed.suggestedPrice)
-      ? round2(parsed.suggestedPrice)
-      : computeSuggestedPrice(landedCost, targetMargin);
+  // 统一按当前利润点追加口径重算，避免历史 cost_json 中旧公式结果继续展示
+  const suggestedPrice = computeSuggestedPrice(landedCost, targetMargin);
 
   return {
     goodsCost,

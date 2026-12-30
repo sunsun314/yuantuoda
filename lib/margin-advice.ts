@@ -13,7 +13,7 @@ export function clampMarginPercent(value: unknown): number | null {
   const num = Number(value);
   if (!Number.isFinite(num)) return null;
   const percent = num > 0 && num <= 0.9 ? num * 100 : num;
-  if (percent < 0 || percent > 90) return null;
+  if (percent < 0) return null;
   return Math.round(percent * 10) / 10;
 }
 

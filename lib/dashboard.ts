@@ -5,7 +5,10 @@ import { prisma } from "./db";
 export interface DashboardPlatformStat {
   source: string;
   name: string;
+  /** 该来源历史累计入库标讯数 */
   total: number;
+  /** 上海时区当天新爬取入库的标讯数 */
+  todayNew: number;
 }
 
 export interface DashboardData {
@@ -44,42 +47,55 @@ export async function getDashboardData(now = new Date()): Promise<DashboardData>
   const sources = CRAWLER_SOURCE_OPTIONS.map((item) => item.code);
   const todayStart = startOfShanghaiDay(now);
   const todayEnd = new Date(todayStart.getTime() + 86_400_000);
-  const [totals, completedToday, inProgress, openUnassigned] = await Promise.all([
-    prisma.opportunity.groupBy({
-      by: ["source"],
-      where: { source: { in: sources } },
-      _count: { _all: true },
-    }),
-    prisma.opportunity.count({
-      where: { bidAt: { gte: todayStart, lt: todayEnd } },
-    }),
-    prisma.opportunity.count({
-      where: {
-        stage: { in: [...IN_PROGRESS_STAGES] },
-        OR: [
-          { bidDeadline: { gt: now } },
-          { bidDeadline: null },
-          { stage: { in: ["PRICED", "DOC_READY"] } },
-        ],
-      },
-    }),
-    prisma.opportunity.count({
-      where: {
-        source: { in: sources },
-        stage: "NEW",
-        ownerId: null,
-        OR: [
-          { signupDeadline: { gt: now } },
-          { signupDeadline: null, bidDeadline: { gt: now } },
-        ],
-      },
-    }),
-  ]);
+  const [totals, todayTotals, completedToday, inProgress, openUnassigned] =
+    await Promise.all([
+      prisma.opportunity.groupBy({
+        by: ["source"],
+        where: { source: { in: sources } },
+        _count: { _all: true },
+      }),
+      prisma.opportunity.groupBy({
+        by: ["source"],
+        where: {
+          source: { in: sources },
+          createdAt: { gte: todayStart, lt: todayEnd },
+        },
+        _count: { _all: true },
+      }),
+      prisma.opportunity.count({
+        where: { bidAt: { gte: todayStart, lt: todayEnd } },
+      }),
+      prisma.opportunity.count({
+        where: {
+          stage: { in: [...IN_PROGRESS_STAGES] },
+          OR: [
+            { bidDeadline: { gt: now } },
+            { bidDeadline: null },
+            { stage: { in: ["PRICED", "DOC_READY"] } },
+          ],
+        },
+      }),
+      prisma.opportunity.count({
+        where: {
+          source: { in: sources },
+          stage: "NEW",
+          ownerId: null,
+          OR: [
+            { signupDeadline: { gt: now } },
+            { signupDeadline: null, bidDeadline: { gt: now } },
+          ],
+        },
+      }),
+    ]);
   const totalBySource = new Map(totals.map((row) => [row.source, row._count._all]));
+  const todayBySource = new Map(
+    todayTotals.map((row) => [row.source, row._count._all]),
+  );
   const platforms = CRAWLER_SOURCE_OPTIONS.map((item) => ({
     source: item.code,
     name: item.name,
     total: totalBySource.get(item.code) ?? 0,
+    todayNew: todayBySource.get(item.code) ?? 0,
   }));
 
   return {

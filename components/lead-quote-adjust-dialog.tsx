@@ -430,10 +430,7 @@ export function LeadQuoteAdjustDialog({
         taxCost: tax,
         otherCost: other,
         landedCost,
-        suggestedPrice:
-          targetMargin > 0 && targetMargin < 1
-            ? round2(landedCost / (1 - targetMargin))
-            : 0,
+        suggestedPrice: round2(landedCost * (1 + targetMargin)),
       };
     }
     const candidate = candidateMap.get(selectedToken);
@@ -460,10 +457,7 @@ export function LeadQuoteAdjustDialog({
       taxCost: tax,
       otherCost: other,
       landedCost,
-      suggestedPrice:
-        targetMargin > 0 && targetMargin < 1
-          ? round2(landedCost / (1 - targetMargin))
-          : 0,
+      suggestedPrice: round2(landedCost * (1 + targetMargin)),
     };
   }, [candidateMap, groups, picks, selectedToken, targetMargin]);
 
