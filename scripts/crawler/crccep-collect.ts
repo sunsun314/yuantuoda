@@ -26,7 +26,11 @@ import {
   normalizeCrawlTitle,
 } from "../../lib/crawler-dedup";
 import { stringifyJson } from "../../lib/json";
-import { parsePublishedAtFromText } from "../../lib/crawl-publish-time";
+import { shanghaiDateTimeString } from "../../lib/convert";
+import {
+  parsePublishedAtFromText,
+  parseResponseDeadlineFromText,
+} from "../../lib/crawl-publish-time";
 import { splitTenderTitle } from "../../lib/tender-title";
 import { safeFileName, writeStorageFile } from "../../lib/storage";
 import { isSupportedDocument } from "../ai/document-text";
@@ -890,6 +894,8 @@ async function createOpportunity(params: {
     "采购单位",
   ]);
   const projectCode = tenderCode;
+  const bidDeadline = parseResponseDeadlineFromText(params.body);
+  const bidDeadlineText = shanghaiDateTimeString(bidDeadline);
   const requirements = (() => {
     const fromTables = normalizeRequirements(
       requirementsFromDomTables(params.tables),
@@ -915,6 +921,7 @@ async function createOpportunity(params: {
       specification: firstRequirement?.spec || null,
       delivery: null,
       payment: null,
+      bidDeadline: bidDeadlineText,
       ...(params.specialNotes
         ? { specialNotes: params.specialNotes }
         : {}),
@@ -937,7 +944,7 @@ async function createOpportunity(params: {
       budgetAmount: null,
       publishAt: params.publishAt ?? null,
       signupDeadline: null,
-      bidDeadline: null,
+      bidDeadline,
       openAt: null,
       depositRequired: null,
       caRequired: null,
@@ -1095,7 +1102,12 @@ export async function collectRegisteredTenders(
     const preDuplicate = await findCrawlDuplicate({
       source: SOURCE,
       sourceUrl: normalizeDetailUrl(href),
-      title: target.title,
+      // 列表行标题可能带采购编号前缀，需先拆分再与库内标题匹配，
+      // 否则重复标讯会走完整详情采集并重复下载附件，且无法进入附件补充核对。
+      title: splitTenderTitle(
+        target.title,
+        textAfterLabel(rowText, ["项目编号", "招标编号", "采购编号", "项目编码"]),
+      ).title,
     });
     if (preDuplicate.duplicate) {
       let supplementedFiles: DemoFile[] = [];

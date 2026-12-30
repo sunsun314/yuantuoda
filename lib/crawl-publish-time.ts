@@ -35,3 +35,17 @@ export function parsePublishedAtFromText(
   }
   return null;
 }
+
+/** 从铁建云链详情页字段解析「响应截止时间」等截止时间。 */
+export function parseResponseDeadlineFromText(
+  text: string | null | undefined,
+): Date | null {
+  return parsePublishedAtFromText(text, [
+    "响应截止时间",
+    "响应文件递交截止时间",
+    "文件递交截止时间",
+    "投标截止时间",
+    "报价截止时间",
+    "递交截止时间",
+  ]);
+}

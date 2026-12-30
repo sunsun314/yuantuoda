@@ -30,6 +30,7 @@ import {
   SYSTEM_PROMPT,
 } from "../../lib/ai/prompts/document-extract";
 import { extractDocumentText, isSupportedDocument } from "./document-text";
+import { parseResponseDeadlineFromText } from "../../lib/crawl-publish-time";
 
 const MAX_DOCUMENT_CHARS = 50_000;
 const MAX_ATTEMPTS = 3;
@@ -331,8 +332,12 @@ async function processJob(
     extractScreeningSignals(documentText, baseFields),
   );
   const extractedDeadline = parseDeadline(mergedFields.bidDeadline);
+  // 铁建云链详情页/文件下载页存在「响应截止时间」字段，作为平台侧截止时间兜底
+  const platformDeadline =
+    opportunity.bidDeadline ??
+    parseResponseDeadlineFromText(opportunity.rawText);
   const resolvedDeadline = resolveBidDeadline({
-    existing: opportunity.bidDeadline,
+    existing: platformDeadline,
     extracted: extractedDeadline,
     reference: opportunity.publishAt ?? opportunity.createdAt,
   });
